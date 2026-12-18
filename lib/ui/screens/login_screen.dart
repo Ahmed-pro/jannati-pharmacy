@@ -119,8 +119,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
-                      'التطبيق بالكامل دون إنترنت.',
+                      AppScope.of(context).isLocal
+                          ? 'نسخة محلية للتجربة: الحسابات والبيانات على هذا الجهاز فقط.'
+                          : 'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
+                                'التطبيق بالكامل دون إنترنت.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodySmall,
                     ),

@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import 'auth/auth_service.dart';
+import 'auth/local_auth_gateway.dart';
 import 'core/session.dart';
 import 'data/db/database.dart';
 import 'data/repo/customers_repo.dart';
@@ -18,7 +19,12 @@ class AppServices {
     required this.auth,
     required this.syncRunner,
     this.firebaseError,
+    this.localGateway,
   });
+
+  /// موجود فقط في النسخة المحلية (بدون Firebase).
+  final LocalAuthGateway? localGateway;
+  bool get isLocal => localGateway != null;
 
   final AppDatabase db;
   late final medicines = MedicinesRepo(db);

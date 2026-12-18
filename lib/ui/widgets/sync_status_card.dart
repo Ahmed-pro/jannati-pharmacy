@@ -21,7 +21,13 @@ class SyncStatusCard extends StatelessWidget {
           valueListenable:
               runner?.state ?? ValueNotifier(const SyncRunnerState()),
           builder: (context, rs, _) {
-            final (icon, color, title) = _describe(context, c, rs, runner);
+            final (icon, color, title) = _describe(
+              context,
+              c,
+              rs,
+              runner,
+              s.isLocal,
+            );
             return Card(
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -90,8 +96,16 @@ class SyncStatusCard extends StatelessWidget {
     SyncCounts c,
     SyncRunnerState rs,
     SyncRunner? runner,
+    bool isLocal,
   ) {
     final cs = Theme.of(context).colorScheme;
+    if (isLocal) {
+      return (
+        Icons.phone_android,
+        cs.outline,
+        'نسخة محلية للتجربة: البيانات على هذا الجهاز، والمزامنة معطلة',
+      );
+    }
     if (runner == null) {
       return (
         Icons.cloud_off,

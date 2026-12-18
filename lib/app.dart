@@ -5,6 +5,7 @@ import 'core/session.dart';
 import 'data/db/database.dart';
 import 'ui/screens/firebase_setup_screen.dart';
 import 'ui/screens/home_shell.dart';
+import 'ui/screens/local_setup_screen.dart';
 import 'ui/screens/login_screen.dart';
 import 'ui/theme.dart';
 
@@ -32,7 +33,11 @@ class PharmaApp extends StatelessWidget {
         ),
         home: services.auth == null
             ? FirebaseSetupScreen(error: services.firebaseError)
-            : const SignedInGate(signedOut: LoginScreen()),
+            : SignedInGate(
+                signedOut: services.isLocal
+                    ? const LocalSignedOutGate()
+                    : const LoginScreen(),
+              ),
       ),
     );
   }
