@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# مفتاح توقيع الإصدار (لا يُرفع)
+android/key.properties
+android/app/release.jks
+*.jks

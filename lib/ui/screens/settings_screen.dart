@@ -4,6 +4,7 @@ import '../../app_services.dart';
 import '../../auth/auth_service.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
+import '../../data/integrity.dart';
 import '../widgets/common.dart';
 import 'backup_screen.dart';
 import 'printer_settings_screen.dart';
@@ -108,6 +109,16 @@ class SettingsScreen extends StatelessWidget {
         const SizedBox(height: 12),
         Card(
           child: ListTile(
+            leading: const Icon(Icons.health_and_safety_outlined),
+            title: const Text('فحص سلامة البيانات'),
+            subtitle: const Text('الملف، الروابط، الفواتير ودفعاتها'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => _runIntegrityCheck(context),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
             leading: const Icon(Icons.print_outlined),
             title: const Text('الطباعة وبيانات الفاتورة'),
             subtitle: const Text('اسم الصيدلية، الطابعة الحرارية أو Wi-Fi'),
@@ -161,4 +172,54 @@ class SettingsScreen extends StatelessWidget {
       ],
     );
   }
+}
+
+Future<void> _runIntegrityCheck(BuildContext context) async {
+  final db = AppScope.of(context).db;
+  IntegrityReport? r;
+  final ok = await runGuarded(
+    context,
+    () async => r = await checkIntegrity(db),
+  );
+  if (!ok || !context.mounted) return;
+  final rep = r!;
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      icon: Icon(
+        rep.ok ? Icons.verified_outlined : Icons.report_problem_outlined,
+        color: rep.ok ? Colors.green.shade700 : Theme.of(ctx).colorScheme.error,
+      ),
+      title: Text(rep.ok ? 'البيانات سليمة' : 'وُجدت مشاكل'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final p in rep.problems) Text('• $p'),
+          if (rep.ok)
+            const Text('الملف سليم، والفواتير تطابق بنودها ودفعاتها.'),
+          const SizedBox(height: 8),
+          Text('عمليات بانتظار المزامنة: ${rep.pendingSync}'),
+          Text('تعارضات بانتظار المراجعة: ${rep.openConflicts}'),
+          if (rep.negativeBatches > 0)
+            Text(
+              'تشغيلات رصيدها سالب (بيع من جهازين دون إنترنت): '
+              '${rep.negativeBatches}. سجّل تسوية جرد من شاشة الصنف.',
+            ),
+          if (!rep.ok) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'لا تحذف شيئًا. خذ نسخة احتياطية وتواصل مع الدعم الفني.',
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('حسنًا'),
+        ),
+      ],
+    ),
+  );
 }

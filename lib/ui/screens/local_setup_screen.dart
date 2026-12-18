@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_services.dart';
 import '../widgets/common.dart';
 import 'login_screen.dart';
+import '../../core/session.dart';
+import '../../data/demo/demo_data.dart';
 
 /// في النسخة المحلية: إنشاء حساب المالك عند أول تشغيل، ثم شاشة الدخول.
 class LocalSignedOutGate extends StatefulWidget {
@@ -55,6 +57,9 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
   final _pass2 = TextEditingController();
   bool _busy = false;
 
+  /// النسخة المحلية للتجربة: تبدأ ببيانات تجريبية واضحة (قابلة للإلغاء).
+  bool _demo = true;
+
   Future<void> _create() async {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
@@ -65,7 +70,20 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
         email: _email.text,
         password: _pass.text,
       );
-      await s.auth!.signIn(_email.text.trim().toLowerCase(), _pass.text);
+      final u = await s.auth!.signIn(
+        _email.text.trim().toLowerCase(),
+        _pass.text,
+      );
+      if (_demo) {
+        await loadDemoData(
+          s.db,
+          SessionContext(
+            userId: u.id,
+            deviceId: await s.db.deviceId(),
+            role: u.role,
+          ),
+        );
+      }
     });
     if (!mounted) return;
     setState(() => _busy = false);
@@ -145,7 +163,18 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                       ),
                       validator: (v) => v != _pass.text ? 'غير متطابقة' : null,
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 12),
+                    CheckboxListTile(
+                      value: _demo,
+                      onChanged: (v) => setState(() => _demo = v ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('ابدأ ببيانات تجريبية'),
+                      subtitle: const Text(
+                        '20 دواء بأسماء إنجليزية مع موردين وزبائن وفواتير '
+                        'وموظفين، للتجربة فقط.',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     FilledButton(
                       onPressed: _busy ? null : _create,
                       child: const Text('إنشاء الحساب والدخول'),

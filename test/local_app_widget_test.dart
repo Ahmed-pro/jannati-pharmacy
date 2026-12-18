@@ -51,13 +51,20 @@ void main() {
     await tester.enterText(fields.at(1), 'a@ph.ps');
     await tester.enterText(fields.at(2), 'secret1');
     await tester.enterText(fields.at(3), 'secret1');
+    // خيار البيانات التجريبية مفعّل افتراضيًا في النسخة المحلية.
+    expect(find.text('ابدأ ببيانات تجريبية'), findsOneWidget);
     await tester.tap(find.text('إنشاء الحساب والدخول'));
-    await settle(tester);
-    await settle(tester);
+    for (var i = 0; i < 5; i++) {
+      await settle(tester);
+    }
     expect(find.text('أهلًا أحمد'), findsOneWidget);
     expect(find.textContaining('نسخة محلية للتجربة'), findsOneWidget);
+    final n = await tester.runAsync(
+      () async => (await db.select(db.medicines).get()).length,
+    );
+    expect(n, 20);
 
-    // تحميل البيانات التجريبية من الإعدادات.
+    // زر التحميل في الإعدادات يختفي لأن القاعدة لم تعد فارغة.
     await tester.tap(find.byIcon(Icons.menu));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
@@ -70,19 +77,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
-    await tester.tap(find.text('تحميل بيانات تجريبية'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.widgetWithText(FilledButton, 'تحميل'));
-    for (var i = 0; i < 5; i++) {
-      await settle(tester);
-    }
-    final n = await tester.runAsync(
-      () async => (await db.select(db.medicines).get()).length,
-    );
-    expect(n, 20);
-    expect(find.text('تم تحميل البيانات التجريبية'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 1));
     expect(find.text('تحميل بيانات تجريبية'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
