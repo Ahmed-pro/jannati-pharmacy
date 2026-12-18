@@ -1,0 +1,40 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../app_services.dart';
+import '../screens/sync_queue_screen.dart';
+
+/// أيقونة صغيرة في الشريط العلوي تبيّن حالة المزامنة دائمًا.
+class SyncBadge extends StatelessWidget {
+  const SyncBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return StreamBuilder<SyncCounts>(
+      stream: s.watchSyncCounts(),
+      builder: (context, snap) {
+        final c = snap.data ?? const SyncCounts();
+        final cs = Theme.of(context).colorScheme;
+        final (icon, color, tip) = c.conflicts > 0
+            ? (Icons.warning_amber_rounded, cs.error, 'يوجد تعارض')
+            : c.pending > 0
+            ? (
+                Icons.cloud_upload_outlined,
+                Colors.orange.shade800,
+                '${c.pending} بانتظار المزامنة',
+              )
+            : (Icons.cloud_done_outlined, Colors.green.shade700, 'متزامن');
+        return IconButton(
+          tooltip: tip,
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
+          icon: Badge(
+            isLabelVisible: c.pending > 0,
+            label: Text('${c.pending}'),
+            child: Icon(icon, color: color),
+          ),
+        );
+      },
+    );
+  }
+}

@@ -1,0 +1,90 @@
+rules_version = '2';
+
+// قواعد أمان Firestore لتطبيق إدارة الصيدلية (خطة Spark، بدون Cloud Functions).
+//
+// المبادئ:
+// 1. لا قراءة ولا كتابة إلا لعضو مفعّل في مجموعة members.
+// 2. السجلات المالية والمخزنية: إنشاء فقط. لا تعديل ولا حذف أبدًا.
+// 3. البيانات الأساسية: إنشاء وتعديل برقم نسخة (rev) أكبر فقط. لا حذف.
+// 4. كل رفع يحمل _uploaded_by = المستخدم المسجّل فعليًا (قد يختلف عن created_by
+//    إذا أُنشئ السجل دون إنترنت ثم سجّل مستخدم آخر دخوله على نفس الجهاز).
+// 5. إدارة الأعضاء للمالك فقط.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberDoc() {
+      return get(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+
+    function isMember() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/members/$(request.auth.uid))
+        && memberDoc().data.active == true;
+    }
+
+    function isOwner() {
+      return isMember() && memberDoc().data.role == 'owner';
+    }
+
+    function immutableCollections() {
+      return ['batches', 'stock_movements', 'sales_invoices', 'sales_invoice_lines',
+              'sales_invoice_voids', 'purchase_invoices', 'purchase_invoice_lines',
+              'purchase_invoice_voids', 'payments', 'expenses', 'employee_pay_terms',
+              'attendance_events', 'employee_ledger', 'audit_log'];
+    }
+
+    function masterCollections() {
+      return ['suppliers', 'medicines', 'customers', 'expense_categories', 'employees'];
+    }
+
+    // الحقول الأساسية التي يجب أن يحملها كل سجل.
+    function validRecord(docId) {
+      let d = request.resource.data;
+      return d.id == docId
+        && d.created_by is string
+        && d._uploaded_by == request.auth.uid
+        && d.device_id is string
+        && d.created_at is int
+        && d._hash is string;
+    }
+
+    match /members/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isOwner());
+      allow create, update: if isOwner();
+      allow delete: if false; // إلغاء التفعيل بـ active=false فقط
+    }
+
+    match /{collection}/{docId} {
+      allow read: if isMember()
+        && (collection in immutableCollections() || collection in masterCollections());
+
+      // سجلات ثابتة: إنشاء فقط.
+      allow create: if isMember()
+        && collection in immutableCollections()
+        && validRecord(docId);
+
+      // بيانات أساسية: إنشاء بنسخة 1 أو أكثر.
+      allow create: if isMember()
+        && collection in masterCollections()
+        && request.resource.data.id == docId
+        && request.resource.data.rev >= 1
+        && request.resource.data._uploaded_by == request.auth.uid;
+
+      // تعديل بيانات أساسية: نسخة أحدث فقط، وهوية السجل لا تتغير.
+      allow update: if isMember()
+        && collection in masterCollections()
+        && request.resource.data.rev > resource.data.rev
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.created_at == resource.data.created_at
+        && request.resource.data.created_by == resource.data.created_by
+        && request.resource.data.device_id == resource.data.device_id
+        && request.resource.data._uploaded_by == request.auth.uid;
+
+      allow delete: if false;
+    }
+  }
+}

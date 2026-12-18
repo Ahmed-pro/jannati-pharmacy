@@ -1,0 +1,237 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+import '../core/clock.dart';
+import '../core/ids.dart';
+import '../data/db/database.dart';
+import '../data/db/schema_sql.dart';
+import 'payload.dart';
+import 'remote_store.dart';
+
+enum SyncRunStatus { idle, busy, completed, offline, failed }
+
+class SyncRunResult {
+  const SyncRunResult(
+    this.status, {
+    this.pushed = 0,
+    this.conflicts = 0,
+    this.error,
+  });
+
+  final SyncRunStatus status;
+  final int pushed;
+  final int conflicts;
+  final String? error;
+}
+
+/// يرفع طابور المزامنة إلى السحابة بالترتيب.
+///
+/// ضمانات:
+/// - لا يُعلَّم أي سجل "متزامن" إلا بعد أن يؤكد الخادم الحفظ.
+/// - إعادة الرفع آمنة: المعرّف ثابت (UUID) والخادم لا يُنشئ نسخة ثانية،
+///   ويُتعرف على السجل المرفوع سابقًا عبر الـ hash.
+/// - لا يُستبدل أي سجل مالي أو مخزني أبدًا؛ أي اختلاف = تعارض محفوظ للمراجعة.
+/// - السجلات المحلية لا تُحذف بعد الرفع.
+/// - عند فشل الاتصال يتوقف الرفع، ويُسجل الخطأ، ويُعاد لاحقًا من نفس النقطة.
+class SyncEngine {
+  SyncEngine(this.db, this.remote, {this.clock = const Clock()});
+
+  final AppDatabase db;
+  final RemoteStore remote;
+  final Clock clock;
+  bool _running = false;
+
+  Future<SyncRunResult> pushPending({int batchSize = 200}) async {
+    if (_running) return const SyncRunResult(SyncRunStatus.busy);
+    _running = true;
+    var pushed = 0;
+    var conflicts = 0;
+    try {
+      while (true) {
+        final entries =
+            await (db.select(db.syncOutbox)
+                  ..where((t) => t.status.equals('pending'))
+                  ..orderBy([(t) => OrderingTerm.asc(t.seq)])
+                  ..limit(batchSize))
+                .get();
+        if (entries.isEmpty) break;
+
+        for (final e in entries) {
+          // قد يكون عولج ضمن نسخة أحدث لنفس السجل الأساسي.
+          final fresh = await (db.select(
+            db.syncOutbox,
+          )..where((t) => t.seq.equals(e.seq))).getSingle();
+          if (fresh.status != 'pending') continue;
+
+          try {
+            final outcome = await _pushOne(e);
+            if (outcome == PushOutcome.conflict) {
+              conflicts++;
+            } else {
+              pushed++;
+            }
+          } on RemoteUnavailableException catch (err) {
+            await _recordFailure(e, 'غير متصل: ${err.message}');
+            return SyncRunResult(
+              SyncRunStatus.offline,
+              pushed: pushed,
+              conflicts: conflicts,
+              error: err.message,
+            );
+          } catch (err) {
+            await _recordFailure(e, err.toString());
+            return SyncRunResult(
+              SyncRunStatus.failed,
+              pushed: pushed,
+              conflicts: conflicts,
+              error: err.toString(),
+            );
+          }
+        }
+      }
+      await db.setSetting('last_sync_ok_at', clock.nowMs().toString());
+      return SyncRunResult(
+        SyncRunStatus.completed,
+        pushed: pushed,
+        conflicts: conflicts,
+      );
+    } finally {
+      _running = false;
+    }
+  }
+
+  Future<PushOutcome> _pushOne(SyncOutboxData e) async {
+    final row = await readRow(db, e.entityTable, e.entityId);
+    if (row == null) {
+      throw StateError('السجل ${e.entityTable}/${e.entityId} غير موجود محليًا');
+    }
+    final hash = payloadHash(row);
+
+    if (immutableTables.contains(e.entityTable)) {
+      final res = await remote.createImmutable(
+        collection: e.entityTable,
+        id: e.entityId,
+        data: row,
+        hash: hash,
+      );
+      if (res.outcome == PushOutcome.conflict) {
+        await _recordConflict(e, row, res.remoteData, revUpTo: e.rev);
+      } else {
+        await _markSynced(e.entityTable, e.entityId, revUpTo: e.rev);
+      }
+      return res.outcome;
+    }
+
+    if (masterTables.contains(e.entityTable)) {
+      final rowRev = row['rev'] as int;
+      final state =
+          await (db.select(db.syncState)..where(
+                (t) =>
+                    t.entityTable.equals(e.entityTable) &
+                    t.entityId.equals(e.entityId),
+              ))
+              .getSingleOrNull();
+      final baseRev = state?.syncedRev ?? 0;
+      final res = await remote.pushMaster(
+        collection: e.entityTable,
+        id: e.entityId,
+        data: row,
+        hash: hash,
+        baseRev: baseRev,
+      );
+      if (res.outcome == PushOutcome.conflict) {
+        await _recordConflict(e, row, res.remoteData, revUpTo: rowRev);
+      } else {
+        await db.transaction(() async {
+          await db
+              .into(db.syncState)
+              .insertOnConflictUpdate(
+                SyncStateCompanion.insert(
+                  entityTable: e.entityTable,
+                  entityId: e.entityId,
+                  syncedRev: rowRev,
+                ),
+              );
+          await _markSynced(e.entityTable, e.entityId, revUpTo: rowRev);
+        });
+      }
+      return res.outcome;
+    }
+
+    throw StateError('جدول غير معروف للمزامنة: ${e.entityTable}');
+  }
+
+  Future<void> _markSynced(String table, String id, {required int revUpTo}) {
+    return (db.update(db.syncOutbox)..where(
+          (t) =>
+              t.entityTable.equals(table) &
+              t.entityId.equals(id) &
+              t.rev.isSmallerOrEqualValue(revUpTo) &
+              t.status.equals('pending'),
+        ))
+        .write(
+          SyncOutboxCompanion(
+            status: const Value('synced'),
+            syncedAt: Value(clock.nowMs()),
+            lastError: const Value(null),
+          ),
+        );
+  }
+
+  Future<void> _recordConflict(
+    SyncOutboxData e,
+    Map<String, Object?> local,
+    Map<String, Object?>? remoteData, {
+    required int revUpTo,
+  }) {
+    return db.transaction(() async {
+      await db
+          .into(db.syncConflicts)
+          .insert(
+            SyncConflictsCompanion.insert(
+              id: newId(),
+              entityTable: e.entityTable,
+              entityId: e.entityId,
+              localPayload: jsonEncode(local),
+              remotePayload: Value(
+                remoteData == null
+                    ? null
+                    : jsonEncode(remoteData, toEncodable: (o) => o.toString()),
+              ),
+              detectedAt: clock.nowMs(),
+            ),
+          );
+      await (db.update(db.syncOutbox)..where(
+            (t) =>
+                t.entityTable.equals(e.entityTable) &
+                t.entityId.equals(e.entityId) &
+                t.rev.isSmallerOrEqualValue(revUpTo) &
+                t.status.equals('pending'),
+          ))
+          .write(const SyncOutboxCompanion(status: Value('conflict')));
+    });
+  }
+
+  Future<void> _recordFailure(SyncOutboxData e, String message) {
+    final now = clock.nowMs();
+    return db.transaction(() async {
+      await (db.update(db.syncOutbox)..where((t) => t.seq.equals(e.seq))).write(
+        SyncOutboxCompanion(
+          attempts: Value(e.attempts + 1),
+          lastError: Value(message),
+          lastAttemptAt: Value(now),
+        ),
+      );
+      await db
+          .into(db.syncErrors)
+          .insert(
+            SyncErrorsCompanion.insert(
+              outboxSeq: Value(e.seq),
+              at: now,
+              message: message,
+            ),
+          );
+    });
+  }
+}
