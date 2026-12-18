@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_services.dart';
 import '../../auth/auth_service.dart';
 import '../../data/db/database.dart';
+import '../../data/demo/demo_data.dart';
+import '../widgets/common.dart';
 import 'sync_queue_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -19,7 +21,9 @@ class SettingsScreen extends StatelessWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('تسجيل الخروج'),
         content: Text(
-          pending > 0
+          s.isLocal
+              ? 'بياناتك محفوظة على هذا الجهاز، وتدخل مرة أخرى بكلمة المرور.'
+              : pending > 0
               ? 'يوجد $pending عملية لم تُرفع بعد. ستبقى محفوظة على هذا الجهاز '
                     'وتُرفع عند الدخول مجددًا. تسجيل الدخول مرة أخرى يحتاج إنترنت.'
               : 'تسجيل الدخول مرة أخرى يحتاج إنترنت. هل تريد المتابعة؟',
@@ -38,6 +42,25 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
     if (ok == true) await s.auth!.signOut();
+  }
+
+  Future<void> _loadDemo(BuildContext context) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final ok = await confirmDialog(
+      context,
+      title: 'تحميل بيانات تجريبية',
+      message:
+          'هذه بيانات للتجربة فقط، وتُسجَّل كأنها عمليات حقيقية '
+          '(مشتريات ومبيعات ودفعات). لا يمكن حذفها لاحقًا إلا بمسح بيانات '
+          'التطبيق من إعدادات الجوال. هل تريد المتابعة؟',
+      confirm: 'تحميل',
+    );
+    if (!ok || !context.mounted) return;
+    final done = await runGuarded(context, () => loadDemoData(s.db, ctx));
+    if (done && context.mounted) {
+      showSuccess(context, 'تم تحميل البيانات التجريبية');
+    }
   }
 
   @override
@@ -80,6 +103,27 @@ class SettingsScreen extends StatelessWidget {
             ).push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
           ),
         ),
+        if (s.isLocal && user.role == 'owner')
+          StreamBuilder<bool>(
+            stream: watchHasBusinessData(s.db),
+            builder: (context, snap) {
+              if (snap.data != false) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.science_outlined),
+                    title: const Text('تحميل بيانات تجريبية'),
+                    subtitle: const Text(
+                      '20 دواء بأسماء إنجليزية، موردون، زبائن، مشتريات ومبيعات',
+                    ),
+                    trailing: const Icon(Icons.chevron_left),
+                    onTap: () => _loadDemo(context),
+                  ),
+                ),
+              );
+            },
+          ),
         const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: () => _confirmSignOut(context),
