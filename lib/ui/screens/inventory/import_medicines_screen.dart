@@ -1,0 +1,170 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:share_plus/share_plus.dart';
+
+import '../../../app_services.dart';
+import '../../../data/import/medicine_import.dart';
+import '../../widgets/common.dart';
+
+/// استيراد الأدوية من ملف Excel حسب النموذج.
+class ImportMedicinesScreen extends StatefulWidget {
+  const ImportMedicinesScreen({super.key});
+
+  @override
+  State<ImportMedicinesScreen> createState() => _ImportMedicinesScreenState();
+}
+
+class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
+  ImportPlan? _plan;
+  String? _fileName;
+  bool _busy = false;
+
+  MedicineImporter get _importer => MedicineImporter(AppScope.of(context).db);
+
+  Future<void> _shareTemplate() async {
+    await runGuarded(context, () async {
+      final f = File(p.join(Directory.systemTemp.path, 'نموذج-الأدوية.xlsx'));
+      await f.writeAsBytes(importTemplate(), flush: true);
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(f.path)], subject: 'نموذج استيراد الأدوية'),
+      );
+    });
+  }
+
+  Future<void> _pick() async {
+    final picked = await FilePicker.pickFile();
+    if (picked == null || !mounted) return;
+    setState(() => _busy = true);
+    await runGuarded(context, () async {
+      final plan = await _importer.plan(await picked.readAsBytes());
+      setState(() {
+        _plan = plan;
+        _fileName = picked.name;
+      });
+    });
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _apply() async {
+    final plan = _plan!;
+    if (!await confirmDialog(
+      context,
+      title: 'تأكيد الاستيراد',
+      message:
+          'إضافة ${plan.newCount} صنف جديد، وتسجيل ${plan.totalQty} قطعة '
+          'كرصيد افتتاحي بتكلفة ${plan.totalCost.format()}؟',
+      confirm: 'استيراد',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final ctx = SessionScope.of(context);
+    setState(() => _busy = true);
+    final ok = await runGuarded(context, () => _importer.apply(ctx, plan));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      showSuccess(context, 'تم استيراد ${plan.rows.length} صنف');
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final plan = _plan;
+    return Scaffold(
+      appBar: AppBar(title: const Text('استيراد الأدوية من Excel')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text(
+            '1. حمّل النموذج وافتحه في Excel أو Google Sheets.\n'
+            '2. اكتب أدويتك سطرًا لكل صنف (احذف سطري المثال).\n'
+            '3. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
+            'شيئًا إن وُجد خطأ واحد.',
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            onPressed: _busy ? null : _shareTemplate,
+            icon: const Icon(Icons.download_outlined),
+            label: const Text('تنزيل النموذج'),
+          ),
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(52),
+            ),
+            onPressed: _busy ? null : _pick,
+            icon: const Icon(Icons.upload_file),
+            label: const Text('اختيار ملف Excel'),
+          ),
+          if (_busy)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          if (plan != null) ...[
+            const SizedBox(height: 16),
+            Text(_fileName ?? '', style: t.textTheme.titleMedium),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    InfoRow('أصناف جديدة', '${plan.newCount}'),
+                    InfoRow(
+                      'أصناف موجودة (يُضاف مخزونها فقط)',
+                      '${plan.existingCount}',
+                    ),
+                    InfoRow('إجمالي الكمية', '${plan.totalQty}'),
+                    InfoRow(
+                      'تكلفة المخزون',
+                      plan.totalCost.format(),
+                      bold: true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (plan.errors.isNotEmpty)
+              Card(
+                color: t.colorScheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'صحّح هذه الأخطاء في الملف ثم ارفعه مرة ثانية:',
+                        style: t.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final e in plan.errors.take(30)) Text('• $e'),
+                      if (plan.errors.length > 30)
+                        Text('… و${plan.errors.length - 30} أخطاء أخرى'),
+                    ],
+                  ),
+                ),
+              )
+            else
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: _busy ? null : _apply,
+                icon: const Icon(Icons.check),
+                label: Text('استيراد ${plan.rows.length} صنف'),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}

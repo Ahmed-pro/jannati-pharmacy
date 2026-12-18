@@ -20,6 +20,8 @@ import 'reports/reports_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
 import '../widgets/brand.dart';
+import 'inventory/import_medicines_screen.dart';
+import '../../core/permissions.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.user});
@@ -66,6 +68,15 @@ class _HomeShellState extends State<HomeShell> {
   };
 
   List<Widget> _actions() => [
+    if (_section == Section.inventory &&
+        can(SessionScope.of(context), Permission.manageInventory))
+      IconButton(
+        tooltip: 'استيراد من Excel',
+        icon: const Icon(Icons.upload_file),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const ImportMedicinesScreen()),
+        ),
+      ),
     if (_section == Section.sales)
       IconButton(
         tooltip: 'فواتير البيع',
