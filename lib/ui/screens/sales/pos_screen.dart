@@ -10,6 +10,8 @@ import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/method_picker.dart';
 import 'customer_picker.dart';
+import '../../../printing/print_settings.dart';
+import '../../widgets/print_actions.dart';
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
@@ -252,9 +254,38 @@ class _PosScreenState extends State<PosScreen> {
     if (ok) {
       cart.reset();
       setState(() => _method = 'cash');
-      showSuccess(context, 'تم البيع – فاتورة رقم ${result!.invoiceNo}');
       _focus.requestFocus();
+      await _afterSale(result!);
     }
+  }
+
+  /// بعد حفظ البيع: طباعة تلقائية أو زر «طباعة» في الإشعار.
+  Future<void> _afterSale(SaleResult r) async {
+    final settings = await PrintSettings.load(AppScope.of(context).db);
+    if (!mounted) return;
+    final message = 'تم البيع – فاتورة رقم ${r.invoiceNo}';
+    if (settings.autoPrint) {
+      showSuccess(context, message);
+      await printInvoice(context, r.invoiceId);
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: const TextStyle(fontSize: 16)),
+          backgroundColor: Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 6),
+          action: SnackBarAction(
+            label: 'طباعة',
+            textColor: Colors.white,
+            onPressed: () {
+              if (mounted) printInvoice(context, r.invoiceId);
+            },
+          ),
+        ),
+      );
   }
 
   @override

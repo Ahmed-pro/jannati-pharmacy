@@ -18,7 +18,8 @@ enum Permission {
   managePayroll('الرواتب والسلف'),
   backupData('النسخ الاحتياطي'),
   restoreData('استعادة نسخة احتياطية'),
-  viewReports('التقارير');
+  viewReports('التقارير'),
+  printerSettings('إعدادات الطباعة');
 
   const Permission(this.label);
   final String label;
@@ -40,6 +41,7 @@ const _rolePermissions = <String, Set<Permission>>{
     Permission.manageAttendance,
     Permission.backupData,
     Permission.viewReports,
+    Permission.printerSettings,
   },
   'cashier': {Permission.sell, Permission.collectDebts},
 };

@@ -6,6 +6,7 @@ import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
 import '../widgets/common.dart';
 import 'backup_screen.dart';
+import 'printer_settings_screen.dart';
 import 'sync_queue_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -102,6 +103,18 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.print_outlined),
+            title: const Text('الطباعة وبيانات الفاتورة'),
+            subtitle: const Text('اسم الصيدلية، الطابعة الحرارية أو Wi-Fi'),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()),
+            ),
           ),
         ),
         if (s.backups != null)

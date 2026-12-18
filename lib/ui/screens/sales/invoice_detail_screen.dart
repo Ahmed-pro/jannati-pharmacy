@@ -7,6 +7,7 @@ import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/print_actions.dart';
 
 class InvoiceDetailScreen extends StatelessWidget {
   const InvoiceDetailScreen({super.key, required this.invoiceId});
@@ -28,7 +29,22 @@ class InvoiceDetailScreen extends StatelessWidget {
         }
         final i = inv.invoice;
         return Scaffold(
-          appBar: AppBar(title: Text('فاتورة ${i.invoiceNo}')),
+          appBar: AppBar(
+            title: Text('فاتورة ${i.invoiceNo}'),
+            actions: [
+              IconButton(
+                tooltip: 'مشاركة PDF',
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                onPressed: () =>
+                    shareInvoicePdf(context, invoiceId, i.invoiceNo),
+              ),
+              IconButton(
+                tooltip: 'طباعة',
+                icon: const Icon(Icons.print_outlined),
+                onPressed: () => printInvoice(context, invoiceId),
+              ),
+            ],
+          ),
           body: ListView(
             padding: const EdgeInsets.all(16),
             children: [

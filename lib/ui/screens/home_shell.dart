@@ -16,7 +16,7 @@ import 'inventory/inventory_screen.dart';
 import 'purchases/purchases_screen.dart';
 import 'sales/pos_screen.dart';
 import 'sales/sales_history_screen.dart';
-import 'section_pending_screen.dart';
+import 'reports/reports_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
 
@@ -60,8 +60,8 @@ class _HomeShellState extends State<HomeShell> {
     Section.cashbox => const CashboxScreen(),
     Section.expenses => const ExpensesScreen(),
     Section.employees => const EmployeesScreen(),
+    Section.reports => const ReportsScreen(),
     Section.settings => SettingsScreen(user: widget.user),
-    _ => SectionPendingScreen(section: _section),
   };
 
   List<Widget> _actions() => [

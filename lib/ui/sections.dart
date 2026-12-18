@@ -26,4 +26,4 @@ enum Section {
 }
 
 /// المرحلة الحالية من خطة التنفيذ.
-const currentPhase = 3;
+const currentPhase = 4;

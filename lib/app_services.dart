@@ -16,6 +16,8 @@ import 'data/repo/purchases_service.dart';
 import 'data/repo/sales_service.dart';
 import 'data/repo/stock_service.dart';
 import 'data/repo/suppliers_repo.dart';
+import 'data/reports/reports_service.dart';
+import 'printing/printer_service.dart';
 import 'sync/sync_runner.dart';
 
 /// الخدمات المشتركة للتطبيق، تُمرر للشاشات عبر [AppScope].
@@ -54,6 +56,8 @@ class AppServices {
   late final cashbox = CashboxService(db);
   late final expenses = ExpensesService(db);
   late final employees = EmployeesService(db);
+  late final reports = ReportsService(db);
+  late final printer = ReceiptPrinter(db);
 
   /// null إذا لم يُعدّ Firebase بعد (ملف google-services.json غير موجود).
   final AuthService? auth;

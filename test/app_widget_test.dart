@@ -83,7 +83,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift
   });
 
-  testWidgets('قسم لم يُبنَ بعد يوضح مرحلته ولا يعرض وظائف شكلية', (
+  testWidgets('التقارير: قائمة التقارير، تقرير بدون فترة، وتقرير اليوم', (
     tester,
   ) async {
     await tester.runAsync(() => auth.signIn('a@ph.ps', 'secret1'));
@@ -97,10 +97,31 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('التقارير'));
     await settle(tester);
-    expect(
-      find.text('هذا القسم يُبنى في المرحلة 4 من خطة التنفيذ.'),
-      findsOneWidget,
-    );
+    expect(find.text('كشف حساب زبون'), findsOneWidget);
+
+    // تقرير المخزون لا يحتاج فترة.
+    await tester.tap(find.text('المخزون'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('تكلفة المخزون الصالح'), findsOneWidget);
+    expect(find.byTooltip('مشاركة PDF'), findsOneWidget);
+    expect(find.byTooltip('طباعة'), findsOneWidget);
+    Navigator.of(tester.element(find.text('تكلفة المخزون الصالح'))).pop();
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+
+    // تقرير المبيعات يسأل عن الفترة.
+    await tester.tap(find.text('المبيعات').last);
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('اليوم'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(find.text('صافي المبيعات'), findsOneWidget);
+    expect(find.text('لا توجد فواتير في هذا اليوم.'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift
   });

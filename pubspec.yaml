@@ -77,6 +77,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # خط احتياطي صغير لرموز ليست في Tajawal (₪) داخل ملفات PDF.
+  assets:
+    - assets/fonts/SymbolsFallback.ttf
+
   fonts:
     - family: Tajawal
       fonts:
