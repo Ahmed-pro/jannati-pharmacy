@@ -1,0 +1,460 @@
+import 'package:drift/drift.dart';
+
+import '../../core/clock.dart';
+import '../../core/dates.dart';
+import '../../core/errors.dart';
+import '../../core/ids.dart';
+import '../../core/money.dart';
+import '../../core/permissions.dart';
+import '../../core/session.dart';
+import '../db/database.dart';
+import 'audit.dart';
+import 'master_support.dart';
+
+class MedicineInput {
+  const MedicineInput({
+    required this.tradeName,
+    this.scientificName,
+    this.barcode,
+    this.manufacturer,
+    this.supplierId,
+    required this.purchasePrice,
+    required this.salePrice,
+    this.minStock = 0,
+    this.allowDiscount = true,
+  });
+
+  final String tradeName;
+  final String? scientificName;
+  final String? barcode;
+  final String? manufacturer;
+  final String? supplierId;
+  final Money purchasePrice;
+  final Money salePrice;
+  final int minStock;
+  final bool allowDiscount;
+}
+
+/// صنف مع الكميات المحسوبة من الحركات.
+class MedicineStock {
+  const MedicineStock({
+    required this.medicine,
+    required this.totalQty,
+    required this.sellableQty,
+    required this.expiredQty,
+    required this.nearExpiryQty,
+    this.nearestExpiry,
+  });
+
+  final Medicine medicine;
+
+  /// كل الكمية (بما فيها المنتهية).
+  final int totalQty;
+
+  /// الكمية الصالحة للبيع (غير منتهية).
+  final int sellableQty;
+  final int expiredQty;
+  final int nearExpiryQty;
+  final String? nearestExpiry;
+
+  bool get isLowStock =>
+      medicine.minStock > 0 && sellableQty <= medicine.minStock;
+  bool get isOutOfStock => sellableQty <= 0;
+  bool get hasExpired => expiredQty > 0;
+  bool get hasNearExpiry => nearExpiryQty > 0;
+}
+
+class BatchStock {
+  const BatchStock({
+    required this.batchId,
+    required this.medicineId,
+    required this.batchNo,
+    required this.expiryDate,
+    required this.unitCost,
+    required this.qty,
+    required this.createdAt,
+  });
+
+  final String batchId;
+  final String medicineId;
+  final String batchNo;
+  final String expiryDate;
+  final Money unitCost;
+  final int qty;
+  final int createdAt;
+}
+
+enum StockFilter { all, lowStock, nearExpiry, expired }
+
+/// عدد الأيام التي يُعتبر بعدها الدواء "قريب الانتهاء".
+const defaultNearExpiryDays = 90;
+
+class MedicinesRepo {
+  MedicinesRepo(this.db, {this.clock = const Clock()})
+    : audit = AuditLogger(db, clock: clock);
+
+  final AppDatabase db;
+  final Clock clock;
+  final AuditLogger audit;
+
+  void _validate(MedicineInput i) {
+    requireText(i.tradeName, 'الاسم التجاري');
+    if (i.salePrice.isNegative || i.purchasePrice.isNegative) {
+      throw const BusinessException('الأسعار لا يمكن أن تكون سالبة');
+    }
+    if (i.minStock < 0) {
+      throw const BusinessException('الحد الأدنى لا يمكن أن يكون سالبًا');
+    }
+  }
+
+  Future<void> _checkBarcode(String? barcode, {String? exceptId}) async {
+    if (barcode == null) return;
+    final q = db.select(db.medicines)
+      ..where((t) => t.barcode.equals(barcode) & t.archived.equals(false));
+    if (exceptId != null) q.where((t) => t.id.equals(exceptId).not());
+    final other = await q.getSingleOrNull();
+    if (other != null) {
+      throw BusinessException('الباركود مستخدم للصنف: ${other.tradeName}');
+    }
+  }
+
+  Future<String> create(SessionContext ctx, MedicineInput i) async {
+    requirePermission(ctx, Permission.manageInventory);
+    _validate(i);
+    final id = newId();
+    final now = clock.nowMs();
+    final barcode = clean(i.barcode);
+    await db.transaction(() async {
+      await _checkBarcode(barcode);
+      await db
+          .into(db.medicines)
+          .insert(
+            MedicinesCompanion.insert(
+              id: id,
+              createdAt: now,
+              createdBy: ctx.userId,
+              deviceId: ctx.deviceId,
+              updatedAt: now,
+              updatedBy: ctx.userId,
+              updatedDeviceId: ctx.deviceId,
+              tradeName: i.tradeName.trim(),
+              scientificName: Value(clean(i.scientificName)),
+              barcode: Value(barcode),
+              manufacturer: Value(clean(i.manufacturer)),
+              supplierId: Value(i.supplierId),
+              purchasePrice: i.purchasePrice.agorot,
+              salePrice: i.salePrice.agorot,
+              minStock: Value(i.minStock),
+              allowDiscount: Value(i.allowDiscount),
+            ),
+          );
+      await audit.log(
+        ctx,
+        'medicine_create',
+        entityTable: 'medicines',
+        entityId: id,
+        details: {'name': i.tradeName},
+      );
+    });
+    return id;
+  }
+
+  Future<void> update(
+    SessionContext ctx,
+    String id,
+    int expectedRev,
+    MedicineInput i,
+  ) async {
+    requirePermission(ctx, Permission.manageInventory);
+    _validate(i);
+    final barcode = clean(i.barcode);
+    await db.transaction(() async {
+      final before = await get(id);
+      await _checkBarcode(barcode, exceptId: id);
+      await _write(
+        ctx,
+        id,
+        expectedRev,
+        MedicinesCompanion(
+          tradeName: Value(i.tradeName.trim()),
+          scientificName: Value(clean(i.scientificName)),
+          barcode: Value(barcode),
+          manufacturer: Value(clean(i.manufacturer)),
+          supplierId: Value(i.supplierId),
+          purchasePrice: Value(i.purchasePrice.agorot),
+          salePrice: Value(i.salePrice.agorot),
+          minStock: Value(i.minStock),
+          allowDiscount: Value(i.allowDiscount),
+        ),
+      );
+      await audit.log(
+        ctx,
+        'medicine_update',
+        entityTable: 'medicines',
+        entityId: id,
+        details: {
+          if (before.salePrice != i.salePrice.agorot)
+            'sale_price': [before.salePrice, i.salePrice.agorot],
+          if (before.purchasePrice != i.purchasePrice.agorot)
+            'purchase_price': [before.purchasePrice, i.purchasePrice.agorot],
+        },
+      );
+    });
+  }
+
+  Future<void> setArchived(
+    SessionContext ctx,
+    String id,
+    int expectedRev,
+    bool archived,
+  ) async {
+    requirePermission(ctx, Permission.manageInventory);
+    await db.transaction(() async {
+      if (!archived) {
+        await _checkBarcode((await get(id)).barcode, exceptId: id);
+      }
+      await _write(
+        ctx,
+        id,
+        expectedRev,
+        MedicinesCompanion(archived: Value(archived)),
+      );
+      await audit.log(
+        ctx,
+        archived ? 'medicine_archive' : 'medicine_unarchive',
+        entityTable: 'medicines',
+        entityId: id,
+      );
+    });
+  }
+
+  /// تحديث آخر سعر شراء بعد فاتورة شراء (داخل معاملة الشراء نفسها).
+  Future<void> updateLastCost(
+    SessionContext ctx,
+    String id,
+    Money unitCost,
+  ) async {
+    final m = await get(id);
+    if (m.purchasePrice == unitCost.agorot) return;
+    await _write(
+      ctx,
+      id,
+      m.rev,
+      MedicinesCompanion(purchasePrice: Value(unitCost.agorot)),
+    );
+  }
+
+  Future<void> _write(
+    SessionContext ctx,
+    String id,
+    int expectedRev,
+    MedicinesCompanion changes,
+  ) async {
+    final n =
+        await (db.update(
+          db.medicines,
+        )..where((t) => t.id.equals(id) & t.rev.equals(expectedRev))).write(
+          changes.copyWith(
+            rev: Value(expectedRev + 1),
+            updatedAt: Value(clock.nowMs()),
+            updatedBy: Value(ctx.userId),
+            updatedDeviceId: Value(ctx.deviceId),
+          ),
+        );
+    if (n != 1) throw staleEdit;
+  }
+
+  Future<Medicine> get(String id) =>
+      (db.select(db.medicines)..where((t) => t.id.equals(id))).getSingle();
+
+  Future<Medicine?> findByBarcode(String barcode) =>
+      (db.select(db.medicines)..where(
+            (t) => t.barcode.equals(barcode.trim()) & t.archived.equals(false),
+          ))
+          .getSingleOrNull();
+
+  Selectable<MedicineStock> _stockQuery({
+    String query = '',
+    StockFilter filter = StockFilter.all,
+    bool includeArchived = false,
+    String? onlyId,
+    int nearExpiryDays = defaultNearExpiryDays,
+    int limit = 200,
+  }) {
+    final today = todayLocal();
+    final near = addDays(today, nearExpiryDays);
+    final q = query.trim();
+    final like = '%$q%';
+    final having = switch (filter) {
+      StockFilter.all => '',
+      StockFilter.lowStock =>
+        'HAVING m.min_stock > 0 AND sellable <= m.min_stock',
+      StockFilter.nearExpiry => 'HAVING near_qty > 0',
+      StockFilter.expired => 'HAVING expired_qty > 0',
+    };
+    return db
+        .customSelect(
+          '''
+      SELECT m.*,
+        COALESCE(SUM(b.qty), 0) AS total_qty,
+        COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) AS sellable,
+        COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS expired_qty,
+        COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.expiry_date <= ?2 AND b.qty > 0
+                          THEN b.qty END), 0) AS near_qty,
+        MIN(CASE WHEN b.qty > 0 THEN b.expiry_date END) AS nearest_expiry
+      FROM medicines m
+      LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
+      WHERE (?3 OR m.archived = 0)
+        AND (?4 IS NULL OR m.id = ?4)
+        AND (?5 = '' OR m.trade_name LIKE ?6 OR IFNULL(m.scientific_name, '') LIKE ?6
+             OR m.barcode = ?5)
+      GROUP BY m.id
+      $having
+      ORDER BY m.archived, m.trade_name
+      LIMIT ?7
+      ''',
+          variables: [
+            Variable.withString(today),
+            Variable.withString(near),
+            Variable.withBool(includeArchived),
+            Variable<String>(onlyId),
+            Variable.withString(q),
+            Variable.withString(like),
+            Variable.withInt(limit),
+          ],
+          readsFrom: {db.medicines, db.batches, db.stockMovements},
+        )
+        .map(
+          (r) => MedicineStock(
+            medicine: db.medicines.map(r.data),
+            totalQty: r.read<int>('total_qty'),
+            sellableQty: r.read<int>('sellable'),
+            expiredQty: r.read<int>('expired_qty'),
+            nearExpiryQty: r.read<int>('near_qty'),
+            nearestExpiry: r.readNullable<String>('nearest_expiry'),
+          ),
+        );
+  }
+
+  Stream<List<MedicineStock>> watchStock({
+    String query = '',
+    StockFilter filter = StockFilter.all,
+    bool includeArchived = false,
+  }) => _stockQuery(
+    query: query,
+    filter: filter,
+    includeArchived: includeArchived,
+  ).watch();
+
+  Future<List<MedicineStock>> searchStock(String query, {int limit = 30}) =>
+      _stockQuery(query: query, limit: limit).get();
+
+  Future<MedicineStock> stockOf(String id) =>
+      _stockQuery(onlyId: id, includeArchived: true).getSingle();
+
+  Stream<MedicineStock> watchStockOf(String id) =>
+      _stockQuery(onlyId: id, includeArchived: true).watchSingle();
+
+  Stream<AlertCounts> watchAlertCounts({
+    int nearExpiryDays = defaultNearExpiryDays,
+  }) {
+    final today = todayLocal();
+    final near = addDays(today, nearExpiryDays);
+    return db
+        .customSelect(
+          '''
+      SELECT
+        (SELECT COUNT(*) FROM (
+           SELECT m.id FROM medicines m LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
+            WHERE m.archived = 0 AND m.min_stock > 0
+            GROUP BY m.id
+           HAVING COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) <= m.min_stock
+        )) AS low,
+        (SELECT COUNT(DISTINCT medicine_id) FROM v_batch_stock
+          WHERE qty > 0 AND expiry_date >= ?1 AND expiry_date <= ?2) AS near,
+        (SELECT COUNT(DISTINCT medicine_id) FROM v_batch_stock
+          WHERE qty > 0 AND expiry_date < ?1) AS expired,
+        (SELECT COUNT(*) FROM v_batch_stock WHERE qty < 0) AS negative
+      ''',
+          variables: [Variable.withString(today), Variable.withString(near)],
+          readsFrom: {db.medicines, db.batches, db.stockMovements},
+        )
+        .watchSingle()
+        .map(
+          (r) => AlertCounts(
+            lowStock: r.read<int>('low'),
+            nearExpiry: r.read<int>('near'),
+            expired: r.read<int>('expired'),
+            negative: r.read<int>('negative'),
+          ),
+        );
+  }
+
+  /// تشغيلات الصنف مرتبة حسب الأقرب انتهاءً (FEFO).
+  Future<List<BatchStock>> batches(
+    String medicineId, {
+    bool onlyAvailable = false,
+  }) => _batchQuery(medicineId, onlyAvailable).get();
+
+  Stream<List<BatchStock>> watchBatches(String medicineId) =>
+      _batchQuery(medicineId, false).watch();
+
+  Selectable<BatchStock> _batchQuery(String medicineId, bool onlyAvailable) {
+    return db
+        .customSelect(
+          'SELECT v.*, b.created_at FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
+          'WHERE v.medicine_id = ? ${onlyAvailable ? 'AND v.qty > 0' : ''} '
+          'ORDER BY v.expiry_date, b.created_at',
+          variables: [Variable.withString(medicineId)],
+          readsFrom: {db.batches, db.stockMovements},
+        )
+        .map(
+          (r) => BatchStock(
+            batchId: r.read<String>('batch_id'),
+            medicineId: r.read<String>('medicine_id'),
+            batchNo: r.read<String>('batch_no'),
+            expiryDate: r.read<String>('expiry_date'),
+            unitCost: Money(r.read<int>('unit_cost')),
+            qty: r.read<int>('qty'),
+            createdAt: r.read<int>('created_at'),
+          ),
+        );
+  }
+
+  Stream<List<StockMovement>> watchMovements(
+    String medicineId, {
+    int limit = 200,
+  }) =>
+      (db.select(db.stockMovements)
+            ..where((t) => t.medicineId.equals(medicineId))
+            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+            ..limit(limit))
+          .watch();
+}
+
+class AlertCounts {
+  const AlertCounts({
+    this.lowStock = 0,
+    this.nearExpiry = 0,
+    this.expired = 0,
+    this.negative = 0,
+  });
+  final int lowStock;
+  final int nearExpiry;
+  final int expired;
+
+  /// تشغيلات برصيد سالب (بيع متزامن من جهازين دون إنترنت) تحتاج تسوية.
+  final int negative;
+  bool get any => lowStock + nearExpiry + expired + negative > 0;
+}
+
+const movementTypeLabels = {
+  'opening': 'رصيد افتتاحي',
+  'purchase': 'شراء',
+  'sale': 'بيع',
+  'sale_return': 'مرتجع بيع',
+  'purchase_return': 'مرتجع شراء',
+  'damage': 'تلف',
+  'adjustment': 'تسوية جرد',
+  'reversal': 'عكس حركة',
+};

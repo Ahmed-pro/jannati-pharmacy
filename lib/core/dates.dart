@@ -1,0 +1,56 @@
+/// أدوات التواريخ النصية بصيغة YYYY-MM-DD (بدون منطقة زمنية).
+library;
+
+const _arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+
+String _normalizeDigits(String s) {
+  final b = StringBuffer();
+  for (final ch in s.split('')) {
+    final i = _arabicDigits.indexOf(ch);
+    b.write(i >= 0 ? '$i' : ch);
+  }
+  return b.toString();
+}
+
+String formatDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+String todayLocal() => formatDate(DateTime.now());
+
+String addDays(String ymd, int days) {
+  final d = DateTime.parse(ymd);
+  return formatDate(DateTime(d.year, d.month, d.day + days));
+}
+
+int _lastDay(int year, int month) => DateTime(year, month + 1, 0).day;
+
+/// يقرأ تاريخ صلاحية كما يكتبه المستخدم:
+/// "2027-03-15" أو "15/03/2027" أو "03/2027" أو "3/27" (شهر/سنة ⇒ آخر يوم في الشهر).
+/// يعيد YYYY-MM-DD أو null إن كان غير صالح.
+String? parseExpiry(String input) {
+  final s = _normalizeDigits(input.trim()).replaceAll(RegExp(r'[.\-\\ ]'), '/');
+  final parts = s.split('/').where((p) => p.isNotEmpty).toList();
+  int? y, m, d;
+  if (parts.length == 3 && parts[0].length == 4) {
+    y = int.tryParse(parts[0]);
+    m = int.tryParse(parts[1]);
+    d = int.tryParse(parts[2]);
+  } else if (parts.length == 3) {
+    d = int.tryParse(parts[0]);
+    m = int.tryParse(parts[1]);
+    y = int.tryParse(parts[2]);
+  } else if (parts.length == 2) {
+    m = int.tryParse(parts[0]);
+    y = int.tryParse(parts[1]);
+  } else {
+    return null;
+  }
+  if (y == null || m == null) return null;
+  if (y < 100) y += 2000;
+  if (y < 2000 || y > 2100 || m < 1 || m > 12) return null;
+  d ??= _lastDay(y, m);
+  if (d < 1 || d > _lastDay(y, m)) return null;
+  return formatDate(DateTime(y, m, d));
+}

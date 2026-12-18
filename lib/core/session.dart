@@ -1,12 +1,21 @@
-/// من ينفذ العملية وعلى أي جهاز. يُختم على كل سجل.
+/// من ينفذ العملية وعلى أي جهاز وبأي صلاحية. يُختم على كل سجل.
 class SessionContext {
-  const SessionContext({required this.userId, required this.deviceId});
+  const SessionContext({
+    required this.userId,
+    required this.deviceId,
+    this.role = 'cashier',
+  });
 
   final String userId;
   final String deviceId;
+
+  /// owner | pharmacist | cashier
+  final String role;
 }
 
 extension SessionContextCopy on SessionContext {
   SessionContext copyWithDevice(String deviceId) =>
-      SessionContext(userId: userId, deviceId: deviceId);
+      SessionContext(userId: userId, deviceId: deviceId, role: role);
+  SessionContext withRole(String role) =>
+      SessionContext(userId: userId, deviceId: deviceId, role: role);
 }

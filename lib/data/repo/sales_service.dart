@@ -1,0 +1,505 @@
+import 'package:drift/drift.dart';
+
+import '../../core/clock.dart';
+import '../../core/dates.dart';
+import '../../core/errors.dart';
+import '../../core/ids.dart';
+import '../../core/money.dart';
+import '../../core/payment_methods.dart';
+import '../../core/permissions.dart';
+import '../../core/session.dart';
+import '../db/database.dart';
+import 'audit.dart';
+import 'customers_repo.dart';
+import 'master_support.dart';
+import 'medicines_repo.dart';
+import 'purchases_service.dart' show reversePaymentsFor;
+import 'stock_service.dart';
+
+class SaleLineRequest {
+  const SaleLineRequest({
+    required this.medicineId,
+    required this.qty,
+    required this.unitPrice,
+  });
+  final String medicineId;
+  final int qty;
+  final Money unitPrice;
+}
+
+class SaleRequest {
+  const SaleRequest({
+    required this.id,
+    required this.lines,
+    required this.method,
+    this.discount = const Money.zero(),
+    this.customerId,
+    this.electronicConfirmed = false,
+    this.note,
+  });
+
+  /// معرّف الفاتورة المحجوز من السلة.
+  final String id;
+  final List<SaleLineRequest> lines;
+  final String method;
+  final Money discount;
+  final String? customerId;
+
+  /// true فقط بعد ضغط "وصلني الإشعار – إتمام الدفع".
+  final bool electronicConfirmed;
+  final String? note;
+}
+
+class SaleResult {
+  const SaleResult(
+    this.invoiceId,
+    this.invoiceNo, {
+    this.alreadyPosted = false,
+  });
+  final String invoiceId;
+  final String invoiceNo;
+  final bool alreadyPosted;
+}
+
+/// تخصيص كمية من تشغيلة.
+class Allocation {
+  const Allocation(this.batch, this.qty);
+  final BatchStock batch;
+  final int qty;
+}
+
+/// FEFO: الأقرب انتهاءً أولًا، مع تجاهل المنتهي. دالة نقية قابلة للاختبار.
+List<Allocation> allocateFefo(List<BatchStock> batches, int qty, String today) {
+  final usable =
+      batches
+          .where((b) => b.qty > 0 && b.expiryDate.compareTo(today) >= 0)
+          .toList()
+        ..sort((a, b) {
+          final c = a.expiryDate.compareTo(b.expiryDate);
+          return c != 0 ? c : a.createdAt.compareTo(b.createdAt);
+        });
+  final out = <Allocation>[];
+  var remaining = qty;
+  for (final b in usable) {
+    if (remaining == 0) break;
+    final take = remaining < b.qty ? remaining : b.qty;
+    out.add(Allocation(b, take));
+    remaining -= take;
+  }
+  if (remaining > 0) {
+    throw StateError('insufficient');
+  }
+  return out;
+}
+
+class InvoiceSummary {
+  const InvoiceSummary({
+    required this.invoice,
+    required this.customerName,
+    required this.paid,
+    required this.voided,
+    required this.cost,
+  });
+  final SalesInvoice invoice;
+  final String? customerName;
+
+  /// صافي المحصّل المرتبط بالفاتورة (بعد أي عكس).
+  final Money paid;
+  final bool voided;
+
+  /// تكلفة البضاعة المباعة لهذه الفاتورة.
+  final Money cost;
+  Money get total => Money(invoice.total);
+  Money get profit => voided ? const Money.zero() : total - cost;
+}
+
+class InvoiceLineView {
+  const InvoiceLineView(
+    this.line,
+    this.medicineName,
+    this.batchNo,
+    this.expiry,
+  );
+  final SalesInvoiceLine line;
+  final String medicineName;
+  final String batchNo;
+  final String expiry;
+}
+
+class DaySummary {
+  const DaySummary({
+    required this.count,
+    required this.total,
+    required this.byMethod,
+  });
+  final int count;
+  final Money total;
+  final Map<String, Money> byMethod;
+}
+
+/// المبيعات: ترحيل الفاتورة (FEFO + حركات + دفعة) في معاملة واحدة،
+/// والإلغاء بقيود عكسية موثقة.
+class SalesService {
+  SalesService(this.db, {this.clock = const Clock()})
+    : audit = AuditLogger(db, clock: clock),
+      stock = StockService(db, clock: clock),
+      medicines = MedicinesRepo(db, clock: clock),
+      customers = CustomersRepo(db, clock: clock);
+
+  final AppDatabase db;
+  final Clock clock;
+  final AuditLogger audit;
+  final StockService stock;
+  final MedicinesRepo medicines;
+  final CustomersRepo customers;
+
+  Future<String> _nextInvoiceNo() async {
+    final seq = int.parse(await db.getSetting('invoice_seq') ?? '0') + 1;
+    await db.setSetting('invoice_seq', '$seq');
+    final dev = await db.deviceId();
+    final prefix = dev.substring(dev.length - 4).toUpperCase();
+    return '$prefix-${seq.toString().padLeft(6, '0')}';
+  }
+
+  Future<SaleResult> post(SessionContext ctx, SaleRequest r) async {
+    requirePermission(ctx, Permission.sell);
+    if (r.lines.isEmpty) throw const BusinessException('السلة فارغة');
+    if (!saleMethods.contains(r.method)) {
+      throw const BusinessException('اختر طريقة الدفع');
+    }
+    if (r.method == 'credit' && r.customerId == null) {
+      throw const BusinessException('البيع الآجل يتطلب اختيار الزبون');
+    }
+    if (electronicMethods.contains(r.method) && !r.electronicConfirmed) {
+      throw const BusinessException(
+        'لم يتم تأكيد وصول الدفعة. اضغط "وصلني الإشعار – إتمام الدفع" بعد التأكد',
+      );
+    }
+    if (r.discount.isNegative) throw const BusinessException('الخصم غير صحيح');
+    if (r.discount.isPositive) requirePermission(ctx, Permission.giveDiscount);
+
+    // دمج الأسطر المكررة لنفس الصنف.
+    final merged = <String, SaleLineRequest>{};
+    for (final l in r.lines) {
+      if (l.qty <= 0) {
+        throw const BusinessException('الكمية يجب أن تكون أكبر من صفر');
+      }
+      if (l.unitPrice.isNegative) {
+        throw const BusinessException('السعر غير صحيح');
+      }
+      final prev = merged[l.medicineId];
+      if (prev != null && prev.unitPrice != l.unitPrice) {
+        throw const BusinessException('نفس الصنف مكرر بسعرين مختلفين');
+      }
+      merged[l.medicineId] = SaleLineRequest(
+        medicineId: l.medicineId,
+        qty: (prev?.qty ?? 0) + l.qty,
+        unitPrice: l.unitPrice,
+      );
+    }
+
+    return db.transaction(() async {
+      final existing = await (db.select(
+        db.salesInvoices,
+      )..where((t) => t.id.equals(r.id))).getSingleOrNull();
+      if (existing != null) {
+        return SaleResult(existing.id, existing.invoiceNo, alreadyPosted: true);
+      }
+
+      final today = todayLocal();
+      var subtotal = const Money.zero();
+      var discountable = const Money.zero();
+      final plan = <(Medicine, SaleLineRequest, List<Allocation>)>[];
+      for (final l in merged.values) {
+        final med = await medicines.get(l.medicineId);
+        final batches = await medicines.batches(
+          l.medicineId,
+          onlyAvailable: true,
+        );
+        List<Allocation> alloc;
+        try {
+          alloc = allocateFefo(batches, l.qty, today);
+        } on StateError {
+          final sellable = batches
+              .where((b) => b.expiryDate.compareTo(today) >= 0)
+              .fold(0, (s, b) => s + b.qty);
+          throw BusinessException(
+            'الكمية الصالحة للبيع من "${med.tradeName}" هي $sellable فقط',
+          );
+        }
+        final lineTotal = l.unitPrice.times(l.qty);
+        subtotal += lineTotal;
+        if (med.allowDiscount) discountable += lineTotal;
+        plan.add((med, l, alloc));
+      }
+      if (r.discount > discountable) {
+        throw BusinessException(
+          'الخصم أكبر من المسموح (${discountable.format()})',
+        );
+      }
+      final total = subtotal - r.discount;
+
+      if (r.method == 'credit') {
+        final c = await customers.get(r.customerId!);
+        if (c.creditLimit != null) {
+          final bal = await customers.balance(c.id);
+          if (bal + total > Money(c.creditLimit!)) {
+            throw BusinessException(
+              'تجاوز سقف الدين للزبون ${c.name}: الرصيد ${bal.format()} '
+              'والسقف ${Money(c.creditLimit!).format()}',
+            );
+          }
+        }
+      }
+
+      final now = clock.nowMs();
+      final invoiceNo = await _nextInvoiceNo();
+      await db
+          .into(db.salesInvoices)
+          .insert(
+            SalesInvoicesCompanion.insert(
+              id: r.id,
+              createdAt: now,
+              createdBy: ctx.userId,
+              deviceId: ctx.deviceId,
+              invoiceNo: invoiceNo,
+              customerId: Value(r.customerId),
+              subtotal: subtotal.agorot,
+              discount: Value(r.discount.agorot),
+              total: total.agorot,
+              paymentMethod: r.method,
+              note: Value(clean(r.note)),
+            ),
+          );
+      var lineNo = 0;
+      for (final (med, l, alloc) in plan) {
+        for (final a in alloc) {
+          lineNo++;
+          await db
+              .into(db.salesInvoiceLines)
+              .insert(
+                SalesInvoiceLinesCompanion.insert(
+                  id: newId(),
+                  createdAt: now,
+                  createdBy: ctx.userId,
+                  deviceId: ctx.deviceId,
+                  invoiceId: r.id,
+                  lineNo: lineNo,
+                  medicineId: med.id,
+                  batchId: a.batch.batchId,
+                  qty: a.qty,
+                  unitPrice: l.unitPrice.agorot,
+                  unitCost: a.batch.unitCost.agorot,
+                  lineTotal: l.unitPrice.times(a.qty).agorot,
+                ),
+              );
+          await stock.insertMovement(
+            ctx,
+            medicineId: med.id,
+            batchId: a.batch.batchId,
+            type: 'sale',
+            qtyDelta: -a.qty,
+            unitCost: a.batch.unitCost,
+            sourceTable: 'sales_invoices',
+            sourceId: r.id,
+          );
+        }
+      }
+      if (r.method != 'credit' && total.isPositive) {
+        await db
+            .into(db.payments)
+            .insert(
+              PaymentsCompanion.insert(
+                id: newId(),
+                createdAt: now,
+                createdBy: ctx.userId,
+                deviceId: ctx.deviceId,
+                direction: 'in',
+                method: r.method,
+                amount: total.agorot,
+                partyType: r.customerId == null ? 'none' : 'customer',
+                partyId: Value(r.customerId),
+                purpose: 'sale',
+                sourceTable: const Value('sales_invoices'),
+                sourceId: Value(r.id),
+                confirmedAt: Value(r.method == 'cash' ? null : now),
+              ),
+            );
+      }
+      await audit.log(
+        ctx,
+        'sale_post',
+        entityTable: 'sales_invoices',
+        entityId: r.id,
+        details: {
+          'no': invoiceNo,
+          'total': total.agorot,
+          'method': r.method,
+          if (r.discount.isPositive) 'discount': r.discount.agorot,
+        },
+      );
+      return SaleResult(r.id, invoiceNo);
+    });
+  }
+
+  /// إلغاء فاتورة بيع: الفاتورة تبقى، ويُضاف سجل إلغاء وعكس للحركات والدفعات.
+  Future<void> voidInvoice(
+    SessionContext ctx,
+    String invoiceId,
+    String reason,
+  ) async {
+    requirePermission(ctx, Permission.voidInvoices);
+    final why = requireText(reason, 'سبب الإلغاء');
+    await db.transaction(() async {
+      final already = await (db.select(
+        db.salesInvoiceVoids,
+      )..where((t) => t.invoiceId.equals(invoiceId))).getSingleOrNull();
+      if (already != null) {
+        throw const BusinessException('هذه الفاتورة ملغاة مسبقًا');
+      }
+      final now = clock.nowMs();
+      await db
+          .into(db.salesInvoiceVoids)
+          .insert(
+            SalesInvoiceVoidsCompanion.insert(
+              id: newId(),
+              createdAt: now,
+              createdBy: ctx.userId,
+              deviceId: ctx.deviceId,
+              invoiceId: invoiceId,
+              reason: why,
+            ),
+          );
+      final moves =
+          await (db.select(db.stockMovements)..where(
+                (t) =>
+                    t.sourceTable.equals('sales_invoices') &
+                    t.sourceId.equals(invoiceId) &
+                    t.type.equals('sale'),
+              ))
+              .get();
+      for (final m in moves) {
+        await stock.reverseMovement(ctx, m, 'إلغاء فاتورة بيع: $why');
+      }
+      await reversePaymentsFor(ctx, db, 'sales_invoices', invoiceId, now);
+      await audit.log(
+        ctx,
+        'sale_void',
+        entityTable: 'sales_invoices',
+        entityId: invoiceId,
+        details: {'reason': why},
+      );
+    });
+  }
+
+  static const _summarySql = '''
+    SELECT i.*, c.name AS customer_name,
+      COALESCE((SELECT SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
+                FROM payments WHERE source_table = 'sales_invoices' AND source_id = i.id), 0) AS paid,
+      EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided,
+      COALESCE((SELECT SUM(qty * unit_cost) FROM sales_invoice_lines WHERE invoice_id = i.id), 0) AS cost
+    FROM sales_invoices i LEFT JOIN customers c ON c.id = i.customer_id
+  ''';
+
+  InvoiceSummary _map(QueryRow r) => InvoiceSummary(
+    invoice: db.salesInvoices.map(r.data),
+    customerName: r.readNullable<String>('customer_name'),
+    paid: Money(r.read<int>('paid')),
+    voided: r.read<bool>('voided'),
+    cost: Money(r.read<int>('cost')),
+  );
+
+  Set<ResultSetImplementation> get _reads => {
+    db.salesInvoices,
+    db.customers,
+    db.payments,
+    db.salesInvoiceVoids,
+    db.salesInvoiceLines,
+  };
+
+  /// الفواتير بين وقتين (ملّي ثانية).
+  Stream<List<InvoiceSummary>> watchBetween(
+    int fromMs,
+    int toMs, {
+    String query = '',
+  }) => db
+      .customSelect(
+        '$_summarySql WHERE i.created_at >= ?1 AND i.created_at < ?2 '
+        "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4) "
+        'ORDER BY i.created_at DESC',
+        variables: [
+          Variable.withInt(fromMs),
+          Variable.withInt(toMs),
+          Variable.withString(query.trim()),
+          Variable.withString('%${query.trim()}%'),
+        ],
+        readsFrom: _reads,
+      )
+      .watch()
+      .map((rows) => rows.map(_map).toList());
+
+  Stream<InvoiceSummary> watchOne(String id) => db
+      .customSelect(
+        '$_summarySql WHERE i.id = ?',
+        variables: [Variable.withString(id)],
+        readsFrom: _reads,
+      )
+      .watchSingle()
+      .map(_map);
+
+  Future<List<InvoiceLineView>> lines(String invoiceId) async {
+    final rows = await db
+        .customSelect(
+          'SELECT l.*, m.trade_name, b.batch_no, b.expiry_date FROM sales_invoice_lines l '
+          'JOIN medicines m ON m.id = l.medicine_id JOIN batches b ON b.id = l.batch_id '
+          'WHERE l.invoice_id = ? ORDER BY l.line_no',
+          variables: [Variable.withString(invoiceId)],
+        )
+        .get();
+    return rows
+        .map(
+          (r) => InvoiceLineView(
+            db.salesInvoiceLines.map(r.data),
+            r.read<String>('trade_name'),
+            r.read<String>('batch_no'),
+            r.read<String>('expiry_date'),
+          ),
+        )
+        .toList();
+  }
+
+  Future<SalesInvoiceVoid?> voidOf(String invoiceId) => (db.select(
+    db.salesInvoiceVoids,
+  )..where((t) => t.invoiceId.equals(invoiceId))).getSingleOrNull();
+
+  /// ملخص مبيعات فترة (غير الملغاة)، مقسم حسب طريقة الدفع.
+  Stream<DaySummary> watchSummary(int fromMs, int toMs) => db
+      .customSelect(
+        'SELECT payment_method AS m, COUNT(*) AS n, SUM(total) AS t FROM sales_invoices i '
+        'WHERE created_at >= ? AND created_at < ? '
+        'AND NOT EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) '
+        'GROUP BY payment_method',
+        variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
+        readsFrom: {db.salesInvoices, db.salesInvoiceVoids},
+      )
+      .watch()
+      .map((rows) {
+        var count = 0;
+        var total = const Money.zero();
+        final by = <String, Money>{};
+        for (final r in rows) {
+          count += r.read<int>('n');
+          final t = Money(r.read<int>('t'));
+          total += t;
+          by[r.read<String>('m')] = t;
+        }
+        return DaySummary(count: count, total: total, byMethod: by);
+      });
+}
+
+/// بداية ونهاية يوم محلي بالملّي ثانية UTC.
+(int, int) dayRangeMs(DateTime day) {
+  final start = DateTime(day.year, day.month, day.day);
+  final end = DateTime(day.year, day.month, day.day + 1);
+  return (start.millisecondsSinceEpoch, end.millisecondsSinceEpoch);
+}

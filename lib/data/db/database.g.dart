@@ -4717,7 +4717,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   }
 }
 
-class $BatchesTable extends Batches with TableInfo<$BatchesTable, Batche> {
+class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
   @override
   final GeneratedDatabase attachedDatabase;
   final String? _alias;
@@ -4837,7 +4837,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, Batche> {
   static const String $name = 'batches';
   @override
   VerificationContext validateIntegrity(
-    Insertable<Batche> instance, {
+    Insertable<BatchRecord> instance, {
     bool isInserting = false,
   }) {
     final context = VerificationContext();
@@ -4909,9 +4909,9 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, Batche> {
   @override
   Set<GeneratedColumn> get $primaryKey => {id};
   @override
-  Batche map(Map<String, dynamic> data, {String? tablePrefix}) {
+  BatchRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
     final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
-    return Batche(
+    return BatchRecord(
       id: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}id'],
@@ -4953,7 +4953,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, Batche> {
   }
 }
 
-class Batche extends DataClass implements Insertable<Batche> {
+class BatchRecord extends DataClass implements Insertable<BatchRecord> {
   final String id;
   final int createdAt;
   final String createdBy;
@@ -4966,7 +4966,7 @@ class Batche extends DataClass implements Insertable<Batche> {
 
   /// تكلفة الوحدة بالأغورة.
   final int unitCost;
-  const Batche({
+  const BatchRecord({
     required this.id,
     required this.createdAt,
     required this.createdBy,
@@ -5003,12 +5003,12 @@ class Batche extends DataClass implements Insertable<Batche> {
     );
   }
 
-  factory Batche.fromJson(
+  factory BatchRecord.fromJson(
     Map<String, dynamic> json, {
     ValueSerializer? serializer,
   }) {
     serializer ??= driftRuntimeOptions.defaultSerializer;
-    return Batche(
+    return BatchRecord(
       id: serializer.fromJson<String>(json['id']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
       createdBy: serializer.fromJson<String>(json['createdBy']),
@@ -5034,7 +5034,7 @@ class Batche extends DataClass implements Insertable<Batche> {
     };
   }
 
-  Batche copyWith({
+  BatchRecord copyWith({
     String? id,
     int? createdAt,
     String? createdBy,
@@ -5043,7 +5043,7 @@ class Batche extends DataClass implements Insertable<Batche> {
     String? batchNo,
     String? expiryDate,
     int? unitCost,
-  }) => Batche(
+  }) => BatchRecord(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
     createdBy: createdBy ?? this.createdBy,
@@ -5053,8 +5053,8 @@ class Batche extends DataClass implements Insertable<Batche> {
     expiryDate: expiryDate ?? this.expiryDate,
     unitCost: unitCost ?? this.unitCost,
   );
-  Batche copyWithCompanion(BatchesCompanion data) {
-    return Batche(
+  BatchRecord copyWithCompanion(BatchesCompanion data) {
+    return BatchRecord(
       id: data.id.present ? data.id.value : this.id,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
@@ -5072,7 +5072,7 @@ class Batche extends DataClass implements Insertable<Batche> {
 
   @override
   String toString() {
-    return (StringBuffer('Batche(')
+    return (StringBuffer('BatchRecord(')
           ..write('id: $id, ')
           ..write('createdAt: $createdAt, ')
           ..write('createdBy: $createdBy, ')
@@ -5099,7 +5099,7 @@ class Batche extends DataClass implements Insertable<Batche> {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      (other is Batche &&
+      (other is BatchRecord &&
           other.id == this.id &&
           other.createdAt == this.createdAt &&
           other.createdBy == this.createdBy &&
@@ -5110,7 +5110,7 @@ class Batche extends DataClass implements Insertable<Batche> {
           other.unitCost == this.unitCost);
 }
 
-class BatchesCompanion extends UpdateCompanion<Batche> {
+class BatchesCompanion extends UpdateCompanion<BatchRecord> {
   final Value<String> id;
   final Value<int> createdAt;
   final Value<String> createdBy;
@@ -5149,7 +5149,7 @@ class BatchesCompanion extends UpdateCompanion<Batche> {
        batchNo = Value(batchNo),
        expiryDate = Value(expiryDate),
        unitCost = Value(unitCost);
-  static Insertable<Batche> custom({
+  static Insertable<BatchRecord> custom({
     Expression<String>? id,
     Expression<int>? createdAt,
     Expression<String>? createdBy,
@@ -17575,9 +17575,8 @@ final class $$MedicinesTableReferences
     );
   }
 
-  static MultiTypedResultKey<$BatchesTable, List<Batche>> _batchesRefsTable(
-    _$AppDatabase db,
-  ) => MultiTypedResultKey.fromTable(
+  static MultiTypedResultKey<$BatchesTable, List<BatchRecord>>
+  _batchesRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
     db.batches,
     aliasName: 'medicines__id__batches__medicine_id',
   );
@@ -18367,7 +18366,7 @@ class $$MedicinesTableTableManager
                         await $_getPrefetchedDataByColumns<
                           Medicine,
                           $MedicinesTable,
-                          Batche,
+                          BatchRecord,
                           $BatchesTable
                         >(
                           currentTable: table,
@@ -18495,7 +18494,7 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
 });
 
 final class $$BatchesTableReferences
-    extends BaseReferences<_$AppDatabase, $BatchesTable, Batche> {
+    extends BaseReferences<_$AppDatabase, $BatchesTable, BatchRecord> {
   $$BatchesTableReferences(super.$_db, super.$_table, super.$_typedResult);
 
   static $MedicinesTable _medicineIdTable(_$AppDatabase db) =>
@@ -18929,14 +18928,14 @@ class $$BatchesTableTableManager
         RootTableManager<
           _$AppDatabase,
           $BatchesTable,
-          Batche,
+          BatchRecord,
           $$BatchesTableFilterComposer,
           $$BatchesTableOrderingComposer,
           $$BatchesTableAnnotationComposer,
           $$BatchesTableCreateCompanionBuilder,
           $$BatchesTableUpdateCompanionBuilder,
-          (Batche, $$BatchesTableReferences),
-          Batche,
+          (BatchRecord, $$BatchesTableReferences),
+          BatchRecord,
           PrefetchHooks Function({
             bool medicineId,
             bool stockMovementsRefs,
@@ -19002,7 +19001,7 @@ class $$BatchesTableTableManager
           withReferenceMapper: (p0) => p0
               .map(
                 (e) => (
-                  e.readTable<$BatchesTable, Batche>(table),
+                  e.readTable<$BatchesTable, BatchRecord>(table),
                   $$BatchesTableReferences(db, table, e),
                 ),
               )
@@ -19055,7 +19054,7 @@ class $$BatchesTableTableManager
                     return [
                       if (stockMovementsRefs)
                         await $_getPrefetchedDataByColumns<
-                          Batche,
+                          BatchRecord,
                           $BatchesTable,
                           StockMovement,
                           $StockMovementsTable
@@ -19075,7 +19074,7 @@ class $$BatchesTableTableManager
                         ),
                       if (salesInvoiceLinesRefs)
                         await $_getPrefetchedDataByColumns<
-                          Batche,
+                          BatchRecord,
                           $BatchesTable,
                           SalesInvoiceLine,
                           $SalesInvoiceLinesTable
@@ -19095,7 +19094,7 @@ class $$BatchesTableTableManager
                         ),
                       if (purchaseInvoiceLinesRefs)
                         await $_getPrefetchedDataByColumns<
-                          Batche,
+                          BatchRecord,
                           $BatchesTable,
                           PurchaseInvoiceLine,
                           $PurchaseInvoiceLinesTable
@@ -19125,14 +19124,14 @@ typedef $$BatchesTableProcessedTableManager =
     ProcessedTableManager<
       _$AppDatabase,
       $BatchesTable,
-      Batche,
+      BatchRecord,
       $$BatchesTableFilterComposer,
       $$BatchesTableOrderingComposer,
       $$BatchesTableAnnotationComposer,
       $$BatchesTableCreateCompanionBuilder,
       $$BatchesTableUpdateCompanionBuilder,
-      (Batche, $$BatchesTableReferences),
-      Batche,
+      (BatchRecord, $$BatchesTableReferences),
+      BatchRecord,
       PrefetchHooks Function({
         bool medicineId,
         bool stockMovementsRefs,

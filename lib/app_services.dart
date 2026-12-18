@@ -1,7 +1,14 @@
 import 'package:flutter/widgets.dart';
 
 import 'auth/auth_service.dart';
+import 'core/session.dart';
 import 'data/db/database.dart';
+import 'data/repo/customers_repo.dart';
+import 'data/repo/medicines_repo.dart';
+import 'data/repo/purchases_service.dart';
+import 'data/repo/sales_service.dart';
+import 'data/repo/stock_service.dart';
+import 'data/repo/suppliers_repo.dart';
 import 'sync/sync_runner.dart';
 
 /// الخدمات المشتركة للتطبيق، تُمرر للشاشات عبر [AppScope].
@@ -14,6 +21,12 @@ class AppServices {
   });
 
   final AppDatabase db;
+  late final medicines = MedicinesRepo(db);
+  late final stock = StockService(db);
+  late final suppliers = SuppliersRepo(db);
+  late final customers = CustomersRepo(db);
+  late final purchases = PurchasesService(db);
+  late final sales = SalesService(db);
 
   /// null إذا لم يُعدّ Firebase بعد (ملف google-services.json غير موجود).
   final AuthService? auth;
@@ -67,4 +80,26 @@ class AppScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AppScope oldWidget) => services != oldWidget.services;
+}
+
+/// المستخدم الحالي والجهاز والصلاحية، متاح لكل الشاشات بعد تسجيل الدخول.
+/// يوضع فوق الـ Navigator حتى تصل إليه كل الشاشات المفتوحة فوق بعضها.
+class SessionScope extends InheritedWidget {
+  const SessionScope({super.key, required this.session, required super.child});
+
+  /// null عندما لا يوجد مستخدم مسجّل.
+  final SessionContext? session;
+
+  static SessionContext of(BuildContext context) {
+    final s = context
+        .dependOnInheritedWidgetOfExactType<SessionScope>()
+        ?.session;
+    if (s == null) throw StateError('لا يوجد مستخدم مسجّل');
+    return s;
+  }
+
+  @override
+  bool updateShouldNotify(SessionScope oldWidget) =>
+      session?.userId != oldWidget.session?.userId ||
+      session?.role != oldWidget.session?.role;
 }

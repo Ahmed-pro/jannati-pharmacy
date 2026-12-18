@@ -37,6 +37,7 @@ class Medicines extends Table with RecordColumns, MasterColumns {
 
 /// التشغيلات: لكل دواء عدة تشغيلات بتواريخ صلاحية مختلفة (أساس FEFO).
 /// سجل ثابت لا يُعدَّل.
+@DataClassName('BatchRecord')
 class Batches extends Table with RecordColumns {
   TextColumn get medicineId => text().references(Medicines, #id)();
   TextColumn get batchNo => text()();

@@ -1,0 +1,148 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app_services.dart';
+import '../../../core/money.dart';
+import '../../../core/payment_methods.dart';
+import '../../../core/permissions.dart';
+import '../../../data/db/database.dart';
+import '../../../data/repo/sales_service.dart';
+import '../../widgets/common.dart';
+
+class InvoiceDetailScreen extends StatelessWidget {
+  const InvoiceDetailScreen({super.key, required this.invoiceId});
+  final String invoiceId;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final showCost = can(ctx, Permission.viewCosts);
+    return StreamBuilder<InvoiceSummary>(
+      stream: s.sales.watchOne(invoiceId),
+      builder: (context, snap) {
+        final inv = snap.data;
+        if (inv == null) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final i = inv.invoice;
+        return Scaffold(
+          appBar: AppBar(title: Text('فاتورة ${i.invoiceNo}')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (inv.voided)
+                FutureBuilder<SalesInvoiceVoid?>(
+                  future: s.sales.voidOf(invoiceId),
+                  builder: (context, v) => Card(
+                    color: Theme.of(context).colorScheme.errorContainer,
+                    child: ListTile(
+                      leading: const Icon(Icons.block),
+                      title: const Text('هذه الفاتورة ملغاة'),
+                      subtitle: Text(
+                        v.data == null
+                            ? ''
+                            : 'السبب: ${v.data!.reason}\n${formatDateTime(v.data!.createdAt)}',
+                      ),
+                    ),
+                  ),
+                ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      InfoRow('التاريخ', formatDateTime(i.createdAt)),
+                      InfoRow(
+                        'طريقة الدفع',
+                        paymentMethodLabels[i.paymentMethod]!,
+                      ),
+                      if (inv.customerName != null)
+                        InfoRow('الزبون', inv.customerName!),
+                      InfoRow('المجموع', Money(i.subtotal).format()),
+                      if (i.discount > 0)
+                        InfoRow('الخصم', Money(i.discount).format()),
+                      InfoRow('الإجمالي', inv.total.format(), bold: true),
+                      if (i.paymentMethod == 'credit')
+                        const InfoRow('المحصّل عند البيع', 'لا شيء (آجل)')
+                      else
+                        InfoRow('المحصّل', inv.paid.format()),
+                      if (showCost && !inv.voided) ...[
+                        InfoRow('تكلفة البضاعة', inv.cost.format()),
+                        InfoRow('الربح', inv.profit.format()),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<List<InvoiceLineView>>(
+                future: s.sales.lines(invoiceId),
+                builder: (context, snap) => Card(
+                  child: Column(
+                    children: [
+                      for (final l in snap.data ?? const <InvoiceLineView>[])
+                        ListTile(
+                          title: Text(l.medicineName),
+                          subtitle: Text(
+                            'تشغيلة ${l.batchNo} • صلاحية ${l.expiry}',
+                          ),
+                          trailing: Text(
+                            '${l.line.qty} × ${Money(l.line.unitPrice).format()}\n'
+                            '${Money(l.line.lineTotal).format()}',
+                            textAlign: TextAlign.end,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              if (!inv.voided && can(ctx, Permission.voidInvoices)) ...[
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: () => _void(context, inv),
+                  icon: const Icon(Icons.block),
+                  label: const Text('إلغاء الفاتورة'),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _void(BuildContext context, InvoiceSummary inv) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final reason = await askText(
+      context,
+      title: 'إلغاء الفاتورة ${inv.invoice.invoiceNo}',
+      label: 'سبب الإلغاء',
+      confirm: 'متابعة',
+    );
+    if (reason == null || !context.mounted) return;
+    final refund = inv.invoice.paymentMethod == 'credit'
+        ? 'سيُشطب الدين من حساب الزبون.'
+        : 'سيُسجل رد ${inv.paid.format()} (${paymentMethodLabels[inv.invoice.paymentMethod]}).';
+    if (!await confirmDialog(
+      context,
+      title: 'تأكيد الإلغاء',
+      message: 'ستُعاد الكميات للمخزون. $refund\nالفاتورة الأصلية تبقى محفوظة.',
+      confirm: 'إلغاء الفاتورة',
+      danger: true,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final ok = await runGuarded(
+      context,
+      () => s.sales.voidInvoice(ctx, invoiceId, reason),
+    );
+    if (ok && context.mounted) showSuccess(context, 'تم إلغاء الفاتورة');
+  }
+}

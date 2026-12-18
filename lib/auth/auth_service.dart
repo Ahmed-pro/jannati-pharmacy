@@ -23,8 +23,11 @@ class AuthService {
 
   final current = ValueNotifier<AppUser?>(null);
 
-  Future<SessionContext> sessionFor(AppUser user) async =>
-      SessionContext(userId: user.id, deviceId: await db.deviceId());
+  Future<SessionContext> sessionFor(AppUser user) async => SessionContext(
+    userId: user.id,
+    deviceId: await db.deviceId(),
+    role: user.role,
+  );
 
   /// استعادة الجلسة عند فتح التطبيق (تعمل دون إنترنت).
   Future<AppUser?> restoreSession() async {

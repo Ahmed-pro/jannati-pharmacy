@@ -8,8 +8,11 @@ import 'package:pharmaflow/data/db/database.dart';
 AppDatabase memoryDb() =>
     AppDatabase(NativeDatabase.memory(setup: configureConnection));
 
-Future<SessionContext> localCtx(AppDatabase db) async =>
-    SessionContext(userId: 'user-1', deviceId: await db.deviceId());
+Future<SessionContext> localCtx(AppDatabase db) async => SessionContext(
+  userId: 'user-1',
+  deviceId: await db.deviceId(),
+  role: 'owner',
+);
 
 int _t = 1700000000000;
 int ts() => _t += 1000;
