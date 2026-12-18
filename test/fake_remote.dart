@@ -14,8 +14,12 @@ class FakeRemoteStore implements RemoteStore {
     if (!online) throw RemoteUnavailableException('لا يوجد اتصال');
   }
 
+  /// ساعة الخادم (ميكروثانية) تزيد مع كل كتابة.
+  int serverClock = 1000000;
+
   void _write(String key, Map<String, Object?> data, String hash) {
-    docs[key] = {...data, '_hash': hash};
+    serverClock += 1000;
+    docs[key] = {...data, '_hash': hash, '_serverAt': serverClock};
     writes++;
     if (dropAckAfterWrite) {
       dropAckAfterWrite = false;
@@ -62,5 +66,28 @@ class FakeRemoteStore implements RemoteStore {
     }
     _write(key, data, hash);
     return const PushResult(PushOutcome.written);
+  }
+
+  int pulls = 0;
+
+  @override
+  Future<List<RemoteDoc>> pullChanges({
+    required String collection,
+    PullCursor? after,
+    int limit = 200,
+  }) async {
+    _check();
+    pulls++;
+    final list = <RemoteDoc>[];
+    for (final e in docs.entries) {
+      if (!e.key.startsWith('$collection/')) continue;
+      final id = e.key.substring(collection.length + 1);
+      final c = PullCursor(e.value['_serverAt']! as int, id);
+      if (after != null && !c.isAfter(after)) continue;
+      final data = Map<String, Object?>.from(e.value)..remove('_serverAt');
+      list.add(RemoteDoc(id: id, data: data, cursor: c));
+    }
+    list.sort((a, b) => a.cursor.isAfter(b.cursor) ? 1 : -1);
+    return list.take(limit).toList();
   }
 }

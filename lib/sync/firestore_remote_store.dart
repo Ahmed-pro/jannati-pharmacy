@@ -102,4 +102,51 @@ class FirestoreRemoteStore implements RemoteStore {
       }),
     );
   }
+
+  @override
+  Future<List<RemoteDoc>> pullChanges({
+    required String collection,
+    PullCursor? after,
+    int limit = 200,
+  }) {
+    return _guard(() async {
+      Query<Map<String, dynamic>> q = firestore
+          .collection(collection)
+          .orderBy('_serverAt')
+          .orderBy(FieldPath.documentId);
+      if (after != null) {
+        q = q.startAfter([
+          Timestamp.fromMicrosecondsSinceEpoch(after.serverMicros),
+          after.id,
+        ]);
+      }
+      // من الخادم فقط (لا كاش)، حتى لا نعتبر بيانات قديمة جديدة.
+      final snap = await q
+          .limit(limit)
+          .get(const GetOptions(source: Source.server));
+      return [
+        for (final d in snap.docs)
+          if (d.data()['_serverAt'] is Timestamp)
+            RemoteDoc(
+              id: d.id,
+              data: _plain(d.data()),
+              cursor: PullCursor(
+                (d.data()['_serverAt'] as Timestamp).microsecondsSinceEpoch,
+                d.id,
+              ),
+            ),
+      ];
+    });
+  }
+
+  /// تحويل قيم Firestore لقيم SQLite (الأرقام كما هي، Timestamp يُحذف).
+  static Map<String, Object?> _plain(Map<String, dynamic> m) => {
+    for (final e in m.entries)
+      if (e.value is! Timestamp && e.value is! FieldValue)
+        e.key:
+            e.value is double &&
+                (e.value as double) == (e.value as double).truncate()
+            ? (e.value as double).toInt()
+            : e.value,
+  };
 }

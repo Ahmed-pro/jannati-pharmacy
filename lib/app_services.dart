@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
 
 import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
 import 'core/session.dart';
+import 'data/backup/backup_service.dart';
 import 'data/db/database.dart';
 import 'data/repo/cashbox_service.dart';
 import 'data/repo/customers_repo.dart';
@@ -23,7 +26,19 @@ class AppServices {
     required this.syncRunner,
     this.firebaseError,
     this.localGateway,
+    this.backups,
+    this.dbFile,
+    this.restart,
   });
+
+  /// النسخ الاحتياطي (null في الاختبارات).
+  final BackupService? backups;
+
+  /// ملف قاعدة البيانات الحالي (للاستعادة).
+  final File? dbFile;
+
+  /// إعادة تشغيل التطبيق بقاعدة البيانات من جديد (بعد الاستعادة).
+  final Future<void> Function()? restart;
 
   /// موجود فقط في النسخة المحلية (بدون Firebase).
   final LocalAuthGateway? localGateway;

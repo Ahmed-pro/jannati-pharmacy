@@ -5,6 +5,7 @@ import '../../auth/auth_service.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
 import '../widgets/common.dart';
+import 'backup_screen.dart';
 import 'sync_queue_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -103,6 +104,20 @@ class SettingsScreen extends StatelessWidget {
             ).push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
           ),
         ),
+        if (s.backups != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Card(
+              child: ListTile(
+                leading: const Icon(Icons.backup_outlined),
+                title: const Text('النسخ الاحتياطي والاستعادة'),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
+              ),
+            ),
+          ),
         if (s.isLocal && user.role == 'owner')
           StreamBuilder<bool>(
             stream: watchHasBusinessData(s.db),

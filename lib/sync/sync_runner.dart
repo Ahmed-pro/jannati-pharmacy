@@ -18,7 +18,12 @@ class SyncRunner {
     this.engine, {
     required this.connectivityChanges,
     this.interval = const Duration(minutes: 2),
+    this.pullEvery = const Duration(minutes: 5),
   });
+
+  /// السحب أقل تكرارًا من الرفع لتوفير قراءات Firestore (خطة Spark).
+  final Duration pullEvery;
+  DateTime? _lastPull;
 
   final SyncEngine engine;
   final Stream<bool> connectivityChanges;
@@ -36,7 +41,8 @@ class SyncRunner {
     syncNow();
   }
 
-  Future<SyncRunResult> syncNow() async {
+  /// [force] يسحب من السحابة الآن مهما كان وقت آخر سحب.
+  Future<SyncRunResult> syncNow({bool force = false}) async {
     if (state.value.running) return const SyncRunResult(SyncRunStatus.busy);
     state.value = SyncRunnerState(
       running: true,
@@ -45,7 +51,11 @@ class SyncRunner {
     );
     SyncRunResult result;
     try {
-      result = await engine.pushPending();
+      final now = DateTime.now();
+      final pull =
+          force || _lastPull == null || now.difference(_lastPull!) >= pullEvery;
+      result = await engine.syncAll(pull: pull);
+      if (pull && result.status == SyncRunStatus.completed) _lastPull = now;
     } catch (e) {
       result = SyncRunResult(SyncRunStatus.failed, error: e.toString());
     }

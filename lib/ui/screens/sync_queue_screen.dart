@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide Column;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
+import '../../core/permissions.dart';
 import '../../data/db/database.dart';
+import '../../data/db/schema_sql.dart';
+import '../../sync/sync_pull.dart';
+import '../widgets/common.dart';
 
 const tableLabels = {
   'suppliers': 'مورد',
@@ -50,7 +56,7 @@ class SyncQueueScreen extends StatelessWidget {
               IconButton(
                 tooltip: 'إعادة المحاولة الآن',
                 icon: const Icon(Icons.sync),
-                onPressed: () => s.syncRunner!.syncNow(),
+                onPressed: () => s.syncRunner!.syncNow(force: true),
               ),
           ],
           bottom: const TabBar(
@@ -88,16 +94,7 @@ class SyncQueueScreen extends StatelessWidget {
                     ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)]))
                   .watch(),
               empty: 'لا توجد تعارضات',
-              tile: (c) => ListTile(
-                leading: Icon(
-                  Icons.warning_amber_rounded,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                title: Text(tableLabels[c.entityTable] ?? c.entityTable),
-                subtitle: Text(
-                  '${_time(c.detectedAt)} • النسختان محفوظتان ولم يُستبدل أي شيء',
-                ),
-              ),
+              tile: (c) => _ConflictTile(conflict: c),
             ),
             _list<SyncError>(
               (db.select(db.syncErrors)
@@ -136,6 +133,91 @@ class SyncQueueScreen extends StatelessWidget {
           itemBuilder: (_, i) => tile(items[i]),
         );
       },
+    );
+  }
+}
+
+class _ConflictTile extends StatelessWidget {
+  const _ConflictTile({required this.conflict});
+  final SyncConflict conflict;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final c = conflict;
+    final label = tableLabels[c.entityTable] ?? c.entityTable;
+    final waiting = c.localPayload == waitingParentMarker;
+    final badHash = c.localPayload == '"__bad_hash__"';
+    final master = masterTables.contains(c.entityTable) && !badHash;
+    final puller = s.syncRunner?.engine.puller;
+    final canResolve =
+        puller != null && can(ctx, Permission.reversePayments) && !waiting;
+    final text = waiting
+        ? 'وصل قبل سجل مرتبط به، ويُطبّق تلقائيًا عند وصوله'
+        : badHash
+        ? 'سجل على الخادم لا تطابق بصمته محتواه، فلم يُطبّق'
+        : master
+        ? 'عُدّل على جهازين: اختر النسخة المعتمدة'
+        : 'سجل مختلف بنفس المعرّف: لم يُستبدل شيء، النسختان محفوظتان';
+    Future<void> act(Future<void> Function() op, String done) async {
+      final ok = await runGuarded(context, op);
+      if (ok && context.mounted) {
+        showSuccess(context, done);
+        unawaited(s.syncRunner?.syncNow());
+      }
+    }
+
+    return ListTile(
+      isThreeLine: canResolve,
+      leading: Icon(
+        waiting ? Icons.hourglass_empty : Icons.warning_amber_rounded,
+        color: waiting ? null : Theme.of(context).colorScheme.error,
+      ),
+      title: Text(label),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${_time(c.detectedAt)} • $text'),
+          if (canResolve)
+            Wrap(
+              spacing: 8,
+              children: [
+                if (master) ...[
+                  TextButton(
+                    onPressed: () => act(
+                      () => puller.resolveMasterConflict(
+                        ctx,
+                        c.id,
+                        keepLocal: true,
+                      ),
+                      'اعتُمدت نسختك',
+                    ),
+                    child: const Text('الإبقاء على نسختي'),
+                  ),
+                  TextButton(
+                    onPressed: () => act(
+                      () => puller.resolveMasterConflict(
+                        ctx,
+                        c.id,
+                        keepLocal: false,
+                      ),
+                      'اعتُمدت نسخة الجهاز الآخر',
+                    ),
+                    child: const Text('اعتماد نسخة الجهاز الآخر'),
+                  ),
+                ] else
+                  TextButton(
+                    onPressed: () => act(
+                      () => puller.acknowledge(ctx, c.id),
+                      'تم التعليم كمراجَع',
+                    ),
+                    child: const Text('تمت المراجعة'),
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }

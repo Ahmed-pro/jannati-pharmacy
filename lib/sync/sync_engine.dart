@@ -8,6 +8,7 @@ import '../data/db/database.dart';
 import '../data/db/schema_sql.dart';
 import 'payload.dart';
 import 'remote_store.dart';
+import 'sync_pull.dart';
 
 enum SyncRunStatus { idle, busy, completed, offline, failed }
 
@@ -16,12 +17,16 @@ class SyncRunResult {
     this.status, {
     this.pushed = 0,
     this.conflicts = 0,
+    this.pulled = 0,
     this.error,
   });
 
   final SyncRunStatus status;
   final int pushed;
   final int conflicts;
+
+  /// سجلات وردت من أجهزة أخرى وطُبّقت.
+  final int pulled;
   final String? error;
 }
 
@@ -41,6 +46,41 @@ class SyncEngine {
   final RemoteStore remote;
   final Clock clock;
   bool _running = false;
+  late final puller = SyncPuller(db, remote, clock: clock);
+
+  /// رفع الطابور ثم سحب عمليات الأجهزة الأخرى.
+  Future<SyncRunResult> syncAll({bool pull = true}) async {
+    final up = await pushPending();
+    if (up.status != SyncRunStatus.completed || !pull) return up;
+    try {
+      final down = await puller.pullAll();
+      return SyncRunResult(
+        SyncRunStatus.completed,
+        pushed: up.pushed,
+        conflicts: up.conflicts + down.conflicts,
+        pulled: down.applied,
+      );
+    } on RemoteUnavailableException catch (e) {
+      return SyncRunResult(
+        SyncRunStatus.offline,
+        pushed: up.pushed,
+        conflicts: up.conflicts,
+        error: e.message,
+      );
+    } catch (e) {
+      await db
+          .into(db.syncErrors)
+          .insert(
+            SyncErrorsCompanion.insert(at: clock.nowMs(), message: 'سحب: $e'),
+          );
+      return SyncRunResult(
+        SyncRunStatus.failed,
+        pushed: up.pushed,
+        conflicts: up.conflicts,
+        error: e.toString(),
+      );
+    }
+  }
 
   Future<SyncRunResult> pushPending({int batchSize = 200}) async {
     if (_running) return const SyncRunResult(SyncRunStatus.busy);
@@ -186,22 +226,48 @@ class SyncEngine {
     required int revUpTo,
   }) {
     return db.transaction(() async {
-      await db
-          .into(db.syncConflicts)
-          .insert(
-            SyncConflictsCompanion.insert(
-              id: newId(),
-              entityTable: e.entityTable,
-              entityId: e.entityId,
-              localPayload: jsonEncode(local),
-              remotePayload: Value(
-                remoteData == null
-                    ? null
-                    : jsonEncode(remoteData, toEncodable: (o) => o.toString()),
-              ),
-              detectedAt: clock.nowMs(),
+      final open =
+          await (db.select(db.syncConflicts)..where(
+                (t) =>
+                    t.entityTable.equals(e.entityTable) &
+                    t.entityId.equals(e.entityId) &
+                    t.resolvedAt.isNull(),
+              ))
+              .get();
+      if (open.isNotEmpty) {
+        await (db.update(
+          db.syncConflicts,
+        )..where((t) => t.id.equals(open.last.id))).write(
+          SyncConflictsCompanion(
+            localPayload: Value(jsonEncode(local)),
+            remotePayload: Value(
+              remoteData == null
+                  ? null
+                  : jsonEncode(remoteData, toEncodable: (o) => o.toString()),
             ),
-          );
+          ),
+        );
+      } else {
+        await db
+            .into(db.syncConflicts)
+            .insert(
+              SyncConflictsCompanion.insert(
+                id: newId(),
+                entityTable: e.entityTable,
+                entityId: e.entityId,
+                localPayload: jsonEncode(local),
+                remotePayload: Value(
+                  remoteData == null
+                      ? null
+                      : jsonEncode(
+                          remoteData,
+                          toEncodable: (o) => o.toString(),
+                        ),
+                ),
+                detectedAt: clock.nowMs(),
+              ),
+            );
+      }
       await (db.update(db.syncOutbox)..where(
             (t) =>
                 t.entityTable.equals(e.entityTable) &
