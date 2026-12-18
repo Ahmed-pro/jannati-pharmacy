@@ -19,6 +19,7 @@ import 'sales/sales_history_screen.dart';
 import 'reports/reports_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
+import '../widgets/brand.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.user});
@@ -102,6 +103,22 @@ class _HomeShellState extends State<HomeShell> {
     child: SafeArea(
       child: ListView(
         children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Row(
+              children: [
+                BrandLogo(size: 44),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    brandName,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
+            ),
+          ),
           ListTile(
             leading: const CircleAvatar(child: Icon(Icons.person)),
             title: Text(

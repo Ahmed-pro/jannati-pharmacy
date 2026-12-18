@@ -46,7 +46,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    expect(find.text('إدارة الصيدلية'), findsOneWidget);
+    expect(find.text('صيدلية جنتي'), findsOneWidget);
     final dir = Directionality.of(
       tester.element(find.text('تسجيل الدخول').last),
     );

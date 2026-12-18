@@ -58,7 +58,7 @@ class _BackupScreenState extends State<BackupScreen> {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(f.path)],
-        subject: 'نسخة احتياطية – إدارة الصيدلية',
+        subject: 'نسخة احتياطية – صيدلية جنتي',
         text: 'احفظ هذا الملف في مكان آمن خارج الجوال.',
       ),
     );

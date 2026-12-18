@@ -19,7 +19,7 @@ class PharmaApp extends StatelessWidget {
     return AppScope(
       services: services,
       child: MaterialApp(
-        title: 'إدارة الصيدلية',
+        title: 'صيدلية جنتي',
         debugShowCheckedModeBanner: false,
         theme: buildTheme(),
         locale: const Locale('ar'),

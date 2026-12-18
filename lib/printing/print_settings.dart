@@ -26,7 +26,7 @@ enum PrinterKind {
 /// بطابعة مختلفة.
 class PrintSettings {
   const PrintSettings({
-    this.pharmacyName = '',
+    this.pharmacyName = 'صيدلية جنتي',
     this.pharmacyPhone = '',
     this.pharmacyAddress = '',
     this.footer = defaultFooter,
@@ -77,7 +77,7 @@ class PrintSettings {
     )..where((t) => t.key.like('print.%') | t.key.like('pharmacy.%'))).get();
     final m = {for (final r in rows) r.key: r.value};
     return PrintSettings(
-      pharmacyName: m[_keys.name] ?? '',
+      pharmacyName: m[_keys.name] ?? 'صيدلية جنتي',
       pharmacyPhone: m[_keys.phone] ?? '',
       pharmacyAddress: m[_keys.address] ?? '',
       footer: m[_keys.footer] ?? defaultFooter,

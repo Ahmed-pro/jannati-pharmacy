@@ -5,6 +5,7 @@ import '../widgets/common.dart';
 import 'login_screen.dart';
 import '../../core/session.dart';
 import '../../data/demo/demo_data.dart';
+import '../widgets/brand.dart';
 
 /// في النسخة المحلية: إنشاء حساب المالك عند أول تشغيل، ثم شاشة الدخول.
 class LocalSignedOutGate extends StatefulWidget {
@@ -105,12 +106,8 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.local_pharmacy,
-                      size: 64,
-                      color: t.colorScheme.primary,
-                    ),
-                    const SizedBox(height: 8),
+                    const BrandHeader(size: 80),
+                    const SizedBox(height: 16),
                     Text(
                       'إعداد أول مرة',
                       textAlign: TextAlign.center,
