@@ -1,0 +1,110 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app_services.dart';
+import '../../../core/money.dart';
+import '../../../data/db/database.dart';
+import '../../../data/repo/customers_repo.dart';
+import '../../widgets/common.dart';
+
+class CustomerFormScreen extends StatefulWidget {
+  const CustomerFormScreen({super.key, this.existing});
+  final Customer? existing;
+
+  @override
+  State<CustomerFormScreen> createState() => _CustomerFormScreenState();
+}
+
+class _CustomerFormScreenState extends State<CustomerFormScreen> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.existing?.name);
+  late final _phone = TextEditingController(text: widget.existing?.phone);
+  late final _notes = TextEditingController(text: widget.existing?.notes);
+  late final _limit = TextEditingController(
+    text: widget.existing?.creditLimit == null
+        ? ''
+        : Money(widget.existing!.creditLimit!).toPlainString(),
+  );
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _notes.dispose();
+    _limit.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final input = CustomerInput(
+      name: _name.text,
+      phone: _phone.text,
+      notes: _notes.text,
+      creditLimit: _limit.text.trim().isEmpty ? null : Money.parse(_limit.text),
+    );
+    setState(() => _saving = true);
+    final ok = await runGuarded(context, () async {
+      final e = widget.existing;
+      if (e == null) {
+        await s.customers.create(ctx, input);
+      } else {
+        await s.customers.update(ctx, e.id, e.rev, input);
+      }
+    });
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (ok) {
+      showSuccess(context, 'تم الحفظ');
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.existing == null ? 'زبون جديد' : 'تعديل الزبون'),
+      ),
+      body: Form(
+        key: _form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'اسم الزبون *'),
+              validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              textDirection: TextDirection.ltr,
+              decoration: const InputDecoration(labelText: 'الهاتف'),
+            ),
+            const SizedBox(height: 12),
+            MoneyField(
+              controller: _limit,
+              label: 'سقف الدين (اختياري)',
+              required: false,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _notes,
+              maxLines: 2,
+              decoration: const InputDecoration(labelText: 'ملاحظات'),
+            ),
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

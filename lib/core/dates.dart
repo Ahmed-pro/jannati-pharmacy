@@ -54,3 +54,31 @@ String? parseExpiry(String input) {
   if (d < 1 || d > _lastDay(y, m)) return null;
   return formatDate(DateTime(y, m, d));
 }
+
+/// تاريخ كامل (يوم/شهر/سنة أو سنة-شهر-يوم) لا يقبل شهرًا بدون يوم.
+String? parseFullDate(String input) {
+  final s = _normalizeDigits(input.trim()).replaceAll(RegExp(r'[.\-\\ ]'), '/');
+  final parts = s.split('/').where((p) => p.isNotEmpty).toList();
+  if (parts.length != 3) return null;
+  return parseExpiry(input);
+}
+
+/// أول يوم في شهر التاريخ المعطى.
+String monthStart(String ymd) => '${ymd.substring(0, 7)}-01';
+
+/// آخر يوم في شهر التاريخ المعطى.
+String monthEnd(String ymd) {
+  final d = DateTime.parse(ymd);
+  return formatDate(DateTime(d.year, d.month + 1, 0));
+}
+
+/// عدد الأيام من [from] إلى [to] شاملة.
+int daysInclusive(String from, String to) =>
+    DateTime.parse('${to}T00:00:00Z')
+        .difference(DateTime.parse('${from}T00:00:00Z'))
+        .inDays +
+    1;
+
+/// التاريخ المحلي لوقت بالملّي ثانية.
+String localDateOf(int ms) =>
+    formatDate(DateTime.fromMillisecondsSinceEpoch(ms));

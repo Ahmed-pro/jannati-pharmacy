@@ -148,6 +148,8 @@ void main() {
       );
       final m1 = await e.medicine('أموكسيل', cost: '5');
       final m2 = await e.medicine('فولتارين', cost: '3');
+      // رصيد افتتاحي 100 ليغطي الدفع النقدي.
+      await e.fundCash('100');
       return (s, m1, m2);
     }
 
@@ -194,7 +196,7 @@ void main() {
       expect(await e.suppliers.balance(s), Money.parse('29.90'));
       expect((await e.meds.stockOf(m1)).sellableQty, 10);
       expect((await e.meds.get(m1)).purchasePrice, 475); // آخر سعر شراء
-      expect(await e.cashBalance(), -Money.parse('30'));
+      expect(await e.cashBalance(), Money.parse('70'));
       final lines = await e.purchases.lines(id);
       expect(lines.map((l) => '${l.medicineName}:${l.batchNo}:${l.expiry}'), [
         'أموكسيل:A1:2028-06-30',
@@ -209,7 +211,7 @@ void main() {
       await e.purchases.post(e.ctx, d);
       expect(await e.db.select(e.db.purchaseInvoices).get(), hasLength(1));
       expect((await e.meds.stockOf(m1)).sellableQty, 10);
-      expect(await e.cashBalance(), -Money.parse('10'));
+      expect(await e.cashBalance(), Money.parse('90'));
     });
 
     test('قيود الشراء: منتهي الصلاحية، مدفوع أكبر من الإجمالي', () async {
@@ -267,7 +269,7 @@ void main() {
         '30.00',
       ]);
       // الدفعة البنكية لا تُحسب من الصندوق النقدي
-      expect(await e.cashBalance(), -Money.parse('9.90'));
+      expect(await e.cashBalance(), Money.parse('90.10'));
       expect(await e.electronicBalance(), -Money.parse('20'));
     });
 
@@ -277,7 +279,7 @@ void main() {
       await e.purchases.voidInvoice(e.ctx, id, 'خطأ في الإدخال');
       expect((await e.meds.stockOf(m1)).totalQty, 0);
       expect(await e.suppliers.balance(s), const Money.zero());
-      expect(await e.cashBalance(), const Money.zero());
+      expect(await e.cashBalance(), Money.parse('100'));
       final p = await e.purchases.watchOne(id).first;
       expect(p.voided, isTrue);
       expect(p.total, Money.parse('59.90')); // الفاتورة الأصلية كما هي
@@ -285,6 +287,36 @@ void main() {
         () => e.purchases.voidInvoice(e.ctx, id, 'مرة ثانية'),
         bizError('ملغاة مسبقًا'),
       );
+    });
+
+    test('الدفع النقدي للمورد لا يتجاوز رصيد الصندوق', () async {
+      final (s, m1, m2) = await setup();
+      await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'withdrawal',
+        amount: Money.parse('95'),
+        note: 'إيداع بنكي',
+      );
+      expect(
+        () => e.purchases.post(e.ctx, draft(s, m1, m2, paid: '10')),
+        bizError('رصيد الصندوق النقدي لا يكفي'),
+      );
+      expect(await e.db.select(e.db.purchaseInvoices).get(), isEmpty);
+      // نفس الفاتورة بدفع بنكي تمر، ودفعة نقدية للمورد فوق الرصيد تُرفض.
+      await e.purchases.post(
+        e.ctx,
+        draft(s, m1, m2, paid: '10', method: 'bank_transfer'),
+      );
+      expect(
+        () => e.suppliers.recordPayment(
+          e.ctx,
+          supplierId: s,
+          amount: Money.parse('6'),
+          method: 'cash',
+        ),
+        bizError('رصيد الصندوق النقدي لا يكفي'),
+      );
+      expect(await e.cashBalance(), Money.parse('5'));
     });
 
     test('لا يُلغى شراء بيع جزء من بضاعته', () async {

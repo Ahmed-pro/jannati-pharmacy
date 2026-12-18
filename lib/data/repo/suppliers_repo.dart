@@ -9,7 +9,11 @@ import '../../core/permissions.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
+import 'cashbox_service.dart';
 import 'master_support.dart';
+import 'statement.dart';
+
+export 'statement.dart';
 
 class SupplierInput {
   const SupplierInput({
@@ -30,27 +34,6 @@ class SupplierSummary {
 
   /// المستحق للمورد (موجب = علينا له).
   final Money balance;
-}
-
-class StatementEntry {
-  const StatementEntry({
-    required this.at,
-    required this.description,
-    required this.debit,
-    required this.credit,
-    required this.balance,
-    this.sourceId,
-  });
-  final int at;
-  final String description;
-
-  /// يزيد المستحق.
-  final Money debit;
-
-  /// ينقص المستحق.
-  final Money credit;
-  final Money balance;
-  final String? sourceId;
 }
 
 /// الموردون: إضافة، تعديل، أرشفة، الرصيد، كشف الحساب، الدفعات.
@@ -238,6 +221,7 @@ class SuppliersRepo {
           'المبلغ أكبر من المستحق للمورد (${due.format()})',
         );
       }
+      if (method == 'cash') await ensureCashAvailable(db, amount);
       final now = clock.nowMs();
       await db
           .into(db.payments)

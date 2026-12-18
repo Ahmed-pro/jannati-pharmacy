@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
+import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/medicines_repo.dart';
@@ -59,6 +60,33 @@ class DashboardScreen extends StatelessWidget {
             );
           },
         ),
+        if (can(ctx, Permission.viewCashbox))
+          Row(
+            children: [
+              Expanded(
+                child: StreamBuilder<Money>(
+                  stream: s.cashbox.watchCashBalance(),
+                  builder: (context, snap) => _Stat(
+                    icon: Icons.account_balance_wallet_outlined,
+                    label: 'الصندوق النقدي',
+                    value: snap.data?.format() ?? '—',
+                    onTap: () => onOpen(Section.cashbox),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: StreamBuilder<(Money, int)>(
+                  stream: s.customers.watchTotalDebts(),
+                  builder: (context, snap) => _Stat(
+                    icon: Icons.people_alt_outlined,
+                    label: 'ديون الزبائن',
+                    value: snap.data?.$1.format() ?? '—',
+                    onTap: () => onOpen(Section.customers),
+                  ),
+                ),
+              ),
+            ],
+          ),
         StreamBuilder<AlertCounts>(
           stream: s.medicines.watchAlertCounts(),
           builder: (context, snap) {
@@ -168,6 +196,56 @@ class DashboardScreen extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 20, color: t.colorScheme.primary),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  value,
+                  style: t.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

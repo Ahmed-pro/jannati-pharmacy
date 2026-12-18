@@ -89,11 +89,16 @@ void main() {
     await tester.runAsync(() => auth.signIn('a@ph.ps', 'secret1'));
     await pump(tester);
     await settle(tester);
-    await tester.ensureVisible(find.text('الزبائن والديون'));
-    await tester.tap(find.text('الزبائن والديون'));
+    await tester.scrollUntilVisible(
+      find.text('التقارير'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.text('التقارير'));
     await settle(tester);
     expect(
-      find.text('هذا القسم يُبنى في المرحلة 3 من خطة التنفيذ.'),
+      find.text('هذا القسم يُبنى في المرحلة 4 من خطة التنفيذ.'),
       findsOneWidget,
     );
     await tester.pumpWidget(const SizedBox());

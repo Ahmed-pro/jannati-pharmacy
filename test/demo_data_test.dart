@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmaflow/core/dates.dart';
 import 'package:pharmaflow/core/errors.dart';
+import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/data/demo/demo_data.dart';
 
 import 'phase2_helpers.dart';
@@ -37,6 +39,18 @@ void main() {
     final balances = sups.map((s) => s.balance.agorot).toList()..sort();
     expect(balances.first, 0);
     expect(balances.where((b) => b > 0).length, 2);
+
+    // الصندوق: افتتاحي 20000 ناقص المدفوع نقدًا، ورصيده موجب.
+    expect((await env.cashbox.watchCashBalance().first).isPositive, isTrue);
+    // موظفان: سارة محتسب لها شهر 3500 ومصروف 3000 وسلفة 200.
+    final emps = await env.employees.watchAll().first;
+    expect(emps, hasLength(2));
+    final sara = emps.firstWhere((x) => x.employee.name == 'سارة أحمد');
+    expect(sara.balance, Money.parse('300'));
+    final mohammad = emps.firstWhere((x) => x.employee.name == 'محمد خليل');
+    final p = await env.employees.preview(mohammad.employee.id, todayLocal());
+    expect(p.total, Money.parse('600')); // 3 أيام × 8 ساعات × 25
+    expect((await env.db.select(env.db.expenses).get()).length, 3);
 
     // زبونان عليهما دين آجل.
     final custs = await env.customers.search('');

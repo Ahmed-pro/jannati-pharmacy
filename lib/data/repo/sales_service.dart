@@ -10,6 +10,7 @@ import '../../core/permissions.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
+import 'cashbox_service.dart';
 import 'customers_repo.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
@@ -357,6 +358,31 @@ class SalesService {
       if (already != null) {
         throw const BusinessException('هذه الفاتورة ملغاة مسبقًا');
       }
+      final inv = await (db.select(
+        db.salesInvoices,
+      )..where((t) => t.id.equals(invoiceId))).getSingleOrNull();
+      if (inv == null) throw const BusinessException('الفاتورة غير موجودة');
+      if (inv.paymentMethod == 'credit') {
+        // الإلغاء يشطب الدين؛ إذا كان الزبون دفع منه أكثر مما سيبقى عليه
+        // يصبح له رصيد دائن، فنطلب عكس التحصيل أولًا (وإرجاع المبلغ له).
+        final bal = await customers.balance(inv.customerId!);
+        if (bal < Money(inv.total)) {
+          throw BusinessException(
+            'الزبون دفع من دينه، والمتبقي عليه ${bal.format()} أقل من قيمة '
+            'الفاتورة ${Money(inv.total).format()}. اعكس دفعة التحصيل أولًا '
+            'من كشف حساب الزبون ثم ألغِ الفاتورة',
+          );
+        }
+      }
+      final cashRefund = await db
+          .customSelect(
+            "SELECT COALESCE(SUM(amount), 0) AS t FROM payments p WHERE p.method = 'cash' "
+            "AND p.direction = 'in' AND p.source_table = 'sales_invoices' AND p.source_id = ? "
+            'AND NOT EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id)',
+            variables: [Variable.withString(invoiceId)],
+          )
+          .getSingle();
+      await ensureCashAvailable(db, Money(cashRefund.read<int>('t')));
       final now = clock.nowMs();
       await db
           .into(db.salesInvoiceVoids)

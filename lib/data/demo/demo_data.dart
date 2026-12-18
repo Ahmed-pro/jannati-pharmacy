@@ -1,12 +1,13 @@
-import 'package:drift/drift.dart';
-
 import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../core/ids.dart';
 import '../../core/money.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
+import '../repo/cashbox_service.dart';
 import '../repo/customers_repo.dart';
+import '../repo/employees_service.dart';
+import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/purchases_service.dart';
 import '../repo/sales_service.dart';
@@ -155,6 +156,14 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
     );
     final sups = [s1, s2, s3];
 
+    // رصيد صندوق افتتاحي قبل أي دفع نقدي.
+    await CashboxService(db).recordCashOperation(
+      ctx,
+      kind: 'opening',
+      amount: Money.parse('20000'),
+      note: 'رصيد افتتاحي (بيانات تجريبية)',
+    );
+
     final ids = <String>[];
     for (final (i, m) in _meds.indexed) {
       ids.add(
@@ -238,24 +247,6 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
       note: 'بيانات تجريبية',
     );
 
-    // رصيد صندوق افتتاحي.
-    await db
-        .into(db.payments)
-        .insert(
-          PaymentsCompanion.insert(
-            id: newId(),
-            createdAt: DateTime.now().toUtc().millisecondsSinceEpoch,
-            createdBy: ctx.userId,
-            deviceId: ctx.deviceId,
-            direction: 'in',
-            method: 'cash',
-            amount: Money.parse('1500').agorot,
-            partyType: 'none',
-            purpose: 'opening_balance',
-            note: const Value('رصيد افتتاحي (بيانات تجريبية)'),
-          ),
-        );
-
     final c1 = await customers.create(
       ctx,
       CustomerInput(
@@ -303,5 +294,96 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
     await sell([(3, 1), (16, 1)], 'jawwal_pay');
     await sell([(5, 1)], 'credit', customer: c2);
     await sell([(1, 3)], 'cash');
+
+    // تحصيل جزئي من دين أبو محمد.
+    await customers.recordCollection(
+      ctx,
+      id: newId(),
+      customerId: c1,
+      amount: Money.parse('20'),
+      method: 'cash',
+    );
+
+    // مصروفات.
+    final expenses = ExpensesService(db);
+    final today = todayLocal();
+    final cats = defaultExpenseCategories.map((k, v) => MapEntry(v, k));
+    await expenses.record(
+      ctx,
+      id: newId(),
+      categoryId: cats['إيجار']!,
+      amount: Money.parse('1500'),
+      date: monthStart(today),
+      method: 'bank_transfer',
+      description: 'إيجار الشهر',
+    );
+    await expenses.record(
+      ctx,
+      id: newId(),
+      categoryId: cats['كهرباء']!,
+      amount: Money.parse('320'),
+      date: addDays(today, -1),
+      method: 'cash',
+      description: 'فاتورة الكهرباء',
+    );
+    await expenses.record(
+      ctx,
+      id: newId(),
+      categoryId: cats['مصروفات أخرى']!,
+      amount: Money.parse('45'),
+      date: today,
+      method: 'cash',
+      description: 'أدوات تنظيف',
+    );
+
+    // موظفان: شهري (محتسب الشهر الماضي ومصروف جزء منه) وبالساعة.
+    final employees = EmployeesService(db);
+    final lastMonthStart = monthStart(addDays(monthStart(today), -1));
+    final sara = await employees.create(
+      ctx,
+      EmployeeInput(
+        name: 'سارة أحمد',
+        phone: '0597000111',
+        hireDate: lastMonthStart,
+      ),
+      payType: 'monthly',
+      rate: Money.parse('3500'),
+    );
+    final p = await employees.preview(sara, addDays(monthStart(today), -1));
+    await employees.settle(ctx, sara, toDate: p.to, expectedFrom: p.from);
+    await employees.pay(
+      ctx,
+      id: newId(),
+      employeeId: sara,
+      amount: Money.parse('3000'),
+      method: 'cash',
+      note: 'راتب الشهر الماضي',
+    );
+    await employees.pay(
+      ctx,
+      id: newId(),
+      employeeId: sara,
+      amount: Money.parse('200'),
+      method: 'cash',
+      advance: true,
+      note: 'سلفة',
+    );
+
+    final mohammad = await employees.create(
+      ctx,
+      EmployeeInput(name: 'محمد خليل', hireDate: addDays(today, -10)),
+      payType: 'hourly',
+      rate: Money.parse('25'),
+    );
+    final now = DateTime.now();
+    for (var d = 3; d >= 1; d--) {
+      final start = DateTime(now.year, now.month, now.day - d, 9);
+      await employees.addManualShift(
+        ctx,
+        mohammad,
+        start: start.millisecondsSinceEpoch,
+        end: start.add(const Duration(hours: 8)).millisecondsSinceEpoch,
+      );
+    }
   });
 }

@@ -4,7 +4,10 @@ import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
 import 'core/session.dart';
 import 'data/db/database.dart';
+import 'data/repo/cashbox_service.dart';
 import 'data/repo/customers_repo.dart';
+import 'data/repo/employees_service.dart';
+import 'data/repo/expenses_service.dart';
 import 'data/repo/medicines_repo.dart';
 import 'data/repo/purchases_service.dart';
 import 'data/repo/sales_service.dart';
@@ -33,6 +36,9 @@ class AppServices {
   late final customers = CustomersRepo(db);
   late final purchases = PurchasesService(db);
   late final sales = SalesService(db);
+  late final cashbox = CashboxService(db);
+  late final expenses = ExpensesService(db);
+  late final employees = EmployeesService(db);
 
   /// null إذا لم يُعدّ Firebase بعد (ملف google-services.json غير موجود).
   final AuthService? auth;

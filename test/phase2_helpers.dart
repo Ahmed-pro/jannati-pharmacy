@@ -1,7 +1,10 @@
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/core/session.dart';
 import 'package:pharmaflow/data/db/database.dart';
+import 'package:pharmaflow/data/repo/cashbox_service.dart';
 import 'package:pharmaflow/data/repo/customers_repo.dart';
+import 'package:pharmaflow/data/repo/employees_service.dart';
+import 'package:pharmaflow/data/repo/expenses_service.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/purchases_service.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
@@ -17,7 +20,10 @@ class Env {
       suppliers = SuppliersRepo(db),
       purchases = PurchasesService(db),
       sales = SalesService(db),
-      customers = CustomersRepo(db);
+      customers = CustomersRepo(db),
+      cashbox = CashboxService(db),
+      expenses = ExpensesService(db),
+      employees = EmployeesService(db);
 
   static Future<Env> create() async {
     final db = memoryDb();
@@ -32,8 +38,21 @@ class Env {
   final PurchasesService purchases;
   final SalesService sales;
   final CustomersRepo customers;
+  final CashboxService cashbox;
+  final ExpensesService expenses;
+  final EmployeesService employees;
+
+  /// إيداع رصيد افتتاحي/إضافي في الصندوق النقدي.
+  Future<void> fundCash(String amount) async {
+    await cashbox.recordCashOperation(
+      ctx,
+      kind: await cashbox.hasOpeningBalance() ? 'deposit' : 'opening',
+      amount: Money.parse(amount),
+    );
+  }
 
   SessionContext get cashier => ctx.withRole('cashier');
+  SessionContext get pharmacist => ctx.withRole('pharmacist');
 
   Future<String> medicine(
     String name, {

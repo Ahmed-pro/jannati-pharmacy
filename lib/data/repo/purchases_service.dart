@@ -10,6 +10,7 @@ import '../../core/permissions.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
+import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
 import 'stock_service.dart';
@@ -151,6 +152,7 @@ class PurchasesService {
     return db.transaction(() async {
       // منع التكرار: نفس المسودة لا تُرحّل مرتين.
       if (await exists(d.id)) return d.id;
+      if (d.paidMethod == 'cash') await ensureCashAvailable(db, d.paidAmount);
       final now = clock.nowMs();
       await db
           .into(db.purchaseInvoices)

@@ -7,7 +7,11 @@ import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
 import '../sections.dart';
 import '../widgets/sync_badge.dart';
+import 'cashbox/cashbox_screen.dart';
+import 'customers/customers_screen.dart';
 import 'dashboard_screen.dart';
+import 'employees/employees_screen.dart';
+import 'expenses/expenses_screen.dart';
 import 'inventory/inventory_screen.dart';
 import 'purchases/purchases_screen.dart';
 import 'sales/pos_screen.dart';
@@ -52,6 +56,10 @@ class _HomeShellState extends State<HomeShell> {
     ),
     Section.purchases => const PurchasesScreen(),
     Section.suppliers => const SuppliersScreen(),
+    Section.customers => const CustomersScreen(),
+    Section.cashbox => const CashboxScreen(),
+    Section.expenses => const ExpensesScreen(),
+    Section.employees => const EmployeesScreen(),
     Section.settings => SettingsScreen(user: widget.user),
     _ => SectionPendingScreen(section: _section),
   };

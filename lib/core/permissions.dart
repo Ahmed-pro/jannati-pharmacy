@@ -8,7 +8,14 @@ enum Permission {
   manageInventory('إدارة الأصناف والمخزون'),
   managePurchases('المشتريات والموردون'),
   voidInvoices('إلغاء الفواتير'),
-  viewCosts('عرض التكاليف والأرباح');
+  viewCosts('عرض التكاليف والأرباح'),
+  collectDebts('تحصيل الديون'),
+  reversePayments('عكس الدفعات والمصروفات'),
+  manageExpenses('المصروفات'),
+  viewCashbox('عرض الصندوق'),
+  manageCash('إيداع وسحب الصندوق'),
+  manageAttendance('الحضور والانصراف'),
+  managePayroll('الرواتب والسلف');
 
   const Permission(this.label);
   final String label;
@@ -23,8 +30,13 @@ const _rolePermissions = <String, Set<Permission>>{
     Permission.managePurchases,
     Permission.voidInvoices,
     Permission.viewCosts,
+    Permission.collectDebts,
+    Permission.reversePayments,
+    Permission.manageExpenses,
+    Permission.viewCashbox,
+    Permission.manageAttendance,
   },
-  'cashier': {Permission.sell},
+  'cashier': {Permission.sell, Permission.collectDebts},
 };
 
 bool can(SessionContext ctx, Permission p) =>
