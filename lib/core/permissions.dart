@@ -46,8 +46,23 @@ const _rolePermissions = <String, Set<Permission>>{
   'cashier': {Permission.sell, Permission.collectDebts},
 };
 
-bool can(SessionContext ctx, Permission p) =>
-    _rolePermissions[ctx.role]?.contains(p) ?? false;
+/// صلاحيات الدور الافتراضية (نقطة بداية عند إضافة موظف).
+Set<Permission> defaultPermissions(String role) =>
+    _rolePermissions[role] ?? const {};
+
+/// تحويل الصلاحيات المخزنة (نص مفصول بفواصل) إلى مجموعة، وnull إن لم تُخصص.
+Set<String>? parsePermissions(String? raw) =>
+    raw?.split(',').where((e) => e.isNotEmpty).toSet();
+
+String encodePermissions(Iterable<Permission> ps) =>
+    ps.map((p) => p.name).join(',');
+
+bool can(SessionContext ctx, Permission p) {
+  if (ctx.role == 'owner') return true;
+  final custom = ctx.permissions;
+  if (custom != null) return custom.contains(p.name);
+  return _rolePermissions[ctx.role]?.contains(p) ?? false;
+}
 
 void requirePermission(SessionContext ctx, Permission p) {
   if (!can(ctx, p)) {

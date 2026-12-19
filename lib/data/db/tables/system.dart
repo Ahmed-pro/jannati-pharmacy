@@ -19,6 +19,9 @@ class AppUsers extends Table {
   BoolColumn get active => boolean()();
   IntColumn get cachedAt => integer()();
 
+  /// صلاحيات مخصصة (أسماء مفصولة بفواصل)، null = صلاحيات الدور.
+  TextColumn get permissions => text().nullable()();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 

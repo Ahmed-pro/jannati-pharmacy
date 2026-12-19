@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Value;
 
 import '../core/errors.dart';
 import '../core/ids.dart';
@@ -75,6 +76,146 @@ class LocalAuthGateway implements AuthGateway {
     });
   }
 
+  /// كل الحسابات على هذا الجهاز (للمالك: إدارة الموظفين).
+  Future<List<MemberProfile>> listMembers() async {
+    final list = [
+      for (final e in (await _accounts()).entries)
+        _profile(e.key, e.value as Map<String, dynamic>),
+    ];
+    list.sort((a, b) {
+      if (a.role == 'owner' && b.role != 'owner') return -1;
+      if (b.role == 'owner' && a.role != 'owner') return 1;
+      return a.displayName.compareTo(b.displayName);
+    });
+    return list;
+  }
+
+  static MemberProfile _profile(String login, Map<String, dynamic> a) =>
+      MemberProfile(
+        uid: a['uid'] as String,
+        email: login,
+        displayName: a['name'] as String,
+        role: a['role'] as String,
+        active: a['active'] == true,
+        permissions: a['perms'] as String?,
+      );
+
+  static void _checkPassword(String password) {
+    if (password.length < 6) {
+      throw const BusinessException('كلمة المرور 6 أحرف على الأقل');
+    }
+  }
+
+  Future<void> _save(Map<String, dynamic> accounts) =>
+      db.setSetting(_accountsKey, jsonEncode(accounts));
+
+  MapEntry<String, dynamic> _find(Map<String, dynamic> accs, String uid) =>
+      accs.entries.firstWhere(
+        (e) => (e.value as Map)['uid'] == uid,
+        orElse: () => throw const BusinessException('الحساب غير موجود'),
+      );
+
+  /// إضافة موظف بحساب دخول خاص به. يرمي إن كان اسم الدخول مستخدمًا.
+  Future<String> addMember({
+    required String name,
+    required String login,
+    required String password,
+    required String role,
+    required String permissions,
+  }) async {
+    final l = login.trim().toLowerCase();
+    if (name.trim().isEmpty) throw const BusinessException('أدخل اسم الموظف');
+    if (l.length < 3 || l.contains(' ')) {
+      throw const BusinessException('اسم الدخول 3 أحرف على الأقل ودون مسافات');
+    }
+    if (role != 'pharmacist' && role != 'cashier') {
+      throw const BusinessException('اختر دور الموظف');
+    }
+    _checkPassword(password);
+    final uid = 'local-${newId()}';
+    await db.transaction(() async {
+      final accs = await _accounts();
+      if (accs.containsKey(l)) {
+        throw const BusinessException('اسم الدخول مستخدم لحساب آخر');
+      }
+      final salt = newId();
+      accs[l] = {
+        'uid': uid,
+        'name': name.trim(),
+        'role': role,
+        'active': true,
+        'perms': permissions,
+        'salt': salt,
+        'hash': _hash(salt, password),
+      };
+      await _save(accs);
+    });
+    return uid;
+  }
+
+  /// تعديل اسم الموظف ودوره وصلاحياته وتفعيله. حساب المالك لا يُعدل دوره.
+  Future<void> updateMember(
+    String uid, {
+    String? name,
+    String? role,
+    String? permissions,
+    bool? active,
+  }) async {
+    await db.transaction(() async {
+      final accs = await _accounts();
+      final a = Map<String, dynamic>.from(_find(accs, uid).value as Map);
+      if (a['role'] == 'owner' &&
+          ((role != null && role != 'owner') || active == false)) {
+        throw const BusinessException('لا يمكن تغيير دور المالك أو إيقافه');
+      }
+      if (role != null && a['role'] != 'owner') {
+        if (role != 'pharmacist' && role != 'cashier') {
+          throw const BusinessException('اختر دور الموظف');
+        }
+        a['role'] = role;
+      }
+      if (name != null) {
+        if (name.trim().isEmpty) {
+          throw const BusinessException('أدخل اسم الموظف');
+        }
+        a['name'] = name.trim();
+      }
+      if (permissions != null && a['role'] != 'owner') {
+        a['perms'] = permissions;
+      }
+      if (active != null) a['active'] = active;
+      accs[_find(accs, uid).key] = a;
+      await _save(accs);
+    });
+    // تحديث النسخة المحلية للعضوية ليُطبق التغيير فورًا.
+    final m = await fetchMember(uid);
+    if (m != null) {
+      await (db.update(db.appUsers)..where((t) => t.id.equals(uid))).write(
+        AppUsersCompanion(
+          displayName: Value(m.displayName),
+          role: Value(m.role),
+          active: Value(m.active),
+          permissions: Value(m.permissions),
+        ),
+      );
+    }
+  }
+
+  /// تعيين كلمة مرور جديدة (المالك لموظف، أو لنفسه).
+  Future<void> setPassword(String uid, String password) async {
+    _checkPassword(password);
+    await db.transaction(() async {
+      final accs = await _accounts();
+      final entry = _find(accs, uid);
+      final a = Map<String, dynamic>.from(entry.value as Map);
+      final salt = newId();
+      a['salt'] = salt;
+      a['hash'] = _hash(salt, password);
+      accs[entry.key] = a;
+      await _save(accs);
+    });
+  }
+
   @override
   String? get currentUid => _uid;
 
@@ -82,7 +223,7 @@ class LocalAuthGateway implements AuthGateway {
   Future<String> signIn(String email, String password) async {
     final acc = (await _accounts())[email.trim().toLowerCase()];
     if (acc == null || _hash(acc['salt'] as String, password) != acc['hash']) {
-      throw const AuthFailure('البريد الإلكتروني أو كلمة المرور غير صحيحة');
+      throw const AuthFailure('اسم الدخول أو كلمة المرور غير صحيحة');
     }
     final uid = acc['uid'] as String;
     await db.setSetting(_sessionKey, uid);
@@ -100,6 +241,7 @@ class LocalAuthGateway implements AuthGateway {
           displayName: a['name'] as String,
           role: a['role'] as String,
           active: a['active'] == true,
+          permissions: a['perms'] as String?,
         );
       }
     }

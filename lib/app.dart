@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_services.dart';
 import 'core/session.dart';
+import 'core/permissions.dart';
 import 'data/db/database.dart';
 import 'ui/screens/firebase_setup_screen.dart';
 import 'ui/screens/home_shell.dart';
@@ -75,6 +76,7 @@ class _SessionHostState extends State<_SessionHost> {
                 userId: user.id,
                 deviceId: _deviceId!,
                 role: user.role,
+                permissions: parsePermissions(user.permissions),
               ),
         child: widget.child,
       ),

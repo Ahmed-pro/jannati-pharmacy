@@ -141,21 +141,22 @@ class _HomeShellState extends State<HomeShell> {
           ),
           const Divider(),
           for (final s in Section.values)
-            ListTile(
-              leading: Icon(s.icon),
-              title: Text(s.label),
-              selected: s == _section,
-              trailing: s.isAvailable
-                  ? null
-                  : Text(
-                      'المرحلة ${s.phase}',
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-              onTap: () {
-                Navigator.of(context).pop();
-                _open(s);
-              },
-            ),
+            if (sectionAllowed(s, SessionScope.of(context)))
+              ListTile(
+                leading: Icon(s.icon),
+                title: Text(s.label),
+                selected: s == _section,
+                trailing: s.isAvailable
+                    ? null
+                    : Text(
+                        'المرحلة ${s.phase}',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                onTap: () {
+                  Navigator.of(context).pop();
+                  _open(s);
+                },
+              ),
         ],
       ),
     ),

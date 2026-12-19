@@ -21,7 +21,7 @@ class DashboardScreen extends StatelessWidget {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final tiles = Section.values
-        .where((x) => x != Section.dashboard)
+        .where((x) => x != Section.dashboard && sectionAllowed(x, ctx))
         .toList(growable: false);
     final (from, to) = dayRangeMs(DateTime.now());
     return ListView(

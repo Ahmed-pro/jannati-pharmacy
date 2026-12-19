@@ -4,6 +4,7 @@ class SessionContext {
     required this.userId,
     required this.deviceId,
     this.role = 'cashier',
+    this.permissions,
   });
 
   final String userId;
@@ -11,11 +12,19 @@ class SessionContext {
 
   /// owner | pharmacist | cashier
   final String role;
+
+  /// صلاحيات مخصصة حددها المالك لهذا المستخدم (أسماء Permission).
+  /// null = صلاحيات الدور الافتراضية.
+  final Set<String>? permissions;
 }
 
 extension SessionContextCopy on SessionContext {
-  SessionContext copyWithDevice(String deviceId) =>
-      SessionContext(userId: userId, deviceId: deviceId, role: role);
+  SessionContext copyWithDevice(String deviceId) => SessionContext(
+    userId: userId,
+    deviceId: deviceId,
+    role: role,
+    permissions: permissions,
+  );
   SessionContext withRole(String role) =>
       SessionContext(userId: userId, deviceId: deviceId, role: role);
 }

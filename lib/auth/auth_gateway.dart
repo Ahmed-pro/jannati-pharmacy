@@ -6,6 +6,7 @@ class MemberProfile {
     required this.displayName,
     required this.role,
     required this.active,
+    this.permissions,
   });
 
   final String uid;
@@ -13,6 +14,9 @@ class MemberProfile {
   final String displayName;
   final String role; // owner | pharmacist | cashier
   final bool active;
+
+  /// صلاحيات مخصصة (أسماء مفصولة بفواصل)، null = صلاحيات الدور.
+  final String? permissions;
 }
 
 /// خطأ تسجيل دخول برسالة عربية مفهومة للمستخدم.

@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:drift/drift.dart' show Value;
+
 import '../core/clock.dart';
+import '../core/permissions.dart';
 import '../core/session.dart';
 import '../data/db/database.dart';
 import '../data/repo/audit.dart';
@@ -27,6 +30,7 @@ class AuthService {
     userId: user.id,
     deviceId: await db.deviceId(),
     role: user.role,
+    permissions: parsePermissions(user.permissions),
   );
 
   /// استعادة الجلسة عند فتح التطبيق (تعمل دون إنترنت).
@@ -120,6 +124,7 @@ class AuthService {
       role: m?.role ?? existing?.role ?? 'cashier',
       active: activeOverride ?? m?.active ?? false,
       cachedAt: clock.nowMs(),
+      permissions: Value(m == null ? existing?.permissions : m.permissions),
     );
     await db.into(db.appUsers).insertOnConflictUpdate(row);
     return (db.select(db.appUsers)..where((t) => t.id.equals(uid))).getSingle();

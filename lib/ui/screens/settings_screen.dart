@@ -10,6 +10,7 @@ import '../widgets/common.dart';
 import 'backup_screen.dart';
 import 'printer_settings_screen.dart';
 import 'sync_queue_screen.dart';
+import 'users_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.user});
@@ -96,6 +97,19 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+        if (s.isLocal && user.role == 'owner') ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.manage_accounts_outlined),
+              title: const Text('المستخدمون والصلاحيات'),
+              subtitle: const Text('إضافة موظفين وتحديد ما يسمح لكل واحد'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const UsersScreen())),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Card(
           child: ListTile(

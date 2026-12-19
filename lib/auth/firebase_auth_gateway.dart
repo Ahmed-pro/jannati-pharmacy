@@ -47,6 +47,9 @@ class FirebaseAuthGateway implements AuthGateway {
         displayName: (d['display_name'] as String?) ?? '',
         role: (d['role'] as String?) ?? 'cashier',
         active: d['active'] == true,
+        permissions: d['permissions'] is List
+            ? (d['permissions'] as List).join(',')
+            : null,
       );
     } on TimeoutException {
       throw RemoteUnavailableException('انتهت المهلة');

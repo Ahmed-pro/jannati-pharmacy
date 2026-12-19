@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/permissions.dart';
+import '../core/session.dart';
+
 /// أقسام التطبيق ومرحلة تنفيذ كل منها.
 enum Section {
   dashboard('الرئيسية', Icons.space_dashboard_outlined, 1),
@@ -27,3 +30,16 @@ enum Section {
 
 /// المرحلة الحالية من خطة التنفيذ.
 const currentPhase = 4;
+
+/// هل يظهر القسم لهذا المستخدم حسب صلاحياته.
+bool sectionAllowed(Section s, SessionContext ctx) => switch (s) {
+  Section.sales => can(ctx, Permission.sell),
+  Section.purchases ||
+  Section.suppliers => can(ctx, Permission.managePurchases),
+  Section.cashbox => can(ctx, Permission.viewCashbox),
+  Section.expenses => can(ctx, Permission.manageExpenses),
+  Section.employees =>
+    can(ctx, Permission.manageAttendance) || can(ctx, Permission.managePayroll),
+  Section.reports => can(ctx, Permission.viewReports),
+  _ => true,
+};

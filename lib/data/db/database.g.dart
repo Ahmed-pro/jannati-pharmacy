@@ -277,6 +277,17 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _permissionsMeta = const VerificationMeta(
+    'permissions',
+  );
+  @override
+  late final GeneratedColumn<String> permissions = GeneratedColumn<String>(
+    'permissions',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -285,6 +296,7 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
     role,
     active,
     cachedAt,
+    permissions,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -346,6 +358,15 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
     } else if (isInserting) {
       context.missing(_cachedAtMeta);
     }
+    if (data.containsKey('permissions')) {
+      context.handle(
+        _permissionsMeta,
+        permissions.isAcceptableOrUnknown(
+          data['permissions']!,
+          _permissionsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -379,6 +400,10 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
         DriftSqlType.int,
         data['${effectivePrefix}cached_at'],
       )!,
+      permissions: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}permissions'],
+      ),
     );
   }
 
@@ -395,6 +420,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
   final String role;
   final bool active;
   final int cachedAt;
+
+  /// صلاحيات مخصصة (أسماء مفصولة بفواصل)، null = صلاحيات الدور.
+  final String? permissions;
   const AppUser({
     required this.id,
     required this.email,
@@ -402,6 +430,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     required this.role,
     required this.active,
     required this.cachedAt,
+    this.permissions,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -412,6 +441,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     map['role'] = Variable<String>(role);
     map['active'] = Variable<bool>(active);
     map['cached_at'] = Variable<int>(cachedAt);
+    if (!nullToAbsent || permissions != null) {
+      map['permissions'] = Variable<String>(permissions);
+    }
     return map;
   }
 
@@ -423,6 +455,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       role: Value(role),
       active: Value(active),
       cachedAt: Value(cachedAt),
+      permissions: permissions == null && nullToAbsent
+          ? const Value.absent()
+          : Value(permissions),
     );
   }
 
@@ -438,6 +473,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       role: serializer.fromJson<String>(json['role']),
       active: serializer.fromJson<bool>(json['active']),
       cachedAt: serializer.fromJson<int>(json['cachedAt']),
+      permissions: serializer.fromJson<String?>(json['permissions']),
     );
   }
   @override
@@ -450,6 +486,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       'role': serializer.toJson<String>(role),
       'active': serializer.toJson<bool>(active),
       'cachedAt': serializer.toJson<int>(cachedAt),
+      'permissions': serializer.toJson<String?>(permissions),
     };
   }
 
@@ -460,6 +497,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     String? role,
     bool? active,
     int? cachedAt,
+    Value<String?> permissions = const Value.absent(),
   }) => AppUser(
     id: id ?? this.id,
     email: email ?? this.email,
@@ -467,6 +505,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     role: role ?? this.role,
     active: active ?? this.active,
     cachedAt: cachedAt ?? this.cachedAt,
+    permissions: permissions.present ? permissions.value : this.permissions,
   );
   AppUser copyWithCompanion(AppUsersCompanion data) {
     return AppUser(
@@ -478,6 +517,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       role: data.role.present ? data.role.value : this.role,
       active: data.active.present ? data.active.value : this.active,
       cachedAt: data.cachedAt.present ? data.cachedAt.value : this.cachedAt,
+      permissions: data.permissions.present
+          ? data.permissions.value
+          : this.permissions,
     );
   }
 
@@ -489,14 +531,15 @@ class AppUser extends DataClass implements Insertable<AppUser> {
           ..write('displayName: $displayName, ')
           ..write('role: $role, ')
           ..write('active: $active, ')
-          ..write('cachedAt: $cachedAt')
+          ..write('cachedAt: $cachedAt, ')
+          ..write('permissions: $permissions')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, email, displayName, role, active, cachedAt);
+      Object.hash(id, email, displayName, role, active, cachedAt, permissions);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -506,7 +549,8 @@ class AppUser extends DataClass implements Insertable<AppUser> {
           other.displayName == this.displayName &&
           other.role == this.role &&
           other.active == this.active &&
-          other.cachedAt == this.cachedAt);
+          other.cachedAt == this.cachedAt &&
+          other.permissions == this.permissions);
 }
 
 class AppUsersCompanion extends UpdateCompanion<AppUser> {
@@ -516,6 +560,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
   final Value<String> role;
   final Value<bool> active;
   final Value<int> cachedAt;
+  final Value<String?> permissions;
   final Value<int> rowid;
   const AppUsersCompanion({
     this.id = const Value.absent(),
@@ -524,6 +569,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     this.role = const Value.absent(),
     this.active = const Value.absent(),
     this.cachedAt = const Value.absent(),
+    this.permissions = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AppUsersCompanion.insert({
@@ -533,6 +579,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     required String role,
     required bool active,
     required int cachedAt,
+    this.permissions = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        email = Value(email),
@@ -547,6 +594,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     Expression<String>? role,
     Expression<bool>? active,
     Expression<int>? cachedAt,
+    Expression<String>? permissions,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -556,6 +604,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
       if (role != null) 'role': role,
       if (active != null) 'active': active,
       if (cachedAt != null) 'cached_at': cachedAt,
+      if (permissions != null) 'permissions': permissions,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -567,6 +616,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     Value<String>? role,
     Value<bool>? active,
     Value<int>? cachedAt,
+    Value<String?>? permissions,
     Value<int>? rowid,
   }) {
     return AppUsersCompanion(
@@ -576,6 +626,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
       role: role ?? this.role,
       active: active ?? this.active,
       cachedAt: cachedAt ?? this.cachedAt,
+      permissions: permissions ?? this.permissions,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -601,6 +652,9 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     if (cachedAt.present) {
       map['cached_at'] = Variable<int>(cachedAt.value);
     }
+    if (permissions.present) {
+      map['permissions'] = Variable<String>(permissions.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -616,6 +670,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
           ..write('role: $role, ')
           ..write('active: $active, ')
           ..write('cachedAt: $cachedAt, ')
+          ..write('permissions: $permissions, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -15375,6 +15430,7 @@ typedef $$AppUsersTableCreateCompanionBuilder = AppUsersCompanion Function({
   required String role,
   required bool active,
   required int cachedAt,
+  Value<String?> permissions,
   Value<int> rowid,
 });
 typedef $$AppUsersTableUpdateCompanionBuilder = AppUsersCompanion Function({
@@ -15384,6 +15440,7 @@ typedef $$AppUsersTableUpdateCompanionBuilder = AppUsersCompanion Function({
   Value<String> role,
   Value<bool> active,
   Value<int> cachedAt,
+  Value<String?> permissions,
   Value<int> rowid,
 });
 
@@ -15423,6 +15480,11 @@ class $$AppUsersTableFilterComposer
 
   ColumnFilters<int> get cachedAt => $composableBuilder(
     column: $table.cachedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get permissions => $composableBuilder(
+    column: $table.permissions,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -15465,6 +15527,11 @@ class $$AppUsersTableOrderingComposer
     column: $table.cachedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get permissions => $composableBuilder(
+    column: $table.permissions,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AppUsersTableAnnotationComposer
@@ -15495,6 +15562,11 @@ class $$AppUsersTableAnnotationComposer
 
   GeneratedColumn<int> get cachedAt =>
       $composableBuilder(column: $table.cachedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get permissions => $composableBuilder(
+    column: $table.permissions,
+    builder: (column) => column,
+  );
 }
 
 class $$AppUsersTableTableManager
@@ -15531,6 +15603,7 @@ class $$AppUsersTableTableManager
                 Value<String> role = const Value.absent(),
                 Value<bool> active = const Value.absent(),
                 Value<int> cachedAt = const Value.absent(),
+                Value<String?> permissions = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AppUsersCompanion(
                 id: id,
@@ -15539,6 +15612,7 @@ class $$AppUsersTableTableManager
                 role: role,
                 active: active,
                 cachedAt: cachedAt,
+                permissions: permissions,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -15549,6 +15623,7 @@ class $$AppUsersTableTableManager
                 required String role,
                 required bool active,
                 required int cachedAt,
+                Value<String?> permissions = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AppUsersCompanion.insert(
                 id: id,
@@ -15557,6 +15632,7 @@ class $$AppUsersTableTableManager
                 role: role,
                 active: active,
                 cachedAt: cachedAt,
+                permissions: permissions,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
