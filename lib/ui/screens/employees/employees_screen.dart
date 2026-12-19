@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/employees_service.dart';
@@ -55,11 +57,11 @@ class EmployeesScreen extends StatelessWidget {
               return ListTile(
                 leading: CircleAvatar(
                   backgroundColor: x.onShift
-                      ? Colors.green.shade100
+                      ? context.appColors.successContainer
                       : t.colorScheme.surfaceContainerHighest,
                   child: Icon(
                     x.onShift ? Icons.login : Icons.person,
-                    color: x.onShift ? Colors.green.shade800 : null,
+                    color: x.onShift ? context.appColors.success : null,
                   ),
                 ),
                 title: Text(x.employee.name),

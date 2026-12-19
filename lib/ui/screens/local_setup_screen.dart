@@ -95,88 +95,102 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Form(
-                key: _form,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const BrandHeader(size: 80),
-                    const SizedBox(height: 16),
-                    Text(
-                      'إعداد أول مرة',
-                      textAlign: TextAlign.center,
-                      style: t.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0, 0.55],
+            colors: [
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+              Theme.of(context).scaffoldBackgroundColor,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Form(
+                  key: _form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const BrandHeader(size: 80),
+                      const SizedBox(height: 16),
+                      Text(
+                        'إعداد أول مرة',
+                        textAlign: TextAlign.center,
+                        style: t.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'نسخة محلية للتجربة: البيانات محفوظة على هذا الجهاز فقط، '
-                      'والمزامنة بين الأجهزة معطلة. أنشئ حساب المالك.',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 24),
-                    TextFormField(
-                      controller: _name,
-                      decoration: const InputDecoration(labelText: 'اسمك'),
-                      validator: (v) =>
-                          (v ?? '').trim().isEmpty ? 'مطلوب' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      textDirection: TextDirection.ltr,
-                      decoration: const InputDecoration(
-                        labelText: 'البريد الإلكتروني (للدخول)',
+                      const SizedBox(height: 8),
+                      const Text(
+                        'نسخة محلية للتجربة: البيانات محفوظة على هذا الجهاز فقط، '
+                        'والمزامنة بين الأجهزة معطلة. أنشئ حساب المالك.',
+                        textAlign: TextAlign.center,
                       ),
-                      validator: (v) =>
-                          (v ?? '').trim().length < 3 ? 'مطلوب' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _pass,
-                      obscureText: true,
-                      textDirection: TextDirection.ltr,
-                      decoration: const InputDecoration(
-                        labelText: 'كلمة المرور',
+                      const SizedBox(height: 24),
+                      TextFormField(
+                        controller: _name,
+                        decoration: const InputDecoration(labelText: 'اسمك'),
+                        validator: (v) =>
+                            (v ?? '').trim().isEmpty ? 'مطلوب' : null,
                       ),
-                      validator: (v) =>
-                          (v ?? '').length < 6 ? '6 أحرف على الأقل' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _pass2,
-                      obscureText: true,
-                      textDirection: TextDirection.ltr,
-                      decoration: const InputDecoration(
-                        labelText: 'تأكيد كلمة المرور',
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(
+                          labelText: 'البريد الإلكتروني (للدخول)',
+                        ),
+                        validator: (v) =>
+                            (v ?? '').trim().length < 3 ? 'مطلوب' : null,
                       ),
-                      validator: (v) => v != _pass.text ? 'غير متطابقة' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    CheckboxListTile(
-                      value: _demo,
-                      onChanged: (v) => setState(() => _demo = v ?? false),
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('ابدأ ببيانات تجريبية'),
-                      subtitle: const Text(
-                        '20 دواء بأسماء إنجليزية مع موردين وزبائن وفواتير '
-                        'وموظفين، للتجربة فقط.',
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _pass,
+                        obscureText: true,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(
+                          labelText: 'كلمة المرور',
+                        ),
+                        validator: (v) =>
+                            (v ?? '').length < 6 ? '6 أحرف على الأقل' : null,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: _busy ? null : _create,
-                      child: const Text('إنشاء الحساب والدخول'),
-                    ),
-                  ],
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _pass2,
+                        obscureText: true,
+                        textDirection: TextDirection.ltr,
+                        decoration: const InputDecoration(
+                          labelText: 'تأكيد كلمة المرور',
+                        ),
+                        validator: (v) =>
+                            v != _pass.text ? 'غير متطابقة' : null,
+                      ),
+                      const SizedBox(height: 12),
+                      CheckboxListTile(
+                        value: _demo,
+                        onChanged: (v) => setState(() => _demo = v ?? false),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('ابدأ ببيانات تجريبية'),
+                        subtitle: const Text(
+                          '20 دواء بأسماء إنجليزية مع موردين وزبائن وفواتير '
+                          'وموظفين، للتجربة فقط.',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: _busy ? null : _create,
+                        child: const Text('إنشاء الحساب والدخول'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

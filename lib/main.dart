@@ -21,6 +21,7 @@ import 'data/db/database.dart';
 import 'sync/firestore_remote_store.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_runner.dart';
+import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,6 +48,7 @@ class _RootState extends State<_Root> {
 
   Future<void> _load() async {
     final (services, detach) = await _buildServices(restart: _restart);
+    await ThemeController.instance.load(services.db);
     if (!mounted) return;
     setState(() {
       _services = services;

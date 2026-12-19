@@ -22,6 +22,7 @@ import 'suppliers/suppliers_screen.dart';
 import '../widgets/brand.dart';
 import 'inventory/import_medicines_screen.dart';
 import '../../core/permissions.dart';
+import '../theme.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.user});
@@ -114,49 +115,127 @@ class _HomeShellState extends State<HomeShell> {
     child: SafeArea(
       child: ListView(
         children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-            child: Row(
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: LinearGradient(
+                begin: AlignmentDirectional.topStart,
+                end: AlignmentDirectional.bottomEnd,
+                colors: [
+                  context.appColors.heroStart,
+                  context.appColors.heroEnd,
+                ],
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                BrandLogo(size: 44),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    brandName,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
+                const Row(
+                  children: [
+                    BrandLogo(size: 48),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        brandName,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 18,
+                      backgroundColor: Colors.white.withValues(alpha: 0.2),
+                      child: const Icon(Icons.person, color: Colors.white),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.user.displayName.isEmpty
+                                ? widget.user.email
+                                : widget.user.displayName,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                            ),
+                          ),
+                          Text(
+                            widget.user.roleLabel,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ValueListenableBuilder<ThemeMode>(
+                      valueListenable: ThemeController.instance,
+                      builder: (context, mode, _) {
+                        final isDark =
+                            Theme.of(context).brightness == Brightness.dark;
+                        return IconButton(
+                          tooltip: isDark ? 'الوضع الفاتح' : 'الوضع الليلي',
+                          color: Colors.white,
+                          icon: Icon(
+                            isDark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                          ),
+                          onPressed: () => ThemeController.instance.set(
+                            isDark ? ThemeMode.light : ThemeMode.dark,
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.person)),
-            title: Text(
-              widget.user.displayName.isEmpty
-                  ? widget.user.email
-                  : widget.user.displayName,
-            ),
-            subtitle: Text(widget.user.roleLabel),
-          ),
-          const Divider(),
           for (final s in Section.values)
             if (sectionAllowed(s, SessionScope.of(context)))
-              ListTile(
-                leading: Icon(s.icon),
-                title: Text(s.label),
-                selected: s == _section,
-                trailing: s.isAvailable
-                    ? null
-                    : Text(
-                        'المرحلة ${s.phase}',
-                        style: Theme.of(context).textTheme.labelSmall,
-                      ),
-                onTap: () {
-                  Navigator.of(context).pop();
-                  _open(s);
-                },
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 1,
+                ),
+                child: ListTile(
+                  leading: Icon(s.icon),
+                  title: Text(
+                    s.label,
+                    style: TextStyle(
+                      fontWeight: s == _section ? FontWeight.bold : null,
+                    ),
+                  ),
+                  selected: s == _section,
+                  trailing: s.isAvailable
+                      ? null
+                      : Text(
+                          'المرحلة ${s.phase}',
+                          style: Theme.of(context).textTheme.labelSmall,
+                        ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _open(s);
+                  },
+                ),
               ),
+          const Divider(),
+          const DeveloperCredit(),
         ],
       ),
     ),

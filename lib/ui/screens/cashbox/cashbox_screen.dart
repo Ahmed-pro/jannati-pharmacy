@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
@@ -228,7 +230,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
                             : Icons.arrow_downward,
                         color: m.signedAmount.isNegative
                             ? t.colorScheme.error
-                            : Colors.green.shade700,
+                            : context.appColors.success,
                       ),
                       title: Text(m.description),
                       subtitle: Text(formatDateTime(m.payment.createdAt)),

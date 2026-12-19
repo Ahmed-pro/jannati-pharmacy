@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
@@ -207,7 +209,7 @@ class _PosScreenState extends State<PosScreen> {
         actions: [
           FilledButton.icon(
             style: FilledButton.styleFrom(
-              backgroundColor: Colors.green.shade700,
+              backgroundColor: context.appColors.success,
             ),
             onPressed: () => Navigator.pop(dctx, true),
             icon: const Icon(Icons.verified_outlined),
@@ -296,7 +298,7 @@ class _PosScreenState extends State<PosScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(message, style: const TextStyle(fontSize: 16)),
-          backgroundColor: Colors.green.shade700,
+          backgroundColor: context.appColors.success,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 6),
           action: SnackBarAction(

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 import '../../core/money.dart';
 import '../../core/payment_methods.dart';
 import 'common.dart';
@@ -184,7 +186,9 @@ Future<bool> confirmElectronicPayment(
       actionsOverflowDirection: VerticalDirection.up,
       actions: [
         FilledButton.icon(
-          style: FilledButton.styleFrom(backgroundColor: Colors.green.shade700),
+          style: FilledButton.styleFrom(
+            backgroundColor: context.appColors.success,
+          ),
           onPressed: () => Navigator.pop(dctx, true),
           icon: const Icon(Icons.verified_outlined),
           label: const Text('وصلني الإشعار – إتمام الدفع'),

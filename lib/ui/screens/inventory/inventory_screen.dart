@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/money.dart';
 import '../../../core/permissions.dart';
@@ -136,8 +138,8 @@ class _MedicineTile extends StatelessWidget {
     final warn = <Widget>[
       if (s.hasExpired) _Tag('منتهي: ${s.expiredQty}', t.colorScheme.error),
       if (s.hasNearExpiry)
-        _Tag('قريب الانتهاء: ${s.nearExpiryQty}', Colors.orange.shade800),
-      if (s.isLowStock) _Tag('نقص', Colors.orange.shade800),
+        _Tag('قريب الانتهاء: ${s.nearExpiryQty}', context.appColors.warning),
+      if (s.isLowStock) _Tag('نقص', context.appColors.warning),
       if (m.archived) _Tag('مؤرشف', t.colorScheme.outline),
     ];
     return ListTile(

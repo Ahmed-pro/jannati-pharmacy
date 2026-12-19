@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
@@ -408,7 +410,7 @@ class _AttendanceTab extends StatelessWidget {
           children: [
             Card(
               color: open != null
-                  ? Colors.green.shade50
+                  ? context.appColors.successContainer
                   : t.colorScheme.surfaceContainerHighest,
               child: ListTile(
                 leading: Icon(open != null ? Icons.login : Icons.logout),

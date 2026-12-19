@@ -1,4 +1,7 @@
 import 'package:flutter/services.dart';
+
+import '../theme.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
@@ -32,7 +35,7 @@ void showSuccess(BuildContext context, String message, {bool sound = true}) {
     ..showSnackBar(
       SnackBar(
         content: Text(message, style: const TextStyle(fontSize: 16)),
-        backgroundColor: Colors.green.shade700,
+        backgroundColor: context.appColors.success,
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -275,6 +278,6 @@ Color? expiryColor(
   String near,
 ) {
   if (expiry.compareTo(today) < 0) return Theme.of(context).colorScheme.error;
-  if (expiry.compareTo(near) <= 0) return Colors.orange.shade800;
+  if (expiry.compareTo(near) <= 0) return context.appColors.warning;
   return null;
 }

@@ -84,7 +84,9 @@ class BrandHeader extends StatelessWidget {
           textAlign: TextAlign.center,
           style: t.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.bold,
-            color: _teal,
+            color: t.brightness == Brightness.dark
+                ? t.colorScheme.primary
+                : _teal,
           ),
         ),
         if (subtitle != null) ...[
@@ -96,6 +98,37 @@ class BrandHeader extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// توقيع المطوّر بخط صغير.
+class DeveloperCredit extends StatelessWidget {
+  const DeveloperCredit({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Text.rich(
+        TextSpan(
+          text: 'تصميم وبرمجة: ',
+          children: [
+            TextSpan(
+              text: 'Ahmed Pro',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: t.colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+        textAlign: TextAlign.center,
+        style: t.textTheme.bodySmall?.copyWith(
+          color: t.colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 }

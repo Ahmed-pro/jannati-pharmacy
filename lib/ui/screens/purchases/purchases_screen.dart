@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/purchases_service.dart';
@@ -94,7 +96,7 @@ class PurchaseTile extends StatelessWidget {
           else
             Text(
               'مدفوعة',
-              style: TextStyle(color: Colors.green.shade700, fontSize: 12),
+              style: TextStyle(color: context.appColors.success, fontSize: 12),
             ),
         ],
       ),

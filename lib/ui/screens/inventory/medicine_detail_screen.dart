@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
@@ -226,7 +228,7 @@ class MedicineDetailScreen extends StatelessWidget {
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,
                                 color: mv.qtyDelta > 0
-                                    ? Colors.green.shade700
+                                    ? context.appColors.success
                                     : Theme.of(context).colorScheme.error,
                               ),
                             ),

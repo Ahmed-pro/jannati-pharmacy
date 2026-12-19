@@ -19,26 +19,31 @@ class PharmaApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       services: services,
-      child: MaterialApp(
-        title: 'صيدلية جنتي',
-        debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        builder: (context, child) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: services.auth == null
-              ? child!
-              : _SessionHost(services: services, child: child!),
+      child: ValueListenableBuilder<ThemeMode>(
+        valueListenable: ThemeController.instance,
+        builder: (context, mode, _) => MaterialApp(
+          title: 'صيدلية جنتي',
+          debugShowCheckedModeBanner: false,
+          theme: buildTheme(),
+          darkTheme: buildTheme(Brightness.dark),
+          themeMode: mode,
+          locale: const Locale('ar'),
+          supportedLocales: const [Locale('ar')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          builder: (context, child) => Directionality(
+            textDirection: TextDirection.rtl,
+            child: services.auth == null
+                ? child!
+                : _SessionHost(services: services, child: child!),
+          ),
+          home: services.auth == null
+              ? FirebaseSetupScreen(error: services.firebaseError)
+              : SignedInGate(
+                  signedOut: services.isLocal
+                      ? const LocalSignedOutGate()
+                      : const LoginScreen(),
+                ),
         ),
-        home: services.auth == null
-            ? FirebaseSetupScreen(error: services.firebaseError)
-            : SignedInGate(
-                signedOut: services.isLocal
-                    ? const LocalSignedOutGate()
-                    : const LoginScreen(),
-              ),
       ),
     );
   }

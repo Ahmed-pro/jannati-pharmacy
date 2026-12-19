@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 import '../../app_services.dart';
 import '../../auth/auth_service.dart';
 import '../../core/sfx.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/integrity.dart';
+import '../widgets/brand.dart';
 import '../widgets/common.dart';
 import 'backup_screen.dart';
 import 'printer_settings_screen.dart';
@@ -132,6 +135,8 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        const Card(child: ThemeModeTile()),
+        const SizedBox(height: 12),
         Card(child: _SoundsTile(db: s.db)),
         const SizedBox(height: 12),
         Card(
@@ -186,6 +191,8 @@ class SettingsScreen extends StatelessWidget {
           icon: const Icon(Icons.logout),
           label: const Text('تسجيل الخروج'),
         ),
+        const SizedBox(height: 8),
+        const DeveloperCredit(),
       ],
     );
   }
@@ -205,7 +212,9 @@ Future<void> _runIntegrityCheck(BuildContext context) async {
     builder: (ctx) => AlertDialog(
       icon: Icon(
         rep.ok ? Icons.verified_outlined : Icons.report_problem_outlined,
-        color: rep.ok ? Colors.green.shade700 : Theme.of(ctx).colorScheme.error,
+        color: rep.ok
+            ? context.appColors.success
+            : Theme.of(ctx).colorScheme.error,
       ),
       title: Text(rep.ok ? 'البيانات سليمة' : 'وُجدت مشاكل'),
       content: Column(

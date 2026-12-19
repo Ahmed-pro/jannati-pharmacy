@@ -1,4 +1,5 @@
 import 'package:mobile_scanner/mobile_scanner.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/sfx.dart';

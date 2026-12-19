@@ -46,78 +46,96 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: AutofillGroup(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const BrandHeader(),
-                    const SizedBox(height: 32),
-                    TextField(
-                      controller: _email,
-                      keyboardType: TextInputType.emailAddress,
-                      textDirection: TextDirection.ltr,
-                      autofillHints: const [AutofillHints.email],
-                      decoration: InputDecoration(
-                        labelText: AppScope.of(context).isLocal
-                            ? 'اسم الدخول أو البريد'
-                            : 'البريد الإلكتروني',
-                        prefixIcon: const Icon(Icons.email_outlined),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _password,
-                      obscureText: _obscure,
-                      textDirection: TextDirection.ltr,
-                      autofillHints: const [AutofillHints.password],
-                      onSubmitted: (_) => _busy ? null : _submit(),
-                      decoration: InputDecoration(
-                        labelText: 'كلمة المرور',
-                        prefixIcon: const Icon(Icons.lock_outline),
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscure
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                          ),
-                          onPressed: () => setState(() => _obscure = !_obscure),
+      body: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0, 0.55],
+            colors: [
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
+              Theme.of(context).scaffoldBackgroundColor,
+            ],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const BrandHeader(),
+                      const SizedBox(height: 32),
+                      TextField(
+                        controller: _email,
+                        keyboardType: TextInputType.emailAddress,
+                        textDirection: TextDirection.ltr,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: InputDecoration(
+                          labelText: AppScope.of(context).isLocal
+                              ? 'اسم الدخول أو البريد'
+                              : 'البريد الإلكتروني',
+                          prefixIcon: const Icon(Icons.email_outlined),
                         ),
                       ),
-                    ),
-                    if (_error != null) ...[
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _password,
+                        obscureText: _obscure,
+                        textDirection: TextDirection.ltr,
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _busy ? null : _submit(),
+                        decoration: InputDecoration(
+                          labelText: 'كلمة المرور',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
+                          ),
+                        ),
+                      ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          _error!,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        onPressed: _busy ? null : _submit,
+                        child: _busy
+                            ? const SizedBox(
+                                height: 24,
+                                width: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Text('تسجيل الدخول'),
+                      ),
                       const SizedBox(height: 16),
                       Text(
-                        _error!,
-                        style: TextStyle(color: theme.colorScheme.error),
+                        AppScope.of(context).isLocal
+                            ? 'نسخة محلية للتجربة: الحسابات والبيانات على هذا الجهاز فقط.'
+                            : 'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
+                                  'التطبيق بالكامل دون إنترنت.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
                       ),
+                      const SizedBox(height: 24),
+                      const DeveloperCredit(),
                     ],
-                    const SizedBox(height: 24),
-                    FilledButton(
-                      onPressed: _busy ? null : _submit,
-                      child: _busy
-                          ? const SizedBox(
-                              height: 24,
-                              width: 24,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Text('تسجيل الدخول'),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      AppScope.of(context).isLocal
-                          ? 'نسخة محلية للتجربة: الحسابات والبيانات على هذا الجهاز فقط.'
-                          : 'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
-                                'التطبيق بالكامل دون إنترنت.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

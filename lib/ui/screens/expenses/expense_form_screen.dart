@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme.dart';
+
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
@@ -136,7 +138,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
                 child: Text(
                   'رواتب الموظفين المسجلين تُصرف من شاشة «الموظفون والرواتب» '
                   'حتى لا تُحسب مرتين. استخدم هذا التصنيف لأجور عمال غير مسجلين فقط.',
-                  style: TextStyle(color: Colors.orange.shade900),
+                  style: TextStyle(color: context.appColors.warning),
                 ),
               ),
             const SizedBox(height: 12),

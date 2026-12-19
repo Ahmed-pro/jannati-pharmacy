@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
+import 'package:pharmaflow/ui/theme.dart';
 import 'package:pharmaflow/app_services.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
 import 'package:pharmaflow/core/money.dart';
@@ -61,9 +62,25 @@ void main() {
     await settle(tester);
 
     expect(find.text('أهلًا أحمد'), findsOneWidget);
-    expect(find.text('البيع'), findsOneWidget);
     // عملية تسجيل الدخول نفسها (سجل التدقيق) بانتظار المزامنة
     expect(find.text('عمليات بانتظار الرفع: 1'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('البيع'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('البيع'), findsOneWidget);
+
+    // الوضع الليلي
+    ThemeController.instance.value = ThemeMode.dark;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      Theme.of(tester.element(find.text('البيع'))).brightness,
+      Brightness.dark,
+    );
+    ThemeController.instance.value = ThemeMode.light;
+    await tester.pump(const Duration(milliseconds: 400));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift

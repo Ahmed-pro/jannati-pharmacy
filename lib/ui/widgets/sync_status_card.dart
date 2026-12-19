@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 import '../../app_services.dart';
 import '../../sync/sync_engine.dart';
 import '../../sync/sync_runner.dart';
@@ -119,20 +121,20 @@ class SyncStatusCard extends StatelessWidget {
     if (rs.last?.status == SyncRunStatus.offline && c.pending > 0) {
       return (
         Icons.cloud_off,
-        Colors.orange.shade800,
+        context.appColors.warning,
         'لا يوجد إنترنت – البيانات محفوظة على الجهاز',
       );
     }
     if (c.pending > 0) {
       return (
         Icons.cloud_upload_outlined,
-        Colors.orange.shade800,
+        context.appColors.warning,
         'بانتظار المزامنة',
       );
     }
     return (
       Icons.cloud_done_outlined,
-      Colors.green.shade700,
+      context.appColors.success,
       'كل البيانات متزامنة',
     );
   }

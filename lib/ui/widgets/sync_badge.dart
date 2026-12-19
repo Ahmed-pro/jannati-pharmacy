@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme.dart';
+
 import '../../app_services.dart';
 import '../screens/sync_queue_screen.dart';
 
@@ -20,10 +22,10 @@ class SyncBadge extends StatelessWidget {
             : c.pending > 0
             ? (
                 Icons.cloud_upload_outlined,
-                Colors.orange.shade800,
+                context.appColors.warning,
                 '${c.pending} بانتظار المزامنة',
               )
-            : (Icons.cloud_done_outlined, Colors.green.shade700, 'متزامن');
+            : (Icons.cloud_done_outlined, context.appColors.success, 'متزامن');
         return IconButton(
           tooltip: tip,
           onPressed: () => Navigator.of(context)
