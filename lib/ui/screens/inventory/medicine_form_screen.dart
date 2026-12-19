@@ -3,10 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
 import '../../../core/money.dart';
+import '../../../core/sfx.dart';
+import '../../../core/units.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/common.dart';
+import '../barcode_scanner_screen.dart';
 
 class MedicineFormScreen extends StatefulWidget {
   const MedicineFormScreen({super.key, this.existing});
@@ -15,6 +18,8 @@ class MedicineFormScreen extends StatefulWidget {
   @override
   State<MedicineFormScreen> createState() => _MedicineFormScreenState();
 }
+
+const _otherUnit = '\u0000other';
 
 class _MedicineFormScreenState extends State<MedicineFormScreen> {
   final _form = GlobalKey<FormState>();
@@ -39,6 +44,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late final _min = TextEditingController(
     text: '${widget.existing?.minStock ?? 0}',
   );
+  late String? _unit = widget.existing?.unit;
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
   bool _saving = false;
@@ -51,6 +57,24 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     super.dispose();
   }
 
+  Future<void> _scan() async {
+    final code = await scanBarcode(context, title: 'امسح باركود الصنف');
+    if (code == null || !mounted) return;
+    final s = AppScope.of(context);
+    final other = await s.medicines.findByBarcode(code);
+    if (!mounted) return;
+    if (other != null && other.id != widget.existing?.id) {
+      Sounds.instance.play(Sfx.error);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('هذا الباركود مسجل لصنف آخر: ${other.tradeName}'),
+        ),
+      );
+      return;
+    }
+    setState(() => _barcode.text = code);
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
@@ -60,6 +84,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       scientificName: _sci.text,
       barcode: _barcode.text,
       manufacturer: _maker.text,
+      unit: _unit,
       supplierId: _supplierId,
       purchasePrice: Money.parse(_cost.text),
       salePrice: Money.parse(_price.text),
@@ -118,10 +143,51 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
             TextFormField(
               controller: _barcode,
               textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'الباركود',
-                prefixIcon: Icon(Icons.qr_code),
+                helperText: 'اضغط زر الكاميرا لمسح باركود العلبة',
+                prefixIcon: const Icon(Icons.qr_code),
+                suffixIcon: IconButton(
+                  tooltip: 'مسح بالكاميرا',
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  onPressed: _scan,
+                ),
               ),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String?>(
+              key: ValueKey(_unit),
+              initialValue: _unit,
+              decoration: const InputDecoration(
+                labelText: 'نوع الوحدة',
+                prefixIcon: Icon(Icons.medication_outlined),
+              ),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('—')),
+                for (final u in {...medicineUnits, ?_unit})
+                  DropdownMenuItem(value: u, child: Text(u)),
+                const DropdownMenuItem(
+                  value: _otherUnit,
+                  child: Text('نوع آخر… (اكتبه)'),
+                ),
+              ],
+              onChanged: (v) async {
+                if (v != _otherUnit) {
+                  setState(() => _unit = v);
+                  return;
+                }
+                final typed = (await askText(
+                  context,
+                  title: 'نوع الوحدة',
+                  label: 'مثال: علبة 3 أمبولات',
+                  confirm: 'موافق',
+                ))?.trim();
+                if (!mounted) return;
+                setState(
+                  () =>
+                      _unit = (typed == null || typed.isEmpty) ? _unit : typed,
+                );
+              },
             ),
             const SizedBox(height: 12),
             TextFormField(

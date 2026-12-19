@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../auth/auth_service.dart';
+import '../../core/sfx.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
 import '../../data/integrity.dart';
@@ -117,6 +118,8 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
+        Card(child: _SoundsTile(db: s.db)),
+        const SizedBox(height: 12),
         Card(
           child: ListTile(
             leading: const Icon(Icons.print_outlined),
@@ -221,5 +224,27 @@ Future<void> _runIntegrityCheck(BuildContext context) async {
         ),
       ],
     ),
+  );
+}
+
+class _SoundsTile extends StatefulWidget {
+  const _SoundsTile({required this.db});
+  final AppDatabase db;
+
+  @override
+  State<_SoundsTile> createState() => _SoundsTileState();
+}
+
+class _SoundsTileState extends State<_SoundsTile> {
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+    secondary: const Icon(Icons.volume_up_outlined),
+    title: const Text('الأصوات'),
+    subtitle: const Text('بيب المسح، نغمة البيع، الحفظ والأخطاء'),
+    value: Sounds.instance.enabled,
+    onChanged: (v) async {
+      await Sounds.instance.setEnabled(widget.db, v);
+      if (mounted) setState(() {});
+    },
   );
 }

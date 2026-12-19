@@ -166,7 +166,7 @@ class _MedicineTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            '${s.sellableQty}',
+            '${s.sellableQty}${m.unit == null ? '' : ' ${m.unit}'}',
             style: t.textTheme.titleLarge?.copyWith(
               color: s.isOutOfStock ? t.colorScheme.error : null,
             ),

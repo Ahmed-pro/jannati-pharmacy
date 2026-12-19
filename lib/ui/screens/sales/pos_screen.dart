@@ -12,6 +12,8 @@ import '../../widgets/method_picker.dart';
 import 'customer_picker.dart';
 import '../../../printing/print_settings.dart';
 import '../../widgets/print_actions.dart';
+import '../../../core/sfx.dart';
+import '../barcode_scanner_screen.dart';
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
@@ -71,8 +73,26 @@ class _PosScreenState extends State<PosScreen> {
     if (list.length == 1) _add(list.single);
   }
 
+  /// مسح باركود بالكاميرا وإضافة الصنف للسلة مباشرة.
+  Future<void> _scanToCart() async {
+    final code = await scanBarcode(context, title: 'امسح باركود الدواء');
+    if (code == null || !mounted) return;
+    final s = AppScope.of(context);
+    final m = await s.medicines.findByBarcode(code);
+    if (!mounted) return;
+    if (m == null) {
+      Sounds.instance.play(Sfx.error);
+      _toast(
+        'الباركود $code غير مسجل لأي صنف. ابحث بالاسم أو سجّله من المخزون.',
+      );
+      return;
+    }
+    _add(await s.medicines.stockOf(m.id));
+  }
+
   void _add(MedicineStock m) {
     if (m.sellableQty <= 0) {
+      Sounds.instance.play(Sfx.error);
       _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
       return;
     }
@@ -84,6 +104,7 @@ class _PosScreenState extends State<PosScreen> {
       available: m.sellableQty,
     );
     if (!ok) {
+      Sounds.instance.play(Sfx.error);
       _toast(
         'الكمية المتوفرة من "${m.medicine.tradeName}" هي ${m.sellableQty} فقط',
       );
@@ -252,6 +273,7 @@ class _PosScreenState extends State<PosScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
+      Sounds.instance.play(Sfx.sale);
       cart.reset();
       setState(() => _method = 'cash');
       _focus.requestFocus();
@@ -265,7 +287,7 @@ class _PosScreenState extends State<PosScreen> {
     if (!mounted) return;
     final message = 'تم البيع – فاتورة رقم ${r.invoiceNo}';
     if (settings.autoPrint) {
-      showSuccess(context, message);
+      showSuccess(context, message, sound: false);
       await printInvoice(context, r.invoiceId);
       return;
     }
@@ -299,22 +321,36 @@ class _PosScreenState extends State<PosScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: TextField(
-              controller: _search,
-              focusNode: _focus,
-              onChanged: _onQuery,
-              onSubmitted: _onSubmitted,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'ابحث بالاسم أو امسح الباركود',
-                prefixIcon: const Icon(Icons.qr_code_scanner),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: _clearSearch,
-                      ),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _search,
+                    focusNode: _focus,
+                    onChanged: _onQuery,
+                    onSubmitted: _onSubmitted,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'ابحث بالاسم أو امسح الباركود',
+                      prefixIcon: const Icon(Icons.qr_code_scanner),
+                      suffixIcon: _search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: _clearSearch,
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: 'مسح الباركود بالكاميرا',
+                  iconSize: 28,
+                  style: IconButton.styleFrom(minimumSize: const Size(56, 56)),
+                  onPressed: _scanToCart,
+                  icon: const Icon(Icons.photo_camera_outlined),
+                ),
+              ],
             ),
           ),
           Expanded(
@@ -348,6 +384,7 @@ class _PosScreenState extends State<PosScreen> {
                               out
                                   ? 'غير متوفر'
                                   : 'المتوفر: ${m.sellableQty}'
+                                        '${m.medicine.unit == null ? '' : ' ${m.medicine.unit}'}'
                                         '${m.medicine.scientificName == null ? '' : ' • ${m.medicine.scientificName}'}',
                             ),
                             trailing: Text(

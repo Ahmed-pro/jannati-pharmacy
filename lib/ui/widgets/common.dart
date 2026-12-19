@@ -3,9 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
 import '../../core/money.dart';
+import '../../core/sfx.dart';
 
 /// رسالة خطأ واضحة في نافذة.
 Future<void> showErrorDialog(BuildContext context, Object error) {
+  Sounds.instance.play(Sfx.error);
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -23,7 +25,8 @@ Future<void> showErrorDialog(BuildContext context, Object error) {
   );
 }
 
-void showSuccess(BuildContext context, String message) {
+void showSuccess(BuildContext context, String message, {bool sound = true}) {
+  if (sound) Sounds.instance.play(Sfx.saved);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(

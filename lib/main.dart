@@ -14,6 +14,7 @@ import 'app_services.dart';
 import 'auth/auth_service.dart';
 import 'auth/firebase_auth_gateway.dart';
 import 'auth/local_auth_gateway.dart';
+import 'core/sfx.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/connection.dart';
 import 'data/db/database.dart';
@@ -91,6 +92,7 @@ Future<(AppServices, VoidCallback)> _buildServices({
   // قاعدة البيانات المحلية أولًا: هي مصدر الحقيقة ولا تحتاج إنترنت.
   final file = await databaseFile();
   final db = AppDatabase(openDatabaseFile(file));
+  await Sounds.instance.init(db);
   final support = await getApplicationSupportDirectory();
   final backups = BackupService(
     backupsDir: Directory(p.join(support.path, 'backups')),

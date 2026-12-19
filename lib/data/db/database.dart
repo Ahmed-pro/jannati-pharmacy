@@ -58,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -84,6 +84,9 @@ class AppDatabase extends _$AppDatabase {
           ),
         );
       }
+    },
+    onUpgrade: (m, from, to) async {
+      if (from < 2) await m.addColumn(medicines, medicines.unit);
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

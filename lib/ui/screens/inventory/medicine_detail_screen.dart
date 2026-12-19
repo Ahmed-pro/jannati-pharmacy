@@ -92,6 +92,7 @@ class MedicineDetailScreen extends StatelessWidget {
                         const InfoRow('الحالة', 'مؤرشف', bold: true),
                       if (m.scientificName != null)
                         InfoRow('الاسم العلمي', m.scientificName!),
+                      if (m.unit != null) InfoRow('نوع الوحدة', m.unit!),
                       if (m.barcode != null) InfoRow('الباركود', m.barcode!),
                       if (m.manufacturer != null)
                         InfoRow('الشركة', m.manufacturer!),

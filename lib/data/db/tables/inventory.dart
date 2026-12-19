@@ -17,6 +17,9 @@ class Medicines extends Table with RecordColumns, MasterColumns {
   TextColumn get scientificName => text().nullable()();
   TextColumn get barcode => text().nullable()();
   TextColumn get manufacturer => text().nullable()();
+
+  /// نوع الوحدة: شريط، قارورة، بخاخ، حقنة، مرهم... (أُضيف في نسخة الجداول 2).
+  TextColumn get unit => text().nullable()();
   TextColumn get supplierId => text().nullable().references(Suppliers, #id)();
 
   /// سعر الشراء الافتراضي بالأغورة (1 شيكل = 100 أغورة).

@@ -17,6 +17,7 @@ class MedicineInput {
     this.scientificName,
     this.barcode,
     this.manufacturer,
+    this.unit,
     this.supplierId,
     required this.purchasePrice,
     required this.salePrice,
@@ -28,6 +29,7 @@ class MedicineInput {
   final String? scientificName;
   final String? barcode;
   final String? manufacturer;
+  final String? unit;
   final String? supplierId;
   final Money purchasePrice;
   final Money salePrice;
@@ -141,6 +143,7 @@ class MedicinesRepo {
               scientificName: Value(clean(i.scientificName)),
               barcode: Value(barcode),
               manufacturer: Value(clean(i.manufacturer)),
+              unit: Value(clean(i.unit)),
               supplierId: Value(i.supplierId),
               purchasePrice: i.purchasePrice.agorot,
               salePrice: i.salePrice.agorot,
@@ -180,6 +183,7 @@ class MedicinesRepo {
           scientificName: Value(clean(i.scientificName)),
           barcode: Value(barcode),
           manufacturer: Value(clean(i.manufacturer)),
+          unit: Value(clean(i.unit)),
           supplierId: Value(i.supplierId),
           purchasePrice: Value(i.purchasePrice.agorot),
           salePrice: Value(i.salePrice.agorot),

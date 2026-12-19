@@ -3839,6 +3839,15 @@ class $MedicinesTable extends Medicines
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _unitMeta = const VerificationMeta('unit');
+  @override
+  late final GeneratedColumn<String> unit = GeneratedColumn<String>(
+    'unit',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _supplierIdMeta = const VerificationMeta(
     'supplierId',
   );
@@ -3917,6 +3926,7 @@ class $MedicinesTable extends Medicines
     scientificName,
     barcode,
     manufacturer,
+    unit,
     supplierId,
     purchasePrice,
     salePrice,
@@ -4035,6 +4045,12 @@ class $MedicinesTable extends Medicines
         ),
       );
     }
+    if (data.containsKey('unit')) {
+      context.handle(
+        _unitMeta,
+        unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
+      );
+    }
     if (data.containsKey('supplier_id')) {
       context.handle(
         _supplierIdMeta,
@@ -4136,6 +4152,10 @@ class $MedicinesTable extends Medicines
         DriftSqlType.string,
         data['${effectivePrefix}manufacturer'],
       ),
+      unit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unit'],
+      ),
       supplierId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}supplier_id'],
@@ -4179,6 +4199,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
   final String? scientificName;
   final String? barcode;
   final String? manufacturer;
+
+  /// نوع الوحدة: شريط، قارورة، بخاخ، حقنة، مرهم... (أُضيف في نسخة الجداول 2).
+  final String? unit;
   final String? supplierId;
 
   /// سعر الشراء الافتراضي بالأغورة (1 شيكل = 100 أغورة).
@@ -4202,6 +4225,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     this.scientificName,
     this.barcode,
     this.manufacturer,
+    this.unit,
     this.supplierId,
     required this.purchasePrice,
     required this.salePrice,
@@ -4229,6 +4253,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     }
     if (!nullToAbsent || manufacturer != null) {
       map['manufacturer'] = Variable<String>(manufacturer);
+    }
+    if (!nullToAbsent || unit != null) {
+      map['unit'] = Variable<String>(unit);
     }
     if (!nullToAbsent || supplierId != null) {
       map['supplier_id'] = Variable<String>(supplierId);
@@ -4261,6 +4288,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       manufacturer: manufacturer == null && nullToAbsent
           ? const Value.absent()
           : Value(manufacturer),
+      unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
       supplierId: supplierId == null && nullToAbsent
           ? const Value.absent()
           : Value(supplierId),
@@ -4290,6 +4318,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       scientificName: serializer.fromJson<String?>(json['scientificName']),
       barcode: serializer.fromJson<String?>(json['barcode']),
       manufacturer: serializer.fromJson<String?>(json['manufacturer']),
+      unit: serializer.fromJson<String?>(json['unit']),
       supplierId: serializer.fromJson<String?>(json['supplierId']),
       purchasePrice: serializer.fromJson<int>(json['purchasePrice']),
       salePrice: serializer.fromJson<int>(json['salePrice']),
@@ -4314,6 +4343,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       'scientificName': serializer.toJson<String?>(scientificName),
       'barcode': serializer.toJson<String?>(barcode),
       'manufacturer': serializer.toJson<String?>(manufacturer),
+      'unit': serializer.toJson<String?>(unit),
       'supplierId': serializer.toJson<String?>(supplierId),
       'purchasePrice': serializer.toJson<int>(purchasePrice),
       'salePrice': serializer.toJson<int>(salePrice),
@@ -4336,6 +4366,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     Value<String?> scientificName = const Value.absent(),
     Value<String?> barcode = const Value.absent(),
     Value<String?> manufacturer = const Value.absent(),
+    Value<String?> unit = const Value.absent(),
     Value<String?> supplierId = const Value.absent(),
     int? purchasePrice,
     int? salePrice,
@@ -4357,6 +4388,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
         : this.scientificName,
     barcode: barcode.present ? barcode.value : this.barcode,
     manufacturer: manufacturer.present ? manufacturer.value : this.manufacturer,
+    unit: unit.present ? unit.value : this.unit,
     supplierId: supplierId.present ? supplierId.value : this.supplierId,
     purchasePrice: purchasePrice ?? this.purchasePrice,
     salePrice: salePrice ?? this.salePrice,
@@ -4384,6 +4416,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       manufacturer: data.manufacturer.present
           ? data.manufacturer.value
           : this.manufacturer,
+      unit: data.unit.present ? data.unit.value : this.unit,
       supplierId: data.supplierId.present
           ? data.supplierId.value
           : this.supplierId,
@@ -4414,6 +4447,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ..write('scientificName: $scientificName, ')
           ..write('barcode: $barcode, ')
           ..write('manufacturer: $manufacturer, ')
+          ..write('unit: $unit, ')
           ..write('supplierId: $supplierId, ')
           ..write('purchasePrice: $purchasePrice, ')
           ..write('salePrice: $salePrice, ')
@@ -4438,6 +4472,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     scientificName,
     barcode,
     manufacturer,
+    unit,
     supplierId,
     purchasePrice,
     salePrice,
@@ -4461,6 +4496,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           other.scientificName == this.scientificName &&
           other.barcode == this.barcode &&
           other.manufacturer == this.manufacturer &&
+          other.unit == this.unit &&
           other.supplierId == this.supplierId &&
           other.purchasePrice == this.purchasePrice &&
           other.salePrice == this.salePrice &&
@@ -4482,6 +4518,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   final Value<String?> scientificName;
   final Value<String?> barcode;
   final Value<String?> manufacturer;
+  final Value<String?> unit;
   final Value<String?> supplierId;
   final Value<int> purchasePrice;
   final Value<int> salePrice;
@@ -4502,6 +4539,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.scientificName = const Value.absent(),
     this.barcode = const Value.absent(),
     this.manufacturer = const Value.absent(),
+    this.unit = const Value.absent(),
     this.supplierId = const Value.absent(),
     this.purchasePrice = const Value.absent(),
     this.salePrice = const Value.absent(),
@@ -4523,6 +4561,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.scientificName = const Value.absent(),
     this.barcode = const Value.absent(),
     this.manufacturer = const Value.absent(),
+    this.unit = const Value.absent(),
     this.supplierId = const Value.absent(),
     required int purchasePrice,
     required int salePrice,
@@ -4553,6 +4592,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Expression<String>? scientificName,
     Expression<String>? barcode,
     Expression<String>? manufacturer,
+    Expression<String>? unit,
     Expression<String>? supplierId,
     Expression<int>? purchasePrice,
     Expression<int>? salePrice,
@@ -4574,6 +4614,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       if (scientificName != null) 'scientific_name': scientificName,
       if (barcode != null) 'barcode': barcode,
       if (manufacturer != null) 'manufacturer': manufacturer,
+      if (unit != null) 'unit': unit,
       if (supplierId != null) 'supplier_id': supplierId,
       if (purchasePrice != null) 'purchase_price': purchasePrice,
       if (salePrice != null) 'sale_price': salePrice,
@@ -4597,6 +4638,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Value<String?>? scientificName,
     Value<String?>? barcode,
     Value<String?>? manufacturer,
+    Value<String?>? unit,
     Value<String?>? supplierId,
     Value<int>? purchasePrice,
     Value<int>? salePrice,
@@ -4618,6 +4660,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       scientificName: scientificName ?? this.scientificName,
       barcode: barcode ?? this.barcode,
       manufacturer: manufacturer ?? this.manufacturer,
+      unit: unit ?? this.unit,
       supplierId: supplierId ?? this.supplierId,
       purchasePrice: purchasePrice ?? this.purchasePrice,
       salePrice: salePrice ?? this.salePrice,
@@ -4669,6 +4712,9 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     if (manufacturer.present) {
       map['manufacturer'] = Variable<String>(manufacturer.value);
     }
+    if (unit.present) {
+      map['unit'] = Variable<String>(unit.value);
+    }
     if (supplierId.present) {
       map['supplier_id'] = Variable<String>(supplierId.value);
     }
@@ -4706,6 +4752,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
           ..write('scientificName: $scientificName, ')
           ..write('barcode: $barcode, ')
           ..write('manufacturer: $manufacturer, ')
+          ..write('unit: $unit, ')
           ..write('supplierId: $supplierId, ')
           ..write('purchasePrice: $purchasePrice, ')
           ..write('salePrice: $salePrice, ')
@@ -17525,6 +17572,7 @@ typedef $$MedicinesTableCreateCompanionBuilder = MedicinesCompanion Function({
   Value<String?> scientificName,
   Value<String?> barcode,
   Value<String?> manufacturer,
+  Value<String?> unit,
   Value<String?> supplierId,
   required int purchasePrice,
   required int salePrice,
@@ -17546,6 +17594,7 @@ typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
   Value<String?> scientificName,
   Value<String?> barcode,
   Value<String?> manufacturer,
+  Value<String?> unit,
   Value<String?> supplierId,
   Value<int> purchasePrice,
   Value<int> salePrice,
@@ -17729,6 +17778,11 @@ class $$MedicinesTableFilterComposer
 
   ColumnFilters<String> get manufacturer => $composableBuilder(
     column: $table.manufacturer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get unit => $composableBuilder(
+    column: $table.unit,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -17950,6 +18004,11 @@ class $$MedicinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get purchasePrice => $composableBuilder(
     column: $table.purchasePrice,
     builder: (column) => ColumnOrderings(column),
@@ -18047,6 +18106,9 @@ class $$MedicinesTableAnnotationComposer
     column: $table.manufacturer,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get unit =>
+      $composableBuilder(column: $table.unit, builder: (column) => column);
 
   GeneratedColumn<int> get purchasePrice => $composableBuilder(
     column: $table.purchasePrice,
@@ -18237,6 +18299,7 @@ class $$MedicinesTableTableManager
                 Value<String?> scientificName = const Value.absent(),
                 Value<String?> barcode = const Value.absent(),
                 Value<String?> manufacturer = const Value.absent(),
+                Value<String?> unit = const Value.absent(),
                 Value<String?> supplierId = const Value.absent(),
                 Value<int> purchasePrice = const Value.absent(),
                 Value<int> salePrice = const Value.absent(),
@@ -18257,6 +18320,7 @@ class $$MedicinesTableTableManager
                 scientificName: scientificName,
                 barcode: barcode,
                 manufacturer: manufacturer,
+                unit: unit,
                 supplierId: supplierId,
                 purchasePrice: purchasePrice,
                 salePrice: salePrice,
@@ -18279,6 +18343,7 @@ class $$MedicinesTableTableManager
                 Value<String?> scientificName = const Value.absent(),
                 Value<String?> barcode = const Value.absent(),
                 Value<String?> manufacturer = const Value.absent(),
+                Value<String?> unit = const Value.absent(),
                 Value<String?> supplierId = const Value.absent(),
                 required int purchasePrice,
                 required int salePrice,
@@ -18299,6 +18364,7 @@ class $$MedicinesTableTableManager
                 scientificName: scientificName,
                 barcode: barcode,
                 manufacturer: manufacturer,
+                unit: unit,
                 supplierId: supplierId,
                 purchasePrice: purchasePrice,
                 salePrice: salePrice,
