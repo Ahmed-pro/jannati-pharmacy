@@ -7,6 +7,7 @@ import '../../core/ids.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
+import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
@@ -18,6 +19,7 @@ class MedicineInput {
     this.barcode,
     this.manufacturer,
     this.unit,
+    this.packs = const [],
     this.supplierId,
     required this.purchasePrice,
     required this.salePrice,
@@ -30,11 +32,22 @@ class MedicineInput {
   final String? barcode;
   final String? manufacturer;
   final String? unit;
+
+  /// وحدات بيع أكبر من [unit]، مثل شريط أو علبة.
+  final List<SaleUnit> packs;
   final String? supplierId;
   final Money purchasePrice;
   final Money salePrice;
   final int minStock;
   final bool allowDiscount;
+}
+
+extension MedicineSaleUnits on Medicine {
+  /// كل وحدات البيع، تبدأ بالوحدة الأساسية.
+  List<SaleUnit> get saleUnits => [
+    SaleUnit(name: unit ?? '', factor: 1, price: Money(salePrice)),
+    ...decodePackUnits(packUnits),
+  ];
 }
 
 /// صنف مع الكميات المحسوبة من الحركات.
@@ -84,6 +97,16 @@ class BatchStock {
   final Money unitCost;
   final int qty;
   final int createdAt;
+
+  BatchStock withQty(int qty) => BatchStock(
+    batchId: batchId,
+    medicineId: medicineId,
+    batchNo: batchNo,
+    expiryDate: expiryDate,
+    unitCost: unitCost,
+    qty: qty,
+    createdAt: createdAt,
+  );
 }
 
 enum StockFilter { all, lowStock, nearExpiry, expired }
@@ -106,6 +129,25 @@ class MedicinesRepo {
     }
     if (i.minStock < 0) {
       throw const BusinessException('الحد الأدنى لا يمكن أن يكون سالبًا');
+    }
+    if (i.packs.isEmpty) return;
+    if (clean(i.unit) == null) {
+      throw const BusinessException('اختر نوع الوحدة الأساسية أولًا');
+    }
+    final names = {i.unit!.trim()};
+    final factors = {1};
+    for (final p in i.packs) {
+      if (p.name.trim().isEmpty || !names.add(p.name.trim())) {
+        throw const BusinessException('أسماء وحدات البيع يجب أن تكون مختلفة');
+      }
+      if (p.factor < 2 || !factors.add(p.factor)) {
+        throw BusinessException(
+          'كم ${i.unit} في ${p.name}؟ اكتب عددًا أكبر من 1 وغير مكرر',
+        );
+      }
+      if (!p.price.isPositive) {
+        throw BusinessException('سعر بيع ${p.name} غير صحيح');
+      }
     }
   }
 
@@ -144,6 +186,7 @@ class MedicinesRepo {
               barcode: Value(barcode),
               manufacturer: Value(clean(i.manufacturer)),
               unit: Value(clean(i.unit)),
+              packUnits: Value(encodePackUnits(i.packs)),
               supplierId: Value(i.supplierId),
               purchasePrice: i.purchasePrice.agorot,
               salePrice: i.salePrice.agorot,
@@ -184,6 +227,7 @@ class MedicinesRepo {
           barcode: Value(barcode),
           manufacturer: Value(clean(i.manufacturer)),
           unit: Value(clean(i.unit)),
+          packUnits: Value(encodePackUnits(i.packs)),
           supplierId: Value(i.supplierId),
           purchasePrice: Value(i.purchasePrice.agorot),
           salePrice: Value(i.salePrice.agorot),
@@ -246,6 +290,18 @@ class MedicinesRepo {
       m.rev,
       MedicinesCompanion(purchasePrice: Value(unitCost.agorot)),
     );
+  }
+
+  /// يضع نوع الوحدة لصنف قديم لم تُحدد وحدته، دون تغيير أي شيء آخر.
+  Future<void> setUnitIfMissing(
+    SessionContext ctx,
+    String id,
+    String unit,
+  ) async {
+    requirePermission(ctx, Permission.manageInventory);
+    final m = await get(id);
+    if (m.unit != null) return;
+    await _write(ctx, id, m.rev, MedicinesCompanion(unit: Value(unit)));
   }
 
   Future<void> _write(

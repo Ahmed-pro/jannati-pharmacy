@@ -20,6 +20,10 @@ class Medicines extends Table with RecordColumns, MasterColumns {
 
   /// نوع الوحدة: شريط، قارورة، بخاخ، حقنة، مرهم... (أُضيف في نسخة الجداول 2).
   TextColumn get unit => text().nullable()();
+
+  /// وحدات البيع الأكبر من [unit] بصيغة JSON: [{name, qty, price}]
+  /// (أُضيف في نسخة الجداول 4). السعر والكمية في هذا السجل للوحدة الأساسية.
+  TextColumn get packUnits => text().nullable()();
   TextColumn get supplierId => text().nullable().references(Suppliers, #id)();
 
   /// سعر الشراء الافتراضي بالأغورة (1 شيكل = 100 أغورة).

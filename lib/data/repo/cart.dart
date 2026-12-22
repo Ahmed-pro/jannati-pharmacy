@@ -11,9 +11,22 @@ class CartLine {
     required this.qty,
     required this.allowDiscount,
     required this.available,
+    this.unit,
+    this.factor = 1,
   });
 
+  /// الوحدة الأساسية مفتاحها معرّف الصنف؛ كل وحدة أكبر لها سطر مستقل.
+  static String keyOf(String medicineId, String? unit, int factor) =>
+      factor == 1 ? medicineId : '$medicineId|$unit|$factor';
+
+  String get key => keyOf(medicineId, unit, factor);
+
   final String medicineId;
+
+  /// وحدة البيع (حبة، شريط، علبة) وكم تساوي من الوحدة الأساسية.
+  final String? unit;
+  final int factor;
+  int get baseQty => qty * factor;
   final String name;
 
   /// السعر وقت الإضافة للسلة (ما يراه الزبون).
@@ -21,7 +34,7 @@ class CartLine {
   int qty;
   final bool allowDiscount;
 
-  /// الكمية الصالحة للبيع وقت الإضافة (للتنبيه المبكر فقط؛ التحقق النهائي عند الحفظ).
+  /// الكمية الصالحة للبيع بالوحدة الأساسية وقت الإضافة (للتنبيه المبكر فقط؛ التحقق النهائي عند الحفظ).
   final int available;
 
   Money get total => unitPrice.times(qty);
@@ -64,12 +77,15 @@ class Cart extends ChangeNotifier {
     required bool allowDiscount,
     required int available,
     int qty = 1,
+    String? unit,
+    int factor = 1,
   }) {
-    final existing = _lines
-        .where((l) => l.medicineId == medicineId)
-        .firstOrNull;
+    final key = CartLine.keyOf(medicineId, unit, factor);
+    final existing = _lines.where((l) => l.key == key).firstOrNull;
     final newQty = (existing?.qty ?? 0) + qty;
-    if (newQty > available) return false;
+    if (_reserved(medicineId, exceptKey: key) + newQty * factor > available) {
+      return false;
+    }
     if (existing != null) {
       existing.qty = newQty;
     } else {
@@ -81,6 +97,8 @@ class Cart extends ChangeNotifier {
           qty: qty,
           allowDiscount: allowDiscount,
           available: available,
+          unit: unit,
+          factor: factor,
         ),
       );
     }
@@ -89,12 +107,21 @@ class Cart extends ChangeNotifier {
     return true;
   }
 
-  bool setQty(String medicineId, int qty) {
-    final l = _lines.firstWhere((l) => l.medicineId == medicineId);
+  /// ما في السلة من نفس الصنف بوحدات أخرى، بالوحدة الأساسية.
+  int _reserved(String medicineId, {required String exceptKey}) => _lines
+      .where((l) => l.medicineId == medicineId && l.key != exceptKey)
+      .fold(0, (s, l) => s + l.baseQty);
+
+  /// أكبر عدد يمكن بيعه من هذا السطر بوحدته.
+  int maxQty(CartLine l) =>
+      (l.available - _reserved(l.medicineId, exceptKey: l.key)) ~/ l.factor;
+
+  bool setQty(String key, int qty) {
+    final l = _lines.firstWhere((l) => l.key == key);
     if (qty <= 0) {
       _lines.remove(l);
     } else {
-      if (qty > l.available) return false;
+      if (qty > maxQty(l)) return false;
       l.qty = qty;
     }
     _clampDiscount();
@@ -102,8 +129,8 @@ class Cart extends ChangeNotifier {
     return true;
   }
 
-  void remove(String medicineId) {
-    _lines.removeWhere((l) => l.medicineId == medicineId);
+  void remove(String key) {
+    _lines.removeWhere((l) => l.key == key);
     _clampDiscount();
     notifyListeners();
   }

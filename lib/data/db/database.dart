@@ -58,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -88,6 +88,11 @@ class AppDatabase extends _$AppDatabase {
     onUpgrade: (m, from, to) async {
       if (from < 2) await m.addColumn(medicines, medicines.unit);
       if (from < 3) await m.addColumn(appUsers, appUsers.permissions);
+      if (from < 4) {
+        await m.addColumn(medicines, medicines.packUnits);
+        await m.addColumn(salesInvoiceLines, salesInvoiceLines.saleUnit);
+        await m.addColumn(salesInvoiceLines, salesInvoiceLines.saleUnitQty);
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

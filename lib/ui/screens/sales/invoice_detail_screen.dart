@@ -105,7 +105,7 @@ class InvoiceDetailScreen extends StatelessWidget {
                             'تشغيلة ${l.batchNo} • صلاحية ${l.expiry}',
                           ),
                           trailing: Text(
-                            '${l.line.qty} × ${Money(l.line.unitPrice).format()}\n'
+                            '${l.qtyAndPrice}\n'
                             '${Money(l.line.lineTotal).format()}',
                             textAlign: TextAlign.end,
                           ),

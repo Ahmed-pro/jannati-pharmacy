@@ -19,6 +19,20 @@ class MedicineFormScreen extends StatefulWidget {
   State<MedicineFormScreen> createState() => _MedicineFormScreenState();
 }
 
+class _PackRow {
+  _PackRow(this.name, String qty, String price)
+    : qty = TextEditingController(text: qty),
+      price = TextEditingController(text: price);
+  String name;
+  final TextEditingController qty;
+  final TextEditingController price;
+
+  void dispose() {
+    qty.dispose();
+    price.dispose();
+  }
+}
+
 const _otherUnit = '\u0000other';
 
 class _MedicineFormScreenState extends State<MedicineFormScreen> {
@@ -47,12 +61,19 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late String? _unit = widget.existing?.unit;
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
+  late final List<_PackRow> _packs = [
+    for (final p in decodePackUnits(widget.existing?.packUnits))
+      _PackRow(p.name, '${p.factor}', p.price.toPlainString()),
+  ];
   bool _saving = false;
 
   @override
   void dispose() {
     for (final c in [_trade, _sci, _barcode, _maker, _cost, _price, _min]) {
       c.dispose();
+    }
+    for (final p in _packs) {
+      p.dispose();
     }
     super.dispose();
   }
@@ -85,6 +106,14 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       barcode: _barcode.text,
       manufacturer: _maker.text,
       unit: _unit,
+      packs: [
+        for (final p in _packs)
+          SaleUnit(
+            name: p.name,
+            factor: int.parse(p.qty.text),
+            price: Money.parse(p.price.text),
+          ),
+      ],
       supplierId: _supplierId,
       purchasePrice: Money.parse(_cost.text),
       salePrice: Money.parse(_price.text),
@@ -116,6 +145,51 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       Navigator.pop(context);
     }
   }
+
+  Widget _packRow(_PackRow p) => Padding(
+    key: ObjectKey(p),
+    padding: const EdgeInsets.only(top: 12),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          flex: 4,
+          child: DropdownButtonFormField<String>(
+            initialValue: p.name,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'الوحدة'),
+            items: [
+              for (final u in {...medicineUnits, p.name})
+                DropdownMenuItem(value: u, child: Text(u)),
+            ],
+            onChanged: (v) => p.name = v!,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: TextFormField(
+            controller: p.qty,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(labelText: 'كم $_unit؟'),
+            validator: (v) =>
+                (int.tryParse(v ?? '') ?? 0) < 2 ? 'أكبر من 1' : null,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: MoneyField(controller: p.price, label: 'سعر البيع'),
+        ),
+        IconButton(
+          tooltip: 'حذف الوحدة',
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => setState(() => _packs.remove(p)),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -158,8 +232,9 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
             DropdownButtonFormField<String?>(
               key: ValueKey(_unit),
               initialValue: _unit,
+              isExpanded: true,
               decoration: const InputDecoration(
-                labelText: 'نوع الوحدة',
+                labelText: 'نوع الوحدة (أصغر وحدة تبيعها)',
                 prefixIcon: Icon(Icons.medication_outlined),
               ),
               items: [
@@ -230,6 +305,35 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 ),
               ],
             ),
+            if (_unit != null) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'السعران والكمية والحد الأدنى لكل «$_unit».',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              for (final p in _packs) _packRow(p),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: () => setState(
+                    () => _packs.add(
+                      _PackRow(
+                        ['شريط', 'علبة'].firstWhere(
+                          (u) => u != _unit && _packs.every((p) => p.name != u),
+                          orElse: () => 'علبة',
+                        ),
+                        '',
+                        '',
+                      ),
+                    ),
+                  ),
+                  icon: const Icon(Icons.add),
+                  label: const Text('إضافة وحدة بيع أكبر (شريط، علبة)'),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _min,

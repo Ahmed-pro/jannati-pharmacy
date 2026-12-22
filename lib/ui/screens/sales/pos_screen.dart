@@ -15,6 +15,7 @@ import 'customer_picker.dart';
 import '../../../printing/print_settings.dart';
 import '../../widgets/print_actions.dart';
 import '../../../core/sfx.dart';
+import '../../../core/units.dart';
 import '../barcode_scanner_screen.dart';
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
@@ -92,42 +93,85 @@ class _PosScreenState extends State<PosScreen> {
     _add(await s.medicines.stockOf(m.id));
   }
 
-  void _add(MedicineStock m) {
+  Future<void> _add(MedicineStock m) async {
     if (m.sellableQty <= 0) {
       Sounds.instance.play(Sfx.error);
       _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
       return;
     }
+    final units = m.medicine.saleUnits;
+    final u = units.length == 1 ? units.single : await _pickUnit(m, units);
+    if (u == null || !mounted) return;
     final ok = cart.add(
       medicineId: m.medicine.id,
       name: m.medicine.tradeName,
-      unitPrice: Money(m.medicine.salePrice),
+      unitPrice: u.price,
+      unit: u.name.isEmpty ? null : u.name,
+      factor: u.factor,
       allowDiscount: m.medicine.allowDiscount,
       available: m.sellableQty,
     );
     if (!ok) {
       Sounds.instance.play(Sfx.error);
       _toast(
-        'الكمية المتوفرة من "${m.medicine.tradeName}" هي ${m.sellableQty} فقط',
+        'الكمية المتوفرة من "${m.medicine.tradeName}" هي '
+        '${describeQty(m.sellableQty, units)} فقط',
       );
     }
     _clearSearch();
   }
 
+  /// نافذة: حبة أم شريط أم علبة؟ ما لا تكفيه الكمية يظهر معطّلًا.
+  Future<SaleUnit?> _pickUnit(MedicineStock m, List<SaleUnit> units) =>
+      showModalBottomSheet<SaleUnit>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (sheet) => ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          children: [
+            ListTile(
+              title: Text(
+                m.medicine.tradeName,
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+              subtitle: Text('المتوفر: ${describeQty(m.sellableQty, units)}'),
+            ),
+            for (final u in units)
+              ListTile(
+                enabled: m.sellableQty >= u.factor,
+                leading: const Icon(Icons.medication_outlined),
+                title: Text(u.name),
+                subtitle: u.factor == 1
+                    ? null
+                    : Text('${u.factor} ${units.first.name}'),
+                trailing: Text(
+                  u.price.format(),
+                  style: Theme.of(sheet).textTheme.titleMedium,
+                ),
+                onTap: () => Navigator.pop(sheet, u),
+              ),
+          ],
+        ),
+      );
+
   void _toast(String msg) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(msg)));
+
+  String _unitOf(CartLine l) => l.unit == null ? '' : ' ${l.unit}';
 
   Future<void> _editQty(CartLine l) async {
     final q = await askInt(
       context,
       title: l.name,
-      label: 'الكمية (المتوفر ${l.available})',
+      label: 'الكمية (المتوفر ${cart.maxQty(l)}${_unitOf(l)})',
       initial: l.qty,
     );
     if (q == null) return;
-    if (!cart.setQty(l.medicineId, q)) {
-      _toast('الكمية المتوفرة ${l.available} فقط');
+    if (!cart.setQty(l.key, q)) {
+      _toast('الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط');
     }
   }
 
@@ -263,6 +307,8 @@ class _PosScreenState extends State<PosScreen> {
                 medicineId: l.medicineId,
                 qty: l.qty,
                 unitPrice: l.unitPrice,
+                saleUnit: l.unit,
+                factor: l.factor,
               ),
           ],
           method: _method,
@@ -385,8 +431,7 @@ class _PosScreenState extends State<PosScreen> {
                             subtitle: Text(
                               out
                                   ? 'غير متوفر'
-                                  : 'المتوفر: ${m.sellableQty}'
-                                        '${m.medicine.unit == null ? '' : ' ${m.medicine.unit}'}'
+                                  : 'المتوفر: ${describeQty(m.sellableQty, m.medicine.saleUnits)}'
                                         '${m.medicine.scientificName == null ? '' : ' • ${m.medicine.scientificName}'}',
                             ),
                             trailing: Text(
@@ -415,15 +460,14 @@ class _PosScreenState extends State<PosScreen> {
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         subtitle: Text(
-                          '${l.unitPrice.format()} × ${l.qty} = ${l.total.format()}',
+                          '${l.unitPrice.format()} × ${l.qty}${_unitOf(l)} = ${l.total.format()}',
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
                               icon: const Icon(Icons.remove_circle_outline),
-                              onPressed: () =>
-                                  cart.setQty(l.medicineId, l.qty - 1),
+                              onPressed: () => cart.setQty(l.key, l.qty - 1),
                             ),
                             InkWell(
                               onTap: () => _editQty(l),
@@ -440,8 +484,10 @@ class _PosScreenState extends State<PosScreen> {
                             IconButton(
                               icon: const Icon(Icons.add_circle_outline),
                               onPressed: () {
-                                if (!cart.setQty(l.medicineId, l.qty + 1)) {
-                                  _toast('الكمية المتوفرة ${l.available} فقط');
+                                if (!cart.setQty(l.key, l.qty + 1)) {
+                                  _toast(
+                                    'الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط',
+                                  );
                                 }
                               },
                             ),

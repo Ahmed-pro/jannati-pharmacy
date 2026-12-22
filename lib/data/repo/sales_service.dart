@@ -8,6 +8,7 @@ import '../../core/money.dart';
 import '../../core/payment_methods.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
+import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'cashbox_service.dart';
@@ -22,10 +23,20 @@ class SaleLineRequest {
     required this.medicineId,
     required this.qty,
     required this.unitPrice,
+    this.saleUnit,
+    this.factor = 1,
   });
   final String medicineId;
+
+  /// العدد بوحدة البيع المختارة، و[unitPrice] سعر الواحدة منها.
   final int qty;
   final Money unitPrice;
+  final String? saleUnit;
+
+  /// كم تساوي وحدة البيع من الوحدة الأساسية.
+  final int factor;
+
+  int get baseQty => qty * factor;
 }
 
 class SaleRequest {
@@ -125,6 +136,15 @@ class InvoiceLineView {
   final String medicineName;
   final String batchNo;
   final String expiry;
+
+  /// "2 علبة × 50.00 ₪". إن صُرفت العلبة من تشغيلتين يظهر عدد الحبات.
+  String get qtyAndPrice {
+    final f = line.saleUnitQty ?? 1;
+    if (line.qty % f != 0) return '${line.qty} (من ${line.saleUnit ?? ''})';
+    final n = line.qty ~/ f;
+    final unit = line.saleUnit == null ? '' : ' ${line.saleUnit}';
+    return '$n$unit × ${Money((line.lineTotal / n).round()).format()}';
+  }
 }
 
 class DaySummary {
@@ -179,8 +199,8 @@ class SalesService {
     if (r.discount.isNegative) throw const BusinessException('الخصم غير صحيح');
     if (r.discount.isPositive) requirePermission(ctx, Permission.giveDiscount);
 
-    // دمج الأسطر المكررة لنفس الصنف.
-    final merged = <String, SaleLineRequest>{};
+    // دمج الأسطر المكررة لنفس الصنف ونفس الوحدة.
+    final merged = <(String, String?, int), SaleLineRequest>{};
     for (final l in r.lines) {
       if (l.qty <= 0) {
         throw const BusinessException('الكمية يجب أن تكون أكبر من صفر');
@@ -188,14 +208,18 @@ class SalesService {
       if (l.unitPrice.isNegative) {
         throw const BusinessException('السعر غير صحيح');
       }
-      final prev = merged[l.medicineId];
+      if (l.factor <= 0) throw const BusinessException('وحدة البيع غير صحيحة');
+      final key = (l.medicineId, l.saleUnit, l.factor);
+      final prev = merged[key];
       if (prev != null && prev.unitPrice != l.unitPrice) {
         throw const BusinessException('نفس الصنف مكرر بسعرين مختلفين');
       }
-      merged[l.medicineId] = SaleLineRequest(
+      merged[key] = SaleLineRequest(
         medicineId: l.medicineId,
         qty: (prev?.qty ?? 0) + l.qty,
         unitPrice: l.unitPrice,
+        saleUnit: l.saleUnit,
+        factor: l.factor,
       );
     }
 
@@ -211,6 +235,8 @@ class SalesService {
       var subtotal = const Money.zero();
       var discountable = const Money.zero();
       final plan = <(Medicine, SaleLineRequest, List<Allocation>)>[];
+      // ما حجزته أسطر سابقة لنفس الصنف بوحدة أخرى (علبة ثم حبة مثلًا).
+      final taken = <String, int>{};
       for (final l in merged.values) {
         final med = await medicines.get(l.medicineId);
         final batches = await medicines.batches(
@@ -219,13 +245,28 @@ class SalesService {
         );
         List<Allocation> alloc;
         try {
-          alloc = allocateFefo(batches, l.qty, today);
+          alloc = allocateFefo(
+            [
+              for (final b in batches)
+                b.withQty(b.qty - (taken[b.batchId] ?? 0)),
+            ],
+            l.baseQty,
+            today,
+          );
         } on StateError {
           final sellable = batches
               .where((b) => b.expiryDate.compareTo(today) >= 0)
               .fold(0, (s, b) => s + b.qty);
           throw BusinessException(
-            'الكمية الصالحة للبيع من "${med.tradeName}" هي $sellable فقط',
+            'الكمية الصالحة للبيع من "${med.tradeName}" هي '
+            '${describeQty(sellable, med.saleUnits)} فقط',
+          );
+        }
+        for (final a in alloc) {
+          taken.update(
+            a.batch.batchId,
+            (v) => v + a.qty,
+            ifAbsent: () => a.qty,
           );
         }
         final lineTotal = l.unitPrice.times(l.qty);
@@ -274,8 +315,18 @@ class SalesService {
           );
       var lineNo = 0;
       for (final (med, l, alloc) in plan) {
+        // سعر العلبة قد لا ينقسم على حباتها: يُحفظ سعر الحبة مقرّبًا لأعلى
+        // والفرق في خصم السطر، فيبقى مجموع الأسطر مساويًا للسعر بالضبط.
+        final lineTotal = l.unitPrice.times(l.qty).agorot;
+        final basePrice = (lineTotal + l.baseQty - 1) ~/ l.baseQty;
+        var doneQty = 0;
+        var doneTotal = 0;
         for (final a in alloc) {
           lineNo++;
+          doneQty += a.qty;
+          final upTo = lineTotal * doneQty ~/ l.baseQty;
+          final share = upTo - doneTotal;
+          doneTotal = upTo;
           await db
               .into(db.salesInvoiceLines)
               .insert(
@@ -289,9 +340,12 @@ class SalesService {
                   medicineId: med.id,
                   batchId: a.batch.batchId,
                   qty: a.qty,
-                  unitPrice: l.unitPrice.agorot,
+                  unitPrice: basePrice,
                   unitCost: a.batch.unitCost.agorot,
-                  lineTotal: l.unitPrice.times(a.qty).agorot,
+                  discount: Value(basePrice * a.qty - share),
+                  lineTotal: share,
+                  saleUnit: Value(clean(l.saleUnit ?? med.unit)),
+                  saleUnitQty: Value(l.factor),
                 ),
               );
           await stock.insertMovement(

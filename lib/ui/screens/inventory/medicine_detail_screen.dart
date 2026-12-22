@@ -6,6 +6,7 @@ import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
 import '../../../core/money.dart';
+import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
@@ -98,11 +99,14 @@ class MedicineDetailScreen extends StatelessWidget {
                       if (m.barcode != null) InfoRow('الباركود', m.barcode!),
                       if (m.manufacturer != null)
                         InfoRow('الشركة', m.manufacturer!),
-                      InfoRow(
-                        'سعر البيع',
-                        Money(m.salePrice).format(),
-                        bold: true,
-                      ),
+                      for (final u in m.saleUnits)
+                        InfoRow(
+                          u.factor == 1
+                              ? 'سعر البيع${u.name.isEmpty ? '' : ' (${u.name})'}'
+                              : 'سعر البيع (${u.name} = ${u.factor} ${m.unit})',
+                          u.price.format(),
+                          bold: true,
+                        ),
                       if (showCost)
                         InfoRow(
                           'آخر سعر شراء',
@@ -110,16 +114,19 @@ class MedicineDetailScreen extends StatelessWidget {
                         ),
                       InfoRow(
                         'الكمية الصالحة للبيع',
-                        '${st.sellableQty}',
+                        describeQty(st.sellableQty, m.saleUnits),
                         bold: true,
                       ),
                       if (st.hasExpired)
                         InfoRow(
                           'كمية منتهية الصلاحية',
-                          '${st.expiredQty}',
+                          describeQty(st.expiredQty, m.saleUnits),
                           color: Theme.of(context).colorScheme.error,
                         ),
-                      InfoRow('الحد الأدنى', '${m.minStock}'),
+                      InfoRow(
+                        'الحد الأدنى',
+                        baseQtyLabel(m.minStock, m.unit, m.packUnits),
+                      ),
                       InfoRow('الخصم', m.allowDiscount ? 'مسموح' : 'غير مسموح'),
                     ],
                   ),
@@ -164,14 +171,14 @@ class MedicineDetailScreen extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  '${b.qty}',
+                                  baseQtyLabel(b.qty, m.unit, m.packUnits),
                                   style: Theme.of(context).textTheme.titleLarge,
                                 ),
                                 if (manage)
                                   PopupMenuButton<String>(
                                     onSelected: (v) => v == 'damage'
-                                        ? _damage(context, b)
-                                        : _count(context, b),
+                                        ? _damage(context, b, m)
+                                        : _count(context, b, m),
                                     itemBuilder: (_) => const [
                                       PopupMenuItem(
                                         value: 'damage',
@@ -264,13 +271,14 @@ class MedicineDetailScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _damage(BuildContext context, BatchStock b) async {
+  Future<void> _damage(BuildContext context, BatchStock b, Medicine m) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final qty = await askInt(
       context,
       title: 'تسجيل تلف – تشغيلة ${b.batchNo}',
-      label: 'الكمية التالفة (المتوفر ${b.qty})',
+      label:
+          'الكمية التالفة (المتوفر ${baseQtyLabel(b.qty, m.unit, m.packUnits)})',
       min: 1,
     );
     if (qty == null || !context.mounted) return;
@@ -288,13 +296,14 @@ class MedicineDetailScreen extends StatelessWidget {
     if (ok && context.mounted) showSuccess(context, 'تم تسجيل التلف');
   }
 
-  Future<void> _count(BuildContext context, BatchStock b) async {
+  Future<void> _count(BuildContext context, BatchStock b, Medicine m) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final qty = await askInt(
       context,
       title: 'تسوية جرد – تشغيلة ${b.batchNo}',
-      label: 'الكمية الفعلية المعدودة (في النظام ${b.qty})',
+      label:
+          'الكمية الفعلية المعدودة (في النظام ${baseQtyLabel(b.qty, m.unit, m.packUnits)})',
       initial: b.qty,
     );
     if (qty == null || !context.mounted) return;

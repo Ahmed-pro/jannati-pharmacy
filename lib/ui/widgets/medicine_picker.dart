@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../core/money.dart';
+import '../../core/units.dart';
 import '../../data/repo/medicines_repo.dart';
 
 /// نافذة اختيار صنف بالبحث (اسم أو باركود).
@@ -64,7 +65,7 @@ class _PickerState extends State<_Picker> {
                         title: Text(m.medicine.tradeName),
                         subtitle: Text(m.medicine.scientificName ?? ''),
                         trailing: Text(
-                          'المتوفر ${m.sellableQty}\n${Money(m.medicine.salePrice).format()}',
+                          'المتوفر ${describeQty(m.sellableQty, m.medicine.saleUnits)}\n${Money(m.medicine.salePrice).format()}',
                           textAlign: TextAlign.end,
                         ),
                         onTap: () => Navigator.pop(context, m),

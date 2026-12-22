@@ -54,7 +54,7 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
       context,
       title: 'تأكيد الاستيراد',
       message:
-          'إضافة ${plan.newCount} صنف جديد، وتسجيل ${plan.totalQty} قطعة '
+          'إضافة ${plan.newCount} صنف جديد، وتسجيل ${plan.totalQty} وحدة '
           'كرصيد افتتاحي بتكلفة ${plan.totalCost.format()}؟',
       confirm: 'استيراد',
     )) {
@@ -84,7 +84,10 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
           const Text(
             '1. حمّل النموذج وافتحه في Excel أو Google Sheets.\n'
             '2. اكتب أدويتك سطرًا لكل صنف (احذف سطري المثال).\n'
-            '3. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
+            '3. السعر والكمية لنفس «نوع الوحدة»: علبة سعرها 47 وعندك منها 3 '
+            'تكتب الكمية 3، وليس عدد الحبات.\n'
+            '4. إن كنت تبيع بالشريط أو الحبة، اكتب عددها في العلبة وسعر بيعها.\n'
+            '5. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
             'شيئًا إن وُجد خطأ واحد.',
           ),
           const SizedBox(height: 16),
@@ -133,6 +136,28 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                 ),
               ),
             ),
+            if (plan.largest.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'أعلى الأصناف قيمة (سعر الشراء × الكمية) – راجعها:',
+                        style: t.textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final r in plan.largest)
+                        InfoRow(
+                          '${r.input.tradeName}: '
+                          '${r.fileCost.format()} × ${r.fileQty}',
+                          r.fileTotal.format(),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (plan.errors.isNotEmpty)
               Card(
                 color: t.colorScheme.errorContainer,

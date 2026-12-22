@@ -13,11 +13,20 @@ import 'pdf_fonts.dart';
 import 'print_settings.dart';
 
 class ReceiptLine {
-  const ReceiptLine(this.name, this.qty, this.unitPrice, this.total);
+  const ReceiptLine(
+    this.name,
+    this.qty,
+    this.unitPrice,
+    this.total, {
+    this.unit,
+  });
   final String name;
   final int qty;
   final Money unitPrice;
   final Money total;
+
+  /// وحدة البيع: حبة، شريط، علبة...
+  final String? unit;
 }
 
 /// كل ما يُطبع على فاتورة البيع، مأخوذ من الفاتورة المحفوظة فقط.
@@ -53,24 +62,17 @@ Future<ReceiptData> loadReceipt(AppDatabase db, String invoiceId) async {
   final sales = SalesService(db);
   final inv = await sales.watchOne(invoiceId).first;
   final lines = await sales.lines(invoiceId);
-  final merged = <String, ReceiptLine>{};
+  final merged = <String, (InvoiceLineView, int, int)>{};
   for (final l in lines) {
-    final key = '${l.line.medicineId}|${l.line.unitPrice}';
+    final key =
+        '${l.line.medicineId}|${l.line.unitPrice}'
+        '|${l.line.saleUnit}|${l.line.saleUnitQty}';
     final prev = merged[key];
-    final total = Money(l.line.lineTotal);
-    merged[key] = prev == null
-        ? ReceiptLine(
-            l.medicineName,
-            l.line.qty,
-            Money(l.line.unitPrice),
-            total,
-          )
-        : ReceiptLine(
-            prev.name,
-            prev.qty + l.line.qty,
-            prev.unitPrice,
-            prev.total + total,
-          );
+    merged[key] = (
+      l,
+      (prev?.$2 ?? 0) + l.line.qty,
+      (prev?.$3 ?? 0) + l.line.lineTotal,
+    );
   }
   final cashier = await (db.select(
     db.appUsers,
@@ -79,7 +81,16 @@ Future<ReceiptData> loadReceipt(AppDatabase db, String invoiceId) async {
     invoiceNo: inv.invoice.invoiceNo,
     createdAt: inv.invoice.createdAt,
     method: inv.invoice.paymentMethod,
-    lines: merged.values.toList(),
+    lines: [
+      for (final (l, baseQty, total) in merged.values)
+        ReceiptLine(
+          l.medicineName,
+          baseQty ~/ (l.line.saleUnitQty ?? 1),
+          Money(total * (l.line.saleUnitQty ?? 1) ~/ baseQty),
+          Money(total),
+          unit: l.line.saleUnit,
+        ),
+    ],
     subtotal: Money(inv.invoice.subtotal),
     discount: Money(inv.invoice.discount),
     total: inv.total,
@@ -187,7 +198,10 @@ Future<Uint8List> receiptToPdf(
                     textAlign: pw.TextAlign.left,
                   )
                 : pw.Text(l.name, style: bold),
-            pair('${l.qty} × ${amountCell(l.unitPrice)}', amountCell(l.total)),
+            pair(
+              '${l.qty}${l.unit == null ? '' : ' ${l.unit}'} × ${amountCell(l.unitPrice)}',
+              amountCell(l.total),
+            ),
             pw.SizedBox(height: 1.5),
           ],
           divider(),

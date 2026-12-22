@@ -8,6 +8,7 @@ import '../../core/errors.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
+import '../../core/units.dart';
 import '../db/database.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/stock_service.dart';
@@ -24,7 +25,15 @@ const importColumns = [
   'رقم التشغيلة',
   'تاريخ الانتهاء',
   'الكمية',
+  'نوع الوحدة',
+  'عدد الشرائط في العلبة',
+  'عدد الحبات في العلبة',
+  'سعر بيع الشريط',
+  'سعر بيع الحبة',
 ];
+
+/// الأعمدة من هنا اختيارية: ملف قديم بدونها يُستورد كما كان.
+const _firstUnitColumn = 9;
 
 /// نموذج Excel فارغ مع سطرين للتوضيح (يُحذفان أو يُستبدلان).
 Uint8List importTemplate() => writeXlsx([
@@ -39,6 +48,11 @@ Uint8List importTemplate() => writeXlsx([
     'PN2401',
     '03/2028',
     '50',
+    'علبة',
+    '2',
+    '24',
+    '6',
+    '0.50',
   ],
   [
     'Brufen 400mg 30 Tabs',
@@ -50,6 +64,7 @@ Uint8List importTemplate() => writeXlsx([
     'BR778',
     '11/2028',
     '20',
+    'علبة',
   ],
 ]);
 
@@ -61,6 +76,9 @@ class ImportRow {
     this.batchNo,
     this.expiry,
     this.qty = 0,
+    this.factor = 1,
+    this.fileQty = 0,
+    this.fileCost = const Money.zero(),
   });
   final int rowNo;
   final MedicineInput input;
@@ -69,7 +87,19 @@ class ImportRow {
   final String? existingId;
   final String? batchNo;
   final String? expiry;
+
+  /// الكمية بالوحدة الأساسية للصنف (ما يدخل المخزون).
   final int qty;
+
+  /// كم تساوي وحدة الملف من الوحدة الأساسية.
+  final int factor;
+
+  /// الكمية وسعر الشراء كما كُتبا في الملف.
+  final int fileQty;
+  final Money fileCost;
+
+  /// سعر الشراء × الكمية، كما يحسبها Excel.
+  Money get fileTotal => fileCost.times(fileQty);
 }
 
 class ImportPlan {
@@ -86,11 +116,14 @@ class ImportPlan {
 
   int get newCount => rows.where((r) => r.existingId == null).length;
   int get existingCount => rows.length - newCount;
-  int get totalQty => rows.fold(0, (a, r) => a + r.qty);
-  Money get totalCost => rows.fold(
-    const Money.zero(),
-    (a, r) => a + r.input.purchasePrice.times(r.qty),
-  );
+  int get totalQty => rows.fold(0, (a, r) => a + r.fileQty);
+  Money get totalCost =>
+      rows.fold(const Money.zero(), (a, r) => a + r.fileTotal);
+
+  /// الأسطر الأعلى قيمة: أسرع طريقة لاكتشاف كمية بالحبة مع سعر العلبة.
+  List<ImportRow> get largest => ([
+    ...rows.where((r) => r.fileQty > 0),
+  ]..sort((a, b) => b.fileTotal.compareTo(a.fileTotal))).take(5).toList();
   bool get ok => errors.isEmpty && rows.isNotEmpty;
 }
 
@@ -127,13 +160,15 @@ class MedicineImporter {
     }
 
     // تحديد الأعمدة من صف العناوين (بدون * والمسافات)، وإلا بالترتيب.
-    String norm(String s) => s.replaceAll('*', '').trim();
+    String norm(String s) => s.replaceAll('*', '').trim().replaceAll('ه', 'ة');
     final header = sheet.first.map(norm).toList();
     final idx = <int>[
       for (var i = 0; i < importColumns.length; i++)
         header.contains(norm(importColumns[i]))
             ? header.indexOf(norm(importColumns[i]))
-            : i,
+            : i < _firstUnitColumn
+            ? i
+            : -1,
     ];
     if (!header.contains(norm(importColumns[0]))) {
       errors.add(
@@ -142,6 +177,7 @@ class MedicineImporter {
     }
 
     final existing = await db.select(db.medicines).get();
+    final byId = {for (final m in existing) m.id: m};
     final byBarcode = {
       for (final m in existing)
         if ((m.barcode ?? '').isNotEmpty) m.barcode!: m.id,
@@ -158,7 +194,7 @@ class MedicineImporter {
       final line = r + 1; // رقم السطر كما يظهر في Excel
       String cell(int c) {
         final i = idx[c];
-        return i < sheet[r].length ? sheet[r][i].trim() : '';
+        return i >= 0 && i < sheet[r].length ? sheet[r][i].trim() : '';
       }
 
       if (List.generate(importColumns.length, cell).every((v) => v.isEmpty)) {
@@ -208,6 +244,33 @@ class MedicineImporter {
         rowErrors.add('الباركود لصنف آخر موجود');
       }
 
+      final units = _FileUnits.read(
+        unit: cell(9),
+        strips: cell(10),
+        pieces: cell(11),
+        stripPrice: cell(12),
+        piecePrice: cell(13),
+        price: sell,
+        errors: rowErrors,
+      );
+      var factor = units.factor;
+      final old = byId[existingId];
+      if (old != null && units.unit != null) {
+        final match = old.saleUnits
+            .where((u) => u.name == units.unit)
+            .firstOrNull;
+        if (match != null) {
+          factor = match.factor;
+        } else if (old.unit == null && factor == 1) {
+          // صنف قديم بلا وحدة: تُسجل له وحدة الملف كما هي.
+        } else {
+          rowErrors.add(
+            'الصنف موجود ووحدته «${old.unit ?? 'غير محددة'}»، '
+            'أضف له وحدة «${units.unit}» من شاشة تعديل الصنف أولًا',
+          );
+        }
+      }
+
       if (rowErrors.isNotEmpty) {
         errors.add('السطر $line: ${rowErrors.join('، ')}');
         continue;
@@ -220,19 +283,28 @@ class MedicineImporter {
             tradeName: name,
             scientificName: cell(1).isEmpty ? null : cell(1),
             barcode: barcode.isEmpty ? null : barcode,
-            purchasePrice: buy!,
-            salePrice: sell!,
+            unit: units.base?.name,
+            packs: units.packs,
+            purchasePrice: _perBase(buy!, factor),
+            salePrice: units.base?.price ?? sell!,
             minStock: minStock!,
           ),
           batchNo: cell(6).isEmpty ? 'افتتاحي' : cell(6),
           expiry: expiry,
-          qty: qty!,
+          qty: qty! * factor,
+          factor: factor,
+          fileQty: qty,
+          fileCost: buy,
         ),
       );
     }
     if (rows.isEmpty && errors.isEmpty) errors.add('لا توجد أصناف في الملف');
     return ImportPlan(rows: rows, errors: errors, fileHash: hash);
   }
+
+  /// تكلفة الوحدة الأساسية مقرّبة لأقرب أغورة.
+  static Money _perBase(Money cost, int factor) =>
+      Money((cost.agorot * 2 + factor) ~/ (factor * 2));
 
   /// يقبل "03/2027" أو "2027-03-31" أو رقم تاريخ Excel التسلسلي.
   static String? _expiry(String v) {
@@ -256,6 +328,9 @@ class MedicineImporter {
       }
       for (final r in plan.rows) {
         final id = r.existingId ?? await meds.create(ctx, r.input);
+        if (r.existingId != null && r.input.unit != null && r.factor == 1) {
+          await meds.setUnitIfMissing(ctx, id, r.input.unit!);
+        }
         if (r.qty > 0) {
           await stock.addOpeningStock(
             ctx,
@@ -270,5 +345,103 @@ class MedicineImporter {
       await db.setSetting(_hashKey(plan.fileHash), '${clock.nowMs()}');
       return plan.rows.length;
     });
+  }
+}
+
+/// وحدات سطر الملف. سعرا الشراء والبيع والكمية في الملف لـ«نوع الوحدة»،
+/// والأعمدة الباقية لتقسيم العلبة وبيعها بالشريط أو الحبة.
+class _FileUnits {
+  const _FileUnits({
+    this.unit,
+    this.base,
+    this.packs = const [],
+    this.factor = 1,
+  });
+
+  /// الوحدة المكتوبة في الملف (علبة مثلًا).
+  final String? unit;
+
+  /// أصغر وحدة لها سعر بيع؛ بها يُعد المخزون.
+  final SaleUnit? base;
+  final List<SaleUnit> packs;
+  final int factor;
+
+  static _FileUnits read({
+    required String unit,
+    required String strips,
+    required String pieces,
+    required String stripPrice,
+    required String piecePrice,
+    required Money? price,
+    required List<String> errors,
+  }) {
+    final before = errors.length;
+    int? count(String v, String label) {
+      if (v.isEmpty) return null;
+      final n = int.tryParse(v.replaceAll(RegExp(r'\.0$'), ''));
+      if (n == null || n < 1) errors.add('$label رقم صحيح أكبر من صفر');
+      return n;
+    }
+
+    Money? money(String v, String label) {
+      if (v.isEmpty) return null;
+      final m = Money.tryParse(v);
+      if (m == null || !m.isPositive) errors.add('$label غير صحيح');
+      return m;
+    }
+
+    final name = unit.isEmpty ? null : normalizeUnit(unit);
+    final stripCount = count(strips, 'عدد الشرائط في العلبة');
+    final pieceCount = count(pieces, 'عدد الحبات في العلبة');
+    final perStrip = money(stripPrice, 'سعر بيع الشريط');
+    final perPiece = money(piecePrice, 'سعر بيع الحبة');
+    if (errors.length > before || price == null) return _FileUnits(unit: name);
+
+    if (perStrip == null && perPiece == null) {
+      // بدون سعر للشريط أو الحبة تُباع الوحدة كاملة فقط.
+      return _FileUnits(
+        unit: name,
+        base: name == null
+            ? null
+            : SaleUnit(name: name, factor: 1, price: price),
+      );
+    }
+    if (name != 'علبة') {
+      errors.add('بيع الشريط أو الحبة يحتاج نوع الوحدة «علبة»');
+    }
+    if (perStrip != null && stripCount == null) {
+      errors.add('اكتب عدد الشرائط في العلبة');
+    }
+    if (perPiece != null && pieceCount == null) {
+      errors.add('اكتب عدد الحبات في العلبة');
+    }
+    if (errors.length > before) return _FileUnits(unit: name);
+
+    final factor = perPiece != null ? pieceCount! : stripCount!;
+    if (perPiece != null && perStrip != null && factor % stripCount! != 0) {
+      errors.add('عدد الحبات لا ينقسم على عدد الشرائط');
+      return _FileUnits(unit: name);
+    }
+    // علبة من شريط واحد أو حبة واحدة: لا معنى لوحدتين بنفس الحجم.
+    final stripSize = perStrip == null ? 0 : factor ~/ stripCount!;
+    if (factor == 1 ||
+        (perPiece != null &&
+            perStrip != null &&
+            (stripSize == 1 || stripSize == factor))) {
+      errors.add('الشريط أو الحبة يجب أن يكون أصغر من الوحدة الأكبر منه');
+      return _FileUnits(unit: name);
+    }
+    return _FileUnits(
+      unit: name,
+      factor: factor,
+      base: perPiece != null
+          ? SaleUnit(name: 'حبة', factor: 1, price: perPiece)
+          : SaleUnit(name: 'شريط', factor: 1, price: perStrip!),
+      packs: [
+        if (perPiece != null && perStrip != null)
+          SaleUnit(name: 'شريط', factor: stripSize, price: perStrip),
+        SaleUnit(name: 'علبة', factor: factor, price: price),
+      ],
+    );
   }
 }
