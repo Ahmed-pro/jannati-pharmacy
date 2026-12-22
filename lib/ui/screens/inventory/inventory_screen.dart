@@ -4,6 +4,7 @@ import '../../theme.dart';
 
 import '../../../app_services.dart';
 import '../../../core/money.dart';
+import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
@@ -168,7 +169,7 @@ class _MedicineTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            '${s.sellableQty}${m.unit == null ? '' : ' ${m.unit}'}',
+            describeQty(s.sellableQty, m.saleUnits),
             style: t.textTheme.titleLarge?.copyWith(
               color: s.isOutOfStock ? t.colorScheme.error : null,
             ),

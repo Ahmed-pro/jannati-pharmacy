@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
 import '../../../core/money.dart';
+import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/purchases_service.dart';
 import '../../widgets/common.dart';
@@ -71,7 +72,7 @@ class PurchaseDetailScreen extends StatelessWidget {
                             'تشغيلة ${l.batchNo} • صلاحية ${l.expiry}',
                           ),
                           trailing: Text(
-                            '${l.line.qty} × ${Money(l.line.unitCost).format()}\n'
+                            '${baseQtyLabel(l.line.qty, l.unit, l.packUnits)} × ${Money(l.line.unitCost).format()}\n'
                             '${Money(l.line.lineTotal).format()}',
                             textAlign: TextAlign.end,
                           ),

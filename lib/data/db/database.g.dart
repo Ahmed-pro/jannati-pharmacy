@@ -3903,6 +3903,17 @@ class $MedicinesTable extends Medicines
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _packUnitsMeta = const VerificationMeta(
+    'packUnits',
+  );
+  @override
+  late final GeneratedColumn<String> packUnits = GeneratedColumn<String>(
+    'pack_units',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _supplierIdMeta = const VerificationMeta(
     'supplierId',
   );
@@ -3982,6 +3993,7 @@ class $MedicinesTable extends Medicines
     barcode,
     manufacturer,
     unit,
+    packUnits,
     supplierId,
     purchasePrice,
     salePrice,
@@ -4106,6 +4118,12 @@ class $MedicinesTable extends Medicines
         unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
       );
     }
+    if (data.containsKey('pack_units')) {
+      context.handle(
+        _packUnitsMeta,
+        packUnits.isAcceptableOrUnknown(data['pack_units']!, _packUnitsMeta),
+      );
+    }
     if (data.containsKey('supplier_id')) {
       context.handle(
         _supplierIdMeta,
@@ -4211,6 +4229,10 @@ class $MedicinesTable extends Medicines
         DriftSqlType.string,
         data['${effectivePrefix}unit'],
       ),
+      packUnits: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pack_units'],
+      ),
       supplierId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}supplier_id'],
@@ -4257,6 +4279,10 @@ class Medicine extends DataClass implements Insertable<Medicine> {
 
   /// نوع الوحدة: شريط، قارورة، بخاخ، حقنة، مرهم... (أُضيف في نسخة الجداول 2).
   final String? unit;
+
+  /// وحدات البيع الأكبر من [unit] بصيغة JSON: [{name, qty, price}]
+  /// (أُضيف في نسخة الجداول 4). السعر والكمية في هذا السجل للوحدة الأساسية.
+  final String? packUnits;
   final String? supplierId;
 
   /// سعر الشراء الافتراضي بالأغورة (1 شيكل = 100 أغورة).
@@ -4281,6 +4307,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     this.barcode,
     this.manufacturer,
     this.unit,
+    this.packUnits,
     this.supplierId,
     required this.purchasePrice,
     required this.salePrice,
@@ -4311,6 +4338,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     }
     if (!nullToAbsent || unit != null) {
       map['unit'] = Variable<String>(unit);
+    }
+    if (!nullToAbsent || packUnits != null) {
+      map['pack_units'] = Variable<String>(packUnits);
     }
     if (!nullToAbsent || supplierId != null) {
       map['supplier_id'] = Variable<String>(supplierId);
@@ -4344,6 +4374,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ? const Value.absent()
           : Value(manufacturer),
       unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
+      packUnits: packUnits == null && nullToAbsent
+          ? const Value.absent()
+          : Value(packUnits),
       supplierId: supplierId == null && nullToAbsent
           ? const Value.absent()
           : Value(supplierId),
@@ -4374,6 +4407,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       barcode: serializer.fromJson<String?>(json['barcode']),
       manufacturer: serializer.fromJson<String?>(json['manufacturer']),
       unit: serializer.fromJson<String?>(json['unit']),
+      packUnits: serializer.fromJson<String?>(json['packUnits']),
       supplierId: serializer.fromJson<String?>(json['supplierId']),
       purchasePrice: serializer.fromJson<int>(json['purchasePrice']),
       salePrice: serializer.fromJson<int>(json['salePrice']),
@@ -4399,6 +4433,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       'barcode': serializer.toJson<String?>(barcode),
       'manufacturer': serializer.toJson<String?>(manufacturer),
       'unit': serializer.toJson<String?>(unit),
+      'packUnits': serializer.toJson<String?>(packUnits),
       'supplierId': serializer.toJson<String?>(supplierId),
       'purchasePrice': serializer.toJson<int>(purchasePrice),
       'salePrice': serializer.toJson<int>(salePrice),
@@ -4422,6 +4457,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     Value<String?> barcode = const Value.absent(),
     Value<String?> manufacturer = const Value.absent(),
     Value<String?> unit = const Value.absent(),
+    Value<String?> packUnits = const Value.absent(),
     Value<String?> supplierId = const Value.absent(),
     int? purchasePrice,
     int? salePrice,
@@ -4444,6 +4480,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     barcode: barcode.present ? barcode.value : this.barcode,
     manufacturer: manufacturer.present ? manufacturer.value : this.manufacturer,
     unit: unit.present ? unit.value : this.unit,
+    packUnits: packUnits.present ? packUnits.value : this.packUnits,
     supplierId: supplierId.present ? supplierId.value : this.supplierId,
     purchasePrice: purchasePrice ?? this.purchasePrice,
     salePrice: salePrice ?? this.salePrice,
@@ -4472,6 +4509,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ? data.manufacturer.value
           : this.manufacturer,
       unit: data.unit.present ? data.unit.value : this.unit,
+      packUnits: data.packUnits.present ? data.packUnits.value : this.packUnits,
       supplierId: data.supplierId.present
           ? data.supplierId.value
           : this.supplierId,
@@ -4503,6 +4541,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ..write('barcode: $barcode, ')
           ..write('manufacturer: $manufacturer, ')
           ..write('unit: $unit, ')
+          ..write('packUnits: $packUnits, ')
           ..write('supplierId: $supplierId, ')
           ..write('purchasePrice: $purchasePrice, ')
           ..write('salePrice: $salePrice, ')
@@ -4528,6 +4567,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     barcode,
     manufacturer,
     unit,
+    packUnits,
     supplierId,
     purchasePrice,
     salePrice,
@@ -4552,6 +4592,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           other.barcode == this.barcode &&
           other.manufacturer == this.manufacturer &&
           other.unit == this.unit &&
+          other.packUnits == this.packUnits &&
           other.supplierId == this.supplierId &&
           other.purchasePrice == this.purchasePrice &&
           other.salePrice == this.salePrice &&
@@ -4574,6 +4615,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   final Value<String?> barcode;
   final Value<String?> manufacturer;
   final Value<String?> unit;
+  final Value<String?> packUnits;
   final Value<String?> supplierId;
   final Value<int> purchasePrice;
   final Value<int> salePrice;
@@ -4595,6 +4637,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.barcode = const Value.absent(),
     this.manufacturer = const Value.absent(),
     this.unit = const Value.absent(),
+    this.packUnits = const Value.absent(),
     this.supplierId = const Value.absent(),
     this.purchasePrice = const Value.absent(),
     this.salePrice = const Value.absent(),
@@ -4617,6 +4660,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.barcode = const Value.absent(),
     this.manufacturer = const Value.absent(),
     this.unit = const Value.absent(),
+    this.packUnits = const Value.absent(),
     this.supplierId = const Value.absent(),
     required int purchasePrice,
     required int salePrice,
@@ -4648,6 +4692,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Expression<String>? barcode,
     Expression<String>? manufacturer,
     Expression<String>? unit,
+    Expression<String>? packUnits,
     Expression<String>? supplierId,
     Expression<int>? purchasePrice,
     Expression<int>? salePrice,
@@ -4670,6 +4715,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       if (barcode != null) 'barcode': barcode,
       if (manufacturer != null) 'manufacturer': manufacturer,
       if (unit != null) 'unit': unit,
+      if (packUnits != null) 'pack_units': packUnits,
       if (supplierId != null) 'supplier_id': supplierId,
       if (purchasePrice != null) 'purchase_price': purchasePrice,
       if (salePrice != null) 'sale_price': salePrice,
@@ -4694,6 +4740,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Value<String?>? barcode,
     Value<String?>? manufacturer,
     Value<String?>? unit,
+    Value<String?>? packUnits,
     Value<String?>? supplierId,
     Value<int>? purchasePrice,
     Value<int>? salePrice,
@@ -4716,6 +4763,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       barcode: barcode ?? this.barcode,
       manufacturer: manufacturer ?? this.manufacturer,
       unit: unit ?? this.unit,
+      packUnits: packUnits ?? this.packUnits,
       supplierId: supplierId ?? this.supplierId,
       purchasePrice: purchasePrice ?? this.purchasePrice,
       salePrice: salePrice ?? this.salePrice,
@@ -4770,6 +4818,9 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     if (unit.present) {
       map['unit'] = Variable<String>(unit.value);
     }
+    if (packUnits.present) {
+      map['pack_units'] = Variable<String>(packUnits.value);
+    }
     if (supplierId.present) {
       map['supplier_id'] = Variable<String>(supplierId.value);
     }
@@ -4808,6 +4859,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
           ..write('barcode: $barcode, ')
           ..write('manufacturer: $manufacturer, ')
           ..write('unit: $unit, ')
+          ..write('packUnits: $packUnits, ')
           ..write('supplierId: $supplierId, ')
           ..write('purchasePrice: $purchasePrice, ')
           ..write('salePrice: $salePrice, ')
@@ -7716,6 +7768,28 @@ class $SalesInvoiceLinesTable extends SalesInvoiceLines
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _saleUnitMeta = const VerificationMeta(
+    'saleUnit',
+  );
+  @override
+  late final GeneratedColumn<String> saleUnit = GeneratedColumn<String>(
+    'sale_unit',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _saleUnitQtyMeta = const VerificationMeta(
+    'saleUnitQty',
+  );
+  @override
+  late final GeneratedColumn<int> saleUnitQty = GeneratedColumn<int>(
+    'sale_unit_qty',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -7731,6 +7805,8 @@ class $SalesInvoiceLinesTable extends SalesInvoiceLines
     unitCost,
     discount,
     lineTotal,
+    saleUnit,
+    saleUnitQty,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -7843,6 +7919,21 @@ class $SalesInvoiceLinesTable extends SalesInvoiceLines
     } else if (isInserting) {
       context.missing(_lineTotalMeta);
     }
+    if (data.containsKey('sale_unit')) {
+      context.handle(
+        _saleUnitMeta,
+        saleUnit.isAcceptableOrUnknown(data['sale_unit']!, _saleUnitMeta),
+      );
+    }
+    if (data.containsKey('sale_unit_qty')) {
+      context.handle(
+        _saleUnitQtyMeta,
+        saleUnitQty.isAcceptableOrUnknown(
+          data['sale_unit_qty']!,
+          _saleUnitQtyMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -7908,6 +7999,14 @@ class $SalesInvoiceLinesTable extends SalesInvoiceLines
         DriftSqlType.int,
         data['${effectivePrefix}line_total'],
       )!,
+      saleUnit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sale_unit'],
+      ),
+      saleUnitQty: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sale_unit_qty'],
+      ),
     );
   }
 
@@ -7932,6 +8031,11 @@ class SalesInvoiceLine extends DataClass
   final int unitCost;
   final int discount;
   final int lineTotal;
+
+  /// الوحدة التي بيع بها السطر وكم تساوي من الوحدة الأساسية (نسخة الجداول 4).
+  /// [qty] يبقى بالوحدة الأساسية. null = فاتورة قديمة.
+  final String? saleUnit;
+  final int? saleUnitQty;
   const SalesInvoiceLine({
     required this.id,
     required this.createdAt,
@@ -7946,6 +8050,8 @@ class SalesInvoiceLine extends DataClass
     required this.unitCost,
     required this.discount,
     required this.lineTotal,
+    this.saleUnit,
+    this.saleUnitQty,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -7963,6 +8069,12 @@ class SalesInvoiceLine extends DataClass
     map['unit_cost'] = Variable<int>(unitCost);
     map['discount'] = Variable<int>(discount);
     map['line_total'] = Variable<int>(lineTotal);
+    if (!nullToAbsent || saleUnit != null) {
+      map['sale_unit'] = Variable<String>(saleUnit);
+    }
+    if (!nullToAbsent || saleUnitQty != null) {
+      map['sale_unit_qty'] = Variable<int>(saleUnitQty);
+    }
     return map;
   }
 
@@ -7981,6 +8093,12 @@ class SalesInvoiceLine extends DataClass
       unitCost: Value(unitCost),
       discount: Value(discount),
       lineTotal: Value(lineTotal),
+      saleUnit: saleUnit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(saleUnit),
+      saleUnitQty: saleUnitQty == null && nullToAbsent
+          ? const Value.absent()
+          : Value(saleUnitQty),
     );
   }
 
@@ -8003,6 +8121,8 @@ class SalesInvoiceLine extends DataClass
       unitCost: serializer.fromJson<int>(json['unitCost']),
       discount: serializer.fromJson<int>(json['discount']),
       lineTotal: serializer.fromJson<int>(json['lineTotal']),
+      saleUnit: serializer.fromJson<String?>(json['saleUnit']),
+      saleUnitQty: serializer.fromJson<int?>(json['saleUnitQty']),
     );
   }
   @override
@@ -8022,6 +8142,8 @@ class SalesInvoiceLine extends DataClass
       'unitCost': serializer.toJson<int>(unitCost),
       'discount': serializer.toJson<int>(discount),
       'lineTotal': serializer.toJson<int>(lineTotal),
+      'saleUnit': serializer.toJson<String?>(saleUnit),
+      'saleUnitQty': serializer.toJson<int?>(saleUnitQty),
     };
   }
 
@@ -8039,6 +8161,8 @@ class SalesInvoiceLine extends DataClass
     int? unitCost,
     int? discount,
     int? lineTotal,
+    Value<String?> saleUnit = const Value.absent(),
+    Value<int?> saleUnitQty = const Value.absent(),
   }) => SalesInvoiceLine(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -8053,6 +8177,8 @@ class SalesInvoiceLine extends DataClass
     unitCost: unitCost ?? this.unitCost,
     discount: discount ?? this.discount,
     lineTotal: lineTotal ?? this.lineTotal,
+    saleUnit: saleUnit.present ? saleUnit.value : this.saleUnit,
+    saleUnitQty: saleUnitQty.present ? saleUnitQty.value : this.saleUnitQty,
   );
   SalesInvoiceLine copyWithCompanion(SalesInvoiceLinesCompanion data) {
     return SalesInvoiceLine(
@@ -8071,6 +8197,10 @@ class SalesInvoiceLine extends DataClass
       unitCost: data.unitCost.present ? data.unitCost.value : this.unitCost,
       discount: data.discount.present ? data.discount.value : this.discount,
       lineTotal: data.lineTotal.present ? data.lineTotal.value : this.lineTotal,
+      saleUnit: data.saleUnit.present ? data.saleUnit.value : this.saleUnit,
+      saleUnitQty: data.saleUnitQty.present
+          ? data.saleUnitQty.value
+          : this.saleUnitQty,
     );
   }
 
@@ -8089,7 +8219,9 @@ class SalesInvoiceLine extends DataClass
           ..write('unitPrice: $unitPrice, ')
           ..write('unitCost: $unitCost, ')
           ..write('discount: $discount, ')
-          ..write('lineTotal: $lineTotal')
+          ..write('lineTotal: $lineTotal, ')
+          ..write('saleUnit: $saleUnit, ')
+          ..write('saleUnitQty: $saleUnitQty')
           ..write(')'))
         .toString();
   }
@@ -8109,6 +8241,8 @@ class SalesInvoiceLine extends DataClass
     unitCost,
     discount,
     lineTotal,
+    saleUnit,
+    saleUnitQty,
   );
   @override
   bool operator ==(Object other) =>
@@ -8126,7 +8260,9 @@ class SalesInvoiceLine extends DataClass
           other.unitPrice == this.unitPrice &&
           other.unitCost == this.unitCost &&
           other.discount == this.discount &&
-          other.lineTotal == this.lineTotal);
+          other.lineTotal == this.lineTotal &&
+          other.saleUnit == this.saleUnit &&
+          other.saleUnitQty == this.saleUnitQty);
 }
 
 class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
@@ -8143,6 +8279,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
   final Value<int> unitCost;
   final Value<int> discount;
   final Value<int> lineTotal;
+  final Value<String?> saleUnit;
+  final Value<int?> saleUnitQty;
   final Value<int> rowid;
   const SalesInvoiceLinesCompanion({
     this.id = const Value.absent(),
@@ -8158,6 +8296,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
     this.unitCost = const Value.absent(),
     this.discount = const Value.absent(),
     this.lineTotal = const Value.absent(),
+    this.saleUnit = const Value.absent(),
+    this.saleUnitQty = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SalesInvoiceLinesCompanion.insert({
@@ -8174,6 +8314,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
     required int unitCost,
     this.discount = const Value.absent(),
     required int lineTotal,
+    this.saleUnit = const Value.absent(),
+    this.saleUnitQty = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -8201,6 +8343,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
     Expression<int>? unitCost,
     Expression<int>? discount,
     Expression<int>? lineTotal,
+    Expression<String>? saleUnit,
+    Expression<int>? saleUnitQty,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -8217,6 +8361,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
       if (unitCost != null) 'unit_cost': unitCost,
       if (discount != null) 'discount': discount,
       if (lineTotal != null) 'line_total': lineTotal,
+      if (saleUnit != null) 'sale_unit': saleUnit,
+      if (saleUnitQty != null) 'sale_unit_qty': saleUnitQty,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -8235,6 +8381,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
     Value<int>? unitCost,
     Value<int>? discount,
     Value<int>? lineTotal,
+    Value<String?>? saleUnit,
+    Value<int?>? saleUnitQty,
     Value<int>? rowid,
   }) {
     return SalesInvoiceLinesCompanion(
@@ -8251,6 +8399,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
       unitCost: unitCost ?? this.unitCost,
       discount: discount ?? this.discount,
       lineTotal: lineTotal ?? this.lineTotal,
+      saleUnit: saleUnit ?? this.saleUnit,
+      saleUnitQty: saleUnitQty ?? this.saleUnitQty,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -8297,6 +8447,12 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
     if (lineTotal.present) {
       map['line_total'] = Variable<int>(lineTotal.value);
     }
+    if (saleUnit.present) {
+      map['sale_unit'] = Variable<String>(saleUnit.value);
+    }
+    if (saleUnitQty.present) {
+      map['sale_unit_qty'] = Variable<int>(saleUnitQty.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -8319,6 +8475,8 @@ class SalesInvoiceLinesCompanion extends UpdateCompanion<SalesInvoiceLine> {
           ..write('unitCost: $unitCost, ')
           ..write('discount: $discount, ')
           ..write('lineTotal: $lineTotal, ')
+          ..write('saleUnit: $saleUnit, ')
+          ..write('saleUnitQty: $saleUnitQty, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -17649,6 +17807,7 @@ typedef $$MedicinesTableCreateCompanionBuilder = MedicinesCompanion Function({
   Value<String?> barcode,
   Value<String?> manufacturer,
   Value<String?> unit,
+  Value<String?> packUnits,
   Value<String?> supplierId,
   required int purchasePrice,
   required int salePrice,
@@ -17671,6 +17830,7 @@ typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
   Value<String?> barcode,
   Value<String?> manufacturer,
   Value<String?> unit,
+  Value<String?> packUnits,
   Value<String?> supplierId,
   Value<int> purchasePrice,
   Value<int> salePrice,
@@ -17859,6 +18019,11 @@ class $$MedicinesTableFilterComposer
 
   ColumnFilters<String> get unit => $composableBuilder(
     column: $table.unit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get packUnits => $composableBuilder(
+    column: $table.packUnits,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18085,6 +18250,11 @@ class $$MedicinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get packUnits => $composableBuilder(
+    column: $table.packUnits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get purchasePrice => $composableBuilder(
     column: $table.purchasePrice,
     builder: (column) => ColumnOrderings(column),
@@ -18185,6 +18355,9 @@ class $$MedicinesTableAnnotationComposer
 
   GeneratedColumn<String> get unit =>
       $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumn<String> get packUnits =>
+      $composableBuilder(column: $table.packUnits, builder: (column) => column);
 
   GeneratedColumn<int> get purchasePrice => $composableBuilder(
     column: $table.purchasePrice,
@@ -18376,6 +18549,7 @@ class $$MedicinesTableTableManager
                 Value<String?> barcode = const Value.absent(),
                 Value<String?> manufacturer = const Value.absent(),
                 Value<String?> unit = const Value.absent(),
+                Value<String?> packUnits = const Value.absent(),
                 Value<String?> supplierId = const Value.absent(),
                 Value<int> purchasePrice = const Value.absent(),
                 Value<int> salePrice = const Value.absent(),
@@ -18397,6 +18571,7 @@ class $$MedicinesTableTableManager
                 barcode: barcode,
                 manufacturer: manufacturer,
                 unit: unit,
+                packUnits: packUnits,
                 supplierId: supplierId,
                 purchasePrice: purchasePrice,
                 salePrice: salePrice,
@@ -18420,6 +18595,7 @@ class $$MedicinesTableTableManager
                 Value<String?> barcode = const Value.absent(),
                 Value<String?> manufacturer = const Value.absent(),
                 Value<String?> unit = const Value.absent(),
+                Value<String?> packUnits = const Value.absent(),
                 Value<String?> supplierId = const Value.absent(),
                 required int purchasePrice,
                 required int salePrice,
@@ -18441,6 +18617,7 @@ class $$MedicinesTableTableManager
                 barcode: barcode,
                 manufacturer: manufacturer,
                 unit: unit,
+                packUnits: packUnits,
                 supplierId: supplierId,
                 purchasePrice: purchasePrice,
                 salePrice: salePrice,
@@ -21039,6 +21216,8 @@ typedef $$SalesInvoiceLinesTableCreateCompanionBuilder =
       required int unitCost,
       Value<int> discount,
       required int lineTotal,
+      Value<String?> saleUnit,
+      Value<int?> saleUnitQty,
       Value<int> rowid,
     });
 typedef $$SalesInvoiceLinesTableUpdateCompanionBuilder =
@@ -21056,6 +21235,8 @@ typedef $$SalesInvoiceLinesTableUpdateCompanionBuilder =
       Value<int> unitCost,
       Value<int> discount,
       Value<int> lineTotal,
+      Value<String?> saleUnit,
+      Value<int?> saleUnitQty,
       Value<int> rowid,
     });
 
@@ -21181,6 +21362,16 @@ class $$SalesInvoiceLinesTableFilterComposer
 
   ColumnFilters<int> get lineTotal => $composableBuilder(
     column: $table.lineTotal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saleUnit => $composableBuilder(
+    column: $table.saleUnit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get saleUnitQty => $composableBuilder(
+    column: $table.saleUnitQty,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -21313,6 +21504,16 @@ class $$SalesInvoiceLinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get saleUnit => $composableBuilder(
+    column: $table.saleUnit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get saleUnitQty => $composableBuilder(
+    column: $table.saleUnitQty,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SalesInvoicesTableOrderingComposer get invoiceId {
     final $$SalesInvoicesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -21421,6 +21622,14 @@ class $$SalesInvoiceLinesTableAnnotationComposer
 
   GeneratedColumn<int> get lineTotal =>
       $composableBuilder(column: $table.lineTotal, builder: (column) => column);
+
+  GeneratedColumn<String> get saleUnit =>
+      $composableBuilder(column: $table.saleUnit, builder: (column) => column);
+
+  GeneratedColumn<int> get saleUnitQty => $composableBuilder(
+    column: $table.saleUnitQty,
+    builder: (column) => column,
+  );
 
   $$SalesInvoicesTableAnnotationComposer get invoiceId {
     final $$SalesInvoicesTableAnnotationComposer composer = $composerBuilder(
@@ -21542,6 +21751,8 @@ class $$SalesInvoiceLinesTableTableManager
                 Value<int> unitCost = const Value.absent(),
                 Value<int> discount = const Value.absent(),
                 Value<int> lineTotal = const Value.absent(),
+                Value<String?> saleUnit = const Value.absent(),
+                Value<int?> saleUnitQty = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SalesInvoiceLinesCompanion(
                 id: id,
@@ -21557,6 +21768,8 @@ class $$SalesInvoiceLinesTableTableManager
                 unitCost: unitCost,
                 discount: discount,
                 lineTotal: lineTotal,
+                saleUnit: saleUnit,
+                saleUnitQty: saleUnitQty,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -21574,6 +21787,8 @@ class $$SalesInvoiceLinesTableTableManager
                 required int unitCost,
                 Value<int> discount = const Value.absent(),
                 required int lineTotal,
+                Value<String?> saleUnit = const Value.absent(),
+                Value<int?> saleUnitQty = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SalesInvoiceLinesCompanion.insert(
                 id: id,
@@ -21589,6 +21804,8 @@ class $$SalesInvoiceLinesTableTableManager
                 unitCost: unitCost,
                 discount: discount,
                 lineTotal: lineTotal,
+                saleUnit: saleUnit,
+                saleUnitQty: saleUnitQty,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

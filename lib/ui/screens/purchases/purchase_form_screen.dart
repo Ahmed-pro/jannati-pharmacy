@@ -5,6 +5,7 @@ import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
+import '../../../core/units.dart';
 import '../../../core/payment_methods.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/purchases_service.dart';
@@ -14,9 +15,14 @@ import '../../widgets/medicine_picker.dart';
 import '../../widgets/method_picker.dart';
 
 class _Line {
-  _Line(this.medicine, this.input);
+  const _Line(this.medicine, this.inputs);
   final MedicineStock medicine;
-  final PurchaseLineInput input;
+
+  /// سطر واحد عادةً، أو سطران إن لم ينقسم سعر العلبة على حباتها.
+  final List<PurchaseLineInput> inputs;
+
+  int get baseQty => inputs.fold(0, (s, l) => s + l.qty);
+  Money get total => inputs.fold(const Money.zero(), (s, l) => s + l.total);
 }
 
 class PurchaseFormScreen extends StatefulWidget {
@@ -39,13 +45,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   final _lines = <_Line>[];
   bool _saving = false;
 
-  Money get _total =>
-      _lines.fold(const Money.zero(), (s, l) => s + l.input.total);
+  Money get _total => _lines.fold(const Money.zero(), (s, l) => s + l.total);
 
   Future<void> _addLine() async {
     final m = await pickMedicine(context);
     if (m == null || !mounted) return;
-    final input = await showModalBottomSheet<PurchaseLineInput>(
+    final input = await showModalBottomSheet<List<PurchaseLineInput>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -92,7 +97,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           supplierId: _supplierId!,
           supplierInvoiceNo: _invNo.text,
           invoiceDate: _date.text,
-          lines: [for (final l in _lines) l.input],
+          lines: [for (final l in _lines) ...l.inputs],
           paidAmount: paid,
           paidMethod: _method,
         ),
@@ -186,8 +191,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                       ListTile(
                         title: Text(l.medicine.medicine.tradeName),
                         subtitle: Text(
-                          'تشغيلة ${l.input.batchNo} • صلاحية ${parseExpiry(l.input.expiryInput)}\n'
-                          '${l.input.qty} × ${l.input.unitCost.format()} = ${l.input.total.format()}',
+                          'تشغيلة ${l.inputs.first.batchNo} • صلاحية ${parseExpiry(l.inputs.first.expiryInput)}\n'
+                          '${describeQty(l.baseQty, l.medicine.medicine.saleUnits)} = ${l.total.format()}',
                         ),
                         isThreeLine: true,
                         trailing: IconButton(
@@ -278,9 +283,16 @@ class _LineSheetState extends State<_LineSheet> {
   final _batch = TextEditingController();
   final _expiry = TextEditingController();
   final _qty = TextEditingController();
-  late final _cost = TextEditingController(
-    text: Money(widget.medicine.medicine.purchasePrice).toPlainString(),
-  );
+  late final _cost = TextEditingController(text: _costOf(_unit));
+  late final List<SaleUnit> _units = widget.medicine.medicine.saleUnits;
+
+  /// الشراء غالبًا بالعلبة، فتُختار أكبر وحدة أولًا.
+  late SaleUnit _unit = _units.last;
+
+  String _costOf(SaleUnit u) =>
+      Money(widget.medicine.medicine.purchasePrice)
+          .times(u.factor)
+          .toPlainString();
 
   @override
   Widget build(BuildContext context) {
@@ -336,6 +348,28 @@ class _LineSheetState extends State<_LineSheet> {
                   ),
                 ],
               ),
+              if (_units.length > 1) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<SaleUnit>(
+                  initialValue: _unit,
+                  decoration: const InputDecoration(labelText: 'الشراء بوحدة'),
+                  items: [
+                    for (final u in _units)
+                      DropdownMenuItem(
+                        value: u,
+                        child: Text(
+                          u.factor == 1
+                              ? u.name
+                              : '${u.name} (${u.factor} ${_units.first.name})',
+                        ),
+                      ),
+                  ],
+                  onChanged: (u) => setState(() {
+                    _unit = u!;
+                    _cost.text = _costOf(u);
+                  }),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -363,16 +397,22 @@ class _LineSheetState extends State<_LineSheet> {
               FilledButton(
                 onPressed: () {
                   if (!_form.currentState!.validate()) return;
-                  Navigator.pop(
-                    context,
-                    PurchaseLineInput(
-                      medicineId: widget.medicine.medicine.id,
-                      batchNo: _batch.text.trim(),
-                      expiryInput: _expiry.text,
-                      qty: int.parse(_qty.text),
-                      unitCost: Money.parse(_cost.text),
-                    ),
-                  );
+                  final qty = int.parse(_qty.text);
+                  // المخزون بالوحدة الأساسية، والمجموع يبقى مطابقًا لفاتورة
+                  // المورد بالأغورة حتى لو لم ينقسم سعر العلبة على حباتها.
+                  Navigator.pop(context, [
+                    for (final (q, c) in splitCost(
+                      Money.parse(_cost.text).times(qty),
+                      qty * _unit.factor,
+                    ))
+                      PurchaseLineInput(
+                        medicineId: widget.medicine.medicine.id,
+                        batchNo: _batch.text.trim(),
+                        expiryInput: _expiry.text,
+                        qty: q,
+                        unitCost: c,
+                      ),
+                  ]);
                 },
                 child: const Text('إضافة'),
               ),

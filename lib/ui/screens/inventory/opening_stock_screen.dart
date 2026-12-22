@@ -27,6 +27,9 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
   );
   bool _saving = false;
 
+  /// الرصيد يُدخل بالوحدة الأساسية (أصغر وحدة تُباع).
+  String get _unit => widget.medicine.unit ?? 'الوحدة';
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
@@ -96,12 +99,21 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
               controller: _qty,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(labelText: 'الكمية *'),
+              decoration: InputDecoration(
+                labelText: widget.medicine.unit == null
+                    ? 'الكمية *'
+                    : 'الكمية بوحدة ($_unit) *',
+              ),
               validator: (v) =>
                   (int.tryParse(v ?? '') ?? 0) <= 0 ? 'أدخل كمية صحيحة' : null,
             ),
             const SizedBox(height: 12),
-            MoneyField(controller: _cost, label: 'تكلفة الوحدة *'),
+            MoneyField(
+              controller: _cost,
+              label: widget.medicine.unit == null
+                  ? 'تكلفة الوحدة *'
+                  : 'تكلفة الواحدة ($_unit) *',
+            ),
             const SizedBox(height: 24),
             FilledButton(
               onPressed: _saving ? null : _save,

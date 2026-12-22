@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'money.dart';
+
 /// أنواع وحدات البيع الشائعة في الصيدلية. يمكن أيضًا كتابة نوع غير موجود.
 const medicineUnits = <String>[
   'علبة',
@@ -27,3 +31,101 @@ const medicineUnits = <String>[
   'جهاز/أداة',
   'قطعة',
 ];
+
+/// وحدة بيع لصنف: اسمها، وكم تساوي من الوحدة الأساسية، وسعرها.
+///
+/// المخزون يُعد دائمًا بالوحدة الأساسية (أصغر وحدة تُباع، مثل الحبة)،
+/// فبيع علبة من 28 حبة ينقص 28.
+class SaleUnit {
+  const SaleUnit({
+    required this.name,
+    required this.factor,
+    required this.price,
+  });
+  final String name;
+  final int factor;
+  final Money price;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SaleUnit &&
+      other.name == name &&
+      other.factor == factor &&
+      other.price == price;
+
+  @override
+  int get hashCode => Object.hash(name, factor, price);
+
+  @override
+  String toString() => '$name×$factor=$price';
+}
+
+/// يحفظ الوحدات الأكبر (شريط، علبة...) كنص JSON، أو null إن لم توجد.
+String? encodePackUnits(List<SaleUnit> packs) => packs.isEmpty
+    ? null
+    : jsonEncode([
+        for (final p in [...packs]..sort((a, b) => a.factor - b.factor))
+          {'name': p.name, 'qty': p.factor, 'price': p.price.agorot},
+      ]);
+
+List<SaleUnit> decodePackUnits(String? json) => json == null || json.isEmpty
+    ? const []
+    : [
+        for (final p in jsonDecode(json) as List)
+          SaleUnit(
+            name: (p as Map)['name'] as String,
+            factor: p['qty'] as int,
+            price: Money(p['price'] as int),
+          ),
+      ];
+
+/// توحيد كتابة الوحدة: "علبه" و"علبة " تصبح "علبة". غير المعروف يبقى كما كُتب.
+String normalizeUnit(String s) {
+  String key(String v) =>
+      v.trim().replaceAll(RegExp(r'\s+'), ' ').replaceAll('ه', 'ة');
+  final k = key(s);
+  return medicineUnits.where((u) => key(u) == k).firstOrNull ?? s.trim();
+}
+
+/// يصف كمية بالوحدات من الأكبر للأصغر: "2 علبة + 5 حبة".
+String describeQty(int qty, List<SaleUnit> units) {
+  if (qty <= 0 || units.length < 2) {
+    final name = units.isEmpty ? '' : units.first.name;
+    return name.isEmpty ? '$qty' : '$qty $name';
+  }
+  final parts = <String>[];
+  var left = qty;
+  for (final u in [...units]..sort((a, b) => b.factor - a.factor)) {
+    final n = left ~/ u.factor;
+    if (n > 0) parts.add('$n ${u.name}');
+    left -= n * u.factor;
+  }
+  return parts.join(' + ');
+}
+
+/// كمية بالوحدة الأساسية مع اسمها، وفقط لصنف له أكثر من وحدة حتى لا
+/// يُظن أن العدد علب: "84 حبة". غير ذلك العدد وحده.
+String baseQtyLabel(int qty, String? unit, String? packUnits) =>
+    packUnits == null || unit == null ? '$qty' : '$qty $unit';
+
+/// قيمة كمية بسعر البيع: العلب الكاملة بسعر العلبة، والباقي بالشريط ثم الحبة.
+Money saleValueOf(int qty, List<SaleUnit> units) {
+  var left = qty;
+  var total = const Money.zero();
+  for (final u in [...units]..sort((a, b) => b.factor - a.factor)) {
+    total += u.price.times(left ~/ u.factor);
+    left %= u.factor;
+  }
+  return total;
+}
+
+/// يوزع مبلغ كمية على وحداتها الأساسية بدون فقد أي أغورة: يعيد (كمية، سعر)
+/// بسعر واحد إن انقسم المبلغ، وإلا بسعرين الفرق بينهما أغورة.
+List<(int, Money)> splitCost(Money total, int qty) {
+  final low = total.agorot ~/ qty;
+  final extra = total.agorot - low * qty;
+  return [
+    if (qty > extra) (qty - extra, Money(low)),
+    if (extra > 0) (extra, Money(low + 1)),
+  ];
+}

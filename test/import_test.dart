@@ -28,7 +28,9 @@ void main() {
   test(
     'النموذج يُستورد: أصناف + رصيد افتتاحي، والملف لا يُستورد مرتين',
     () async {
-      final plan = await imp.plan(importTemplate());
+      // ملف واحد بعينه: وقت الإنشاء داخل zip يغيّر البصمة كل ثانيتين.
+      final file = importTemplate();
+      final plan = await imp.plan(file);
       expect(plan.errors, isEmpty);
       expect(plan.newCount, 2);
       expect(plan.totalQty, 70);
@@ -43,10 +45,10 @@ void main() {
       final panadol = meds.firstWhere(
         (m) => m.medicine.tradeName.startsWith('Panadol'),
       );
-      expect(panadol.sellableQty, 50);
+      expect(panadol.sellableQty, 1200); // 50 علبة × 24 حبة
       expect(panadol.medicine.barcode, '6291100000017');
 
-      final again = await imp.plan(importTemplate());
+      final again = await imp.plan(file);
       expect(again.ok, isFalse);
       expect(again.errors.first, contains('استُورد من قبل'));
       await expectLater(

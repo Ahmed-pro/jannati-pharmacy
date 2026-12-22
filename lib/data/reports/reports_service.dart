@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
+import '../../core/units.dart';
 import '../../core/payment_methods.dart';
 import '../db/database.dart';
 import '../repo/cashbox_service.dart';
@@ -291,7 +292,7 @@ class ReportsService {
     final s = await cashbox.summary(p.fromMs, p.toMs);
     final items = await db
         .customSelect(
-          'SELECT m.trade_name AS n, SUM(sg * x.qty) AS q, SUM(sg * x.line_total) AS sales, '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, SUM(sg * x.qty) AS q, SUM(sg * x.line_total) AS sales, '
           'SUM(sg * x.qty * x.unit_cost) AS cost FROM ('
           ' SELECT l.medicine_id, l.qty, l.line_total, l.unit_cost, 1 AS sg'
           '  FROM sales_invoice_lines l JOIN sales_invoices i ON i.id = l.invoice_id'
@@ -320,7 +321,7 @@ class ReportsService {
       cost += c;
       rows.add([
         r.read<String>('n'),
-        '$q',
+        _qtyCell(r, q),
         amountCell(sa),
         amountCell(c),
         amountCell(sa - c),
@@ -377,7 +378,7 @@ class ReportsService {
     final today = clock.todayLocal();
     final rows = await db
         .customSelect(
-          'SELECT m.trade_name AS n, m.sale_price AS price, m.min_stock AS minq, '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, m.sale_price AS price, m.min_stock AS minq, '
           'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) AS ok_qty, '
           'COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS exp_qty, '
           'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.qty > 0 THEN b.qty * b.unit_cost END), 0) AS ok_cost, '
@@ -398,7 +399,10 @@ class ReportsService {
       final minq = r.read<int>('minq');
       final oc = Money(r.read<int>('ok_cost'));
       final sv = q > 0
-          ? Money(r.read<int>('price')).times(q)
+          ? saleValueOf(q, [
+              SaleUnit(name: '', factor: 1, price: Money(r.read<int>('price'))),
+              ...decodePackUnits(r.readNullable<String>('pack_units')),
+            ])
           : const Money.zero();
       okCost += oc;
       expCost += Money(r.read<int>('exp_cost'));
@@ -407,7 +411,7 @@ class ReportsService {
       if (isLow) low++;
       table.add([
         r.read<String>('n'),
-        '$q',
+        _qtyCell(r, q),
         '${r.read<int>('exp_qty')}',
         minq > 0 ? '$minq' : '—',
         amountCell(oc),
@@ -474,7 +478,7 @@ class ReportsService {
         b.batchNo,
         b.expiry,
         '${daysInclusive(today, b.expiry) - 1}',
-        '${b.qty}',
+        b.qtyText,
         amountCell(b.cost),
       ]);
     }
@@ -516,7 +520,7 @@ class ReportsService {
     for (final b in rows) {
       cost += b.cost;
       qty += b.qty;
-      table.add([b.name, b.batchNo, b.expiry, '${b.qty}', amountCell(b.cost)]);
+      table.add([b.name, b.batchNo, b.expiry, b.qtyText, amountCell(b.cost)]);
     }
     return Report(
       title: 'الأدوية المنتهية',
@@ -548,10 +552,16 @@ class ReportsService {
     );
   }
 
+  static String _qtyCell(QueryRow r, int q) => baseQtyLabel(
+    q,
+    r.readNullable<String>('unit'),
+    r.readNullable<String>('pack_units'),
+  );
+
   Future<List<_BatchRow>> _batchRows(String where, List<String> args) async {
     final rows = await db
         .customSelect(
-          'SELECT m.trade_name AS n, v.batch_no, v.expiry_date, v.qty, v.unit_cost '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, v.unit_cost '
           'FROM v_batch_stock v JOIN medicines m ON m.id = v.medicine_id '
           'WHERE v.qty > 0 AND $where ORDER BY v.expiry_date, m.trade_name',
           variables: [for (final a in args) Variable.withString(a)],
@@ -565,6 +575,7 @@ class ReportsService {
           r.read<String>('expiry_date'),
           r.read<int>('qty'),
           Money(r.read<int>('unit_cost')).times(r.read<int>('qty')),
+          _qtyCell(r, r.read<int>('qty')),
         ),
     ];
   }
@@ -1001,7 +1012,15 @@ class ReportsService {
 }
 
 class _BatchRow {
-  const _BatchRow(this.name, this.batchNo, this.expiry, this.qty, this.cost);
+  const _BatchRow(
+    this.name,
+    this.batchNo,
+    this.expiry,
+    this.qty,
+    this.cost,
+    this.qtyText,
+  );
+  final String qtyText;
   final String name;
   final String batchNo;
   final String expiry;

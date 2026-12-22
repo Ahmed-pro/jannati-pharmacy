@@ -82,8 +82,12 @@ class PurchaseLineView {
     this.line,
     this.medicineName,
     this.batchNo,
-    this.expiry,
-  );
+    this.expiry, {
+    this.unit,
+    this.packUnits,
+  });
+  final String? unit;
+  final String? packUnits;
   final PurchaseInvoiceLine line;
   final String medicineName;
   final String batchNo;
@@ -354,7 +358,7 @@ class PurchasesService {
   Future<List<PurchaseLineView>> lines(String invoiceId) async {
     final rows = await db
         .customSelect(
-          'SELECT l.*, m.trade_name, b.batch_no, b.expiry_date FROM purchase_invoice_lines l '
+          'SELECT l.*, m.trade_name, m.unit, m.pack_units, b.batch_no, b.expiry_date FROM purchase_invoice_lines l '
           'JOIN medicines m ON m.id = l.medicine_id JOIN batches b ON b.id = l.batch_id '
           'WHERE l.purchase_invoice_id = ? ORDER BY l.line_no',
           variables: [Variable.withString(invoiceId)],
@@ -367,6 +371,8 @@ class PurchasesService {
             r.read<String>('trade_name'),
             r.read<String>('batch_no'),
             r.read<String>('expiry_date'),
+            unit: r.readNullable<String>('unit'),
+            packUnits: r.readNullable<String>('pack_units'),
           ),
         )
         .toList();

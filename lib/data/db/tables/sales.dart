@@ -51,6 +51,11 @@ class SalesInvoiceLines extends Table with RecordColumns {
   IntColumn get discount => integer().withDefault(const Constant(0))();
   IntColumn get lineTotal => integer()();
 
+  /// الوحدة التي بيع بها السطر وكم تساوي من الوحدة الأساسية (نسخة الجداول 4).
+  /// [qty] يبقى بالوحدة الأساسية. null = فاتورة قديمة.
+  TextColumn get saleUnit => text().nullable()();
+  IntColumn get saleUnitQty => integer().nullable()();
+
   @override
   List<Set<Column<Object>>> get uniqueKeys => [
     {invoiceId, lineNo},
