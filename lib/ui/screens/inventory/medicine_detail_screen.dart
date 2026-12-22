@@ -11,6 +11,7 @@ import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
+import '../../widgets/split_box_dialog.dart';
 import 'medicine_form_screen.dart';
 import 'opening_stock_screen.dart';
 
@@ -62,8 +63,15 @@ class MedicineDetailScreen extends StatelessWidget {
                 ),
               if (manage)
                 PopupMenuButton<String>(
-                  onSelected: (_) => _toggleArchive(context, m),
+                  onSelected: (v) => v == 'split'
+                      ? showSplitBoxDialog(context, st)
+                      : _toggleArchive(context, m),
                   itemBuilder: (_) => [
+                    if (m.canSplitBox)
+                      const PopupMenuItem(
+                        value: 'split',
+                        child: Text('تقسيم العلبة لحبات أو شرائط'),
+                      ),
                     PopupMenuItem(
                       value: 'archive',
                       child: Text(m.archived ? 'إلغاء الأرشفة' : 'أرشفة الصنف'),

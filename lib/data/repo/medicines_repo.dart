@@ -44,6 +44,9 @@ class MedicineInput {
 
 extension MedicineSaleUnits on Medicine {
   /// كل وحدات البيع، تبدأ بالوحدة الأساسية.
+  /// صنف يُعد بالعلبة كاملة ولم تُقسم بعد لشرائط أو حبات.
+  bool get canSplitBox => packUnits == null && (unit == null || unit == 'علبة');
+
   List<SaleUnit> get saleUnits => [
     SaleUnit(name: unit ?? '', factor: 1, price: Money(salePrice)),
     ...decodePackUnits(packUnits),
@@ -289,6 +292,42 @@ class MedicinesRepo {
       id,
       m.rev,
       MedicinesCompanion(purchasePrice: Value(unitCost.agorot)),
+    );
+  }
+
+  /// يحوّل بيانات صنف محسوب بالعلبة إلى الحبة/الشريط، والحد الأدنى معه.
+  /// تُستدعى فقط من [StockService.splitBox] داخل معاملة تحويل المخزون.
+  Future<void> writeSplit(
+    SessionContext ctx,
+    Medicine m, {
+    required SaleUnit base,
+    required List<SaleUnit> packs,
+    required int factor,
+  }) async {
+    final cost = Money((m.purchasePrice * 2 + factor) ~/ (factor * 2));
+    _validate(
+      MedicineInput(
+        tradeName: m.tradeName,
+        unit: base.name,
+        packs: packs,
+        purchasePrice: cost,
+        salePrice: base.price,
+      ),
+    );
+    if (!base.price.isPositive) {
+      throw BusinessException('سعر بيع ${base.name} غير صحيح');
+    }
+    await _write(
+      ctx,
+      m.id,
+      m.rev,
+      MedicinesCompanion(
+        unit: Value(base.name),
+        packUnits: Value(encodePackUnits(packs)),
+        purchasePrice: Value(cost.agorot),
+        salePrice: Value(base.price.agorot),
+        minStock: Value(m.minStock * factor),
+      ),
     );
   }
 

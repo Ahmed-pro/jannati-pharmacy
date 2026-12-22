@@ -119,6 +119,10 @@ Money saleValueOf(int qty, List<SaleUnit> units) {
   return total;
 }
 
+/// سعر مقترح لجزء من العلبة: سعرها ÷ [parts] مقرّبًا لأعلى 10 أغورات.
+Money suggestPartPrice(Money box, int parts) =>
+    Money((box.agorot + parts * 10 - 1) ~/ (parts * 10) * 10);
+
 /// يوزع مبلغ كمية على وحداتها الأساسية بدون فقد أي أغورة: يعيد (كمية، سعر)
 /// بسعر واحد إن انقسم المبلغ، وإلا بسعرين الفرق بينهما أغورة.
 List<(int, Money)> splitCost(Money total, int qty) {

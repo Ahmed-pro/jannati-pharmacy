@@ -126,6 +126,11 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                       'أصناف موجودة (يُضاف مخزونها فقط)',
                       '${plan.existingCount}',
                     ),
+                    if (plan.splitCount > 0)
+                      InfoRow(
+                        'أصناف موجودة تُقسم علبتها لحبات/شرائط',
+                        '${plan.splitCount}',
+                      ),
                     InfoRow('إجمالي الكمية', '${plan.totalQty}'),
                     InfoRow(
                       'تكلفة المخزون',

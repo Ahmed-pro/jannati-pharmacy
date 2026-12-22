@@ -98,6 +98,15 @@ Uint8List writeXlsx(List<List<String>> rows, {String sheetName = 'الأدوية
   return ZipEncoder().encodeBytes(a);
 }
 
+/// يخزن Excel بعض الكسور بخطأ ثنائي صغير (9.300000000000001 بدل 9.3).
+/// نعيدها كما يعرضها Excel: 15 رقمًا معنويًا.
+String cleanXlsxNumber(String v) {
+  final d = v.contains(RegExp('[.eE]')) ? double.tryParse(v) : null;
+  if (d == null || !d.isFinite) return v;
+  if (d == d.truncateToDouble() && d.abs() < 1e15) return d.toStringAsFixed(0);
+  return double.parse(d.toStringAsPrecision(15)).toString();
+}
+
 /// يقرأ الورقة الأولى صفوفًا من النصوص. الأرقام تُعاد كما خزنها Excel
 /// (تواريخ Excel أرقام تسلسلية؛ تُحوّل لاحقًا).
 List<List<String>> readXlsx(Uint8List bytes) {
@@ -172,7 +181,8 @@ List<List<String>> readXlsx(Uint8List bytes) {
               ? shared[int.parse(v)]
               : '',
         'inlineStr' => c.findAllElements('t').map((e) => e.innerText).join(),
-        _ => v,
+        'str' => v,
+        _ => cleanXlsxNumber(v),
       };
       cells[i] = value.trim();
     }

@@ -280,4 +280,100 @@ void main() {
       ]);
     });
   });
+
+  group('تقسيم علبة صنف موجود', () {
+    Future<String> boxed({int qty = 3}) async {
+      final id = await e.meds.create(
+        e.ctx,
+        MedicineInput(
+          tradeName: 'Nexium',
+          unit: 'علبة',
+          purchasePrice: Money.parse('47'),
+          salePrice: Money.parse('50'),
+          minStock: 2,
+        ),
+      );
+      await e.opening(id, qty, cost: '47');
+      return id;
+    }
+
+    SaleRequest one(String id, String unit, int factor, String price) =>
+        SaleRequest(
+          id: newId(),
+          method: 'cash',
+          lines: [
+            SaleLineRequest(
+              medicineId: id,
+              qty: 1,
+              unitPrice: Money.parse(price),
+              saleUnit: unit,
+              factor: factor,
+            ),
+          ],
+        );
+
+    test('المخزون يتحول لحبات ثم يُباع حبة وشريط وعلبة', () async {
+      final id = await boxed();
+      final before = await e.sales.post(e.ctx, one(id, 'علبة', 1, '50'));
+      await e.stock.splitBox(
+        e.ctx,
+        medicineId: id,
+        pieces: 28,
+        piecePrice: suggestPartPrice(Money.parse('50'), 28),
+        strips: 2,
+        stripPrice: Money.parse('25'),
+      );
+      var st = await e.meds.stockOf(id);
+      expect(st.sellableQty, 56);
+      expect(st.medicine.minStock, 56);
+      expect(st.medicine.purchasePrice, 168);
+      expect(st.medicine.saleUnits.map((u) => '$u'), [
+        'حبة×1=1.80 ₪',
+        'شريط×14=25.00 ₪',
+        'علبة×28=50.00 ₪',
+      ]);
+
+      // سطر سلة قديم بوحدة ما قبل التقسيم يُرفض بدل بيع حبة بسعر علبة.
+      await expectLater(
+        e.sales.post(e.ctx, one(id, 'علبة', 1, '50')),
+        throwsA(isA<BusinessException>()),
+      );
+      // وإلغاء فاتورة ما قبل التقسيم يُرفض، وما بعده يعمل.
+      await expectLater(
+        e.sales.voidInvoice(e.ctx, before.invoiceId, 'خطأ'),
+        throwsA(isA<BusinessException>()),
+      );
+      final after = await e.sales.post(e.ctx, one(id, 'علبة', 28, '50'));
+      expect((await e.meds.stockOf(id)).sellableQty, 28);
+      await e.sales.voidInvoice(e.ctx, after.invoiceId, 'خطأ');
+      st = await e.meds.stockOf(id);
+      expect(st.sellableQty, 56);
+      expect((await checkIntegrity(e.db)).ok, isTrue);
+      await expectLater(
+        e.stock.splitBox(
+          e.ctx,
+          medicineId: id,
+          pieces: 10,
+          piecePrice: Money(100),
+        ),
+        throwsA(isA<BusinessException>()),
+      );
+    });
+
+    test('ملف بلا كميات يقسم الموجود ولا يكرر المخزون', () async {
+      final id = await boxed();
+      final plan = await imp.plan(
+        writeXlsx([
+          importColumns,
+          row('Nexium', '47', '50', '', ['علبة', '', '28', '', '1.8']),
+        ]),
+      );
+      expect(plan.errors, isEmpty);
+      expect(plan.splitCount, 1);
+      await imp.apply(e.ctx, plan);
+      final st = await e.meds.stockOf(id);
+      expect(st.sellableQty, 84);
+      expect(st.medicine.saleUnits.length, 2);
+    });
+  });
 }

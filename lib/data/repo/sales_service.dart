@@ -239,6 +239,16 @@ class SalesService {
       final taken = <String, int>{};
       for (final l in merged.values) {
         final med = await medicines.get(l.medicineId);
+        // قُسمت العلبة بعد وضع الصنف في السلة: معنى الوحدة تغيّر.
+        if (l.saleUnit != null &&
+            med.unit != null &&
+            !med.saleUnits.any(
+              (u) => u.name == l.saleUnit && u.factor == l.factor,
+            )) {
+          throw BusinessException(
+            'تغيّرت وحدات "${med.tradeName}". احذفه من السلة وأضفه من جديد',
+          );
+        }
         final batches = await medicines.batches(
           l.medicineId,
           onlyAvailable: true,
