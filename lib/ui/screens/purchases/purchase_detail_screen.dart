@@ -5,6 +5,7 @@ import '../../../core/money.dart';
 import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/purchases_service.dart';
+import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
 
 class PurchaseDetailScreen extends StatelessWidget {
@@ -32,10 +33,13 @@ class PurchaseDetailScreen extends StatelessWidget {
               if (p.voided)
                 Card(
                   color: Theme.of(context).colorScheme.errorContainer,
-                  child: const ListTile(
-                    leading: Icon(Icons.block),
-                    title: Text('هذه الفاتورة ملغاة'),
-                    subtitle: Text('أُعيدت الكميات وعُكست الدفعات بقيود موثقة'),
+                  child: ListTile(
+                    leading: const Icon(Icons.block),
+                    title: const Text('هذه الفاتورة ملغاة'),
+                    subtitle: Text(
+                      'أُعيدت الكميات وعُكست الدفعات بقيود موثقة'
+                      '${p.voidedByName == null ? '' : '\nألغاها: ${p.voidedByName}'}',
+                    ),
                   ),
                 ),
               Card(
@@ -55,6 +59,7 @@ class PurchaseDetailScreen extends StatelessWidget {
                       if (!p.voided)
                         InfoRow('المتبقي', p.remaining.format(), bold: true),
                       InfoRow('أُدخلت في', formatDateTime(p.invoice.createdAt)),
+                      InfoRow('أدخلها', p.createdByName ?? unknownUser),
                     ],
                   ),
                 ),

@@ -94,7 +94,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
               controller: _q,
               onChanged: (_) => setState(() {}),
               decoration: const InputDecoration(
-                hintText: 'رقم الفاتورة أو اسم الزبون',
+                hintText: 'رقم الفاتورة أو اسم الزبون أو الموظف',
                 prefixIcon: Icon(Icons.search),
               ),
             ),
@@ -135,6 +135,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           formatDateTime(inv.invoice.createdAt).substring(11),
                           paymentMethodLabels[inv.invoice.paymentMethod]!,
                           if (inv.customerName != null) inv.customerName!,
+                          if (inv.sellerName != null)
+                            'البائع: ${inv.sellerName}',
                         ].join(' • '),
                       ),
                       trailing: Column(

@@ -11,6 +11,7 @@ import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'user_names.dart';
 
 class MedicineInput {
   const MedicineInput({
@@ -520,15 +521,25 @@ class MedicinesRepo {
         );
   }
 
-  Stream<List<StockMovement>> watchMovements(
+  /// آخر حركات الصنف مع اسم الموظف الذي سجّل كل حركة.
+  Stream<List<(StockMovement, String?)>> watchMovements(
     String medicineId, {
     int limit = 200,
-  }) =>
-      (db.select(db.stockMovements)
-            ..where((t) => t.medicineId.equals(medicineId))
-            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
-            ..limit(limit))
-          .watch();
+  }) => db
+      .customSelect(
+        'SELECT m.*, ${userNameSql('m.created_by')} AS by_name '
+        'FROM stock_movements m WHERE m.medicine_id = ? '
+        'ORDER BY m.created_at DESC LIMIT ?',
+        variables: [Variable.withString(medicineId), Variable.withInt(limit)],
+        readsFrom: {db.stockMovements, db.appUsers},
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows)
+            (db.stockMovements.map(r.data), r.readNullable<String>('by_name')),
+        ],
+      );
 }
 
 class AlertCounts {

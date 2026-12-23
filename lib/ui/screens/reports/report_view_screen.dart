@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
@@ -9,6 +10,7 @@ import '../../../data/reports/reports_service.dart';
 import '../../../printing/pdf_fonts.dart';
 import '../../../printing/print_settings.dart';
 import '../../../printing/report_pdf.dart';
+import '../../widgets/brand.dart';
 import '../../widgets/common.dart';
 
 /// يعرض التقرير على الشاشة، مع تصديره PDF أو طباعته.
@@ -45,10 +47,12 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   Future<Uint8List> _pdf(Report r) async {
     final s = AppScope.of(context);
     final settings = await PrintSettings.load(s.db);
+    final logo = await rootBundle.load(brandEmblemAsset);
     return reportToPdf(
       r,
       await PdfFonts.load(),
       pharmacyName: settings.pharmacyName,
+      logo: Uint8List.sublistView(logo),
     );
   }
 

@@ -13,6 +13,7 @@ import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
+import 'user_names.dart';
 
 class ExpenseView {
   const ExpenseView({
@@ -20,7 +21,11 @@ class ExpenseView {
     required this.categoryName,
     required this.method,
     required this.reversed,
+    this.createdByName,
   });
+
+  /// الموظف الذي سجّل المصروف.
+  final String? createdByName;
   final Expense expense;
   final String categoryName;
   final String? method;
@@ -211,6 +216,7 @@ class ExpensesService {
   Stream<List<ExpenseView>> watchBetween(String fromDate, String toDate) => db
       .customSelect(
         'SELECT e.*, c.name AS cat_name, '
+        '${userNameSql('e.created_by')} AS created_by_name, '
         "(SELECT method FROM payments p WHERE p.source_table = 'expenses' "
         " AND p.source_id = e.id AND p.purpose = 'expense' LIMIT 1) AS method, "
         'EXISTS (SELECT 1 FROM expenses r WHERE r.reverses_id = e.id) AS reversed '
@@ -218,13 +224,19 @@ class ExpensesService {
         'WHERE e.reverses_id IS NULL AND e.expense_date >= ? AND e.expense_date <= ? '
         'ORDER BY e.expense_date DESC, e.created_at DESC',
         variables: [Variable.withString(fromDate), Variable.withString(toDate)],
-        readsFrom: {db.expenses, db.expenseCategories, db.payments},
+        readsFrom: {
+          db.expenses,
+          db.expenseCategories,
+          db.payments,
+          db.appUsers,
+        },
       )
       .watch()
       .map(
         (rows) => [
           for (final r in rows)
             ExpenseView(
+              createdByName: r.readNullable<String>('created_by_name'),
               expense: db.expenses.map(r.data),
               categoryName: r.read<String>('cat_name'),
               method: r.readNullable<String>('method'),

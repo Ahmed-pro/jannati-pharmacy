@@ -10,9 +10,9 @@ import 'receipt.dart' show textDirectionFor;
 const _ink = PdfColor.fromInt(0xFF1F2933);
 const _muted = PdfColor.fromInt(0xFF616E7C);
 const _line = PdfColor.fromInt(0xFFCBD2D9);
-const _headBg = PdfColor.fromInt(0xFFE4EEF0);
+const _headBg = PdfColor.fromInt(0xFFE3EEF6);
 const _footBg = PdfColor.fromInt(0xFFF0F4F8);
-const _accent = PdfColor.fromInt(0xFF0B6E6E);
+const _accent = PdfColor.fromInt(0xFF015B8D);
 
 /// يحوّل تقريرًا إلى PDF بحجم A4، عربي من اليمين لليسار.
 ///
@@ -22,6 +22,7 @@ Future<Uint8List> reportToPdf(
   Report report,
   PdfFonts fonts, {
   String? pharmacyName,
+  Uint8List? logo,
 }) async {
   final doc = pw.Document(
     title: '${report.title} - ${report.subtitle}',
@@ -34,6 +35,8 @@ Future<Uint8List> reportToPdf(
   doc.addPage(
     pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
+      // الافتراضي 20 صفحة فقط، وقوائم الفواتير الطويلة تتجاوزها.
+      maxPages: 200,
       margin: const pw.EdgeInsets.fromLTRB(28, 28, 28, 32),
       textDirection: pw.TextDirection.rtl,
       theme: fonts.theme(fontSize: 9.5),
@@ -55,27 +58,40 @@ Future<Uint8List> reportToPdf(
         ),
       ),
       build: (ctx) => [
-        if (pharmacyName != null && pharmacyName.trim().isNotEmpty)
-          pw.Text(
-            pharmacyName.trim(),
-            style: pw.TextStyle(
-              fontWeight: pw.FontWeight.bold,
-              fontSize: 12,
-              color: _accent,
+        pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (pharmacyName != null && pharmacyName.trim().isNotEmpty)
+                    pw.Text(
+                      pharmacyName.trim(),
+                      style: pw.TextStyle(
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: 12,
+                        color: _accent,
+                      ),
+                    ),
+                  pw.Text(
+                    report.title,
+                    style: pw.TextStyle(
+                      fontWeight: pw.FontWeight.bold,
+                      fontSize: 17,
+                      color: _ink,
+                    ),
+                  ),
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    report.subtitle,
+                    style: const pw.TextStyle(fontSize: 11, color: _muted),
+                  ),
+                ],
+              ),
             ),
-          ),
-        pw.Text(
-          report.title,
-          style: pw.TextStyle(
-            fontWeight: pw.FontWeight.bold,
-            fontSize: 17,
-            color: _ink,
-          ),
-        ),
-        pw.SizedBox(height: 2),
-        pw.Text(
-          report.subtitle,
-          style: const pw.TextStyle(fontSize: 11, color: _muted),
+            if (logo != null) pw.Image(pw.MemoryImage(logo), height: 60),
+          ],
         ),
         pw.SizedBox(height: 12),
         if (report.summary.isNotEmpty) _summary(report.summary),

@@ -118,7 +118,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const BrandHeader(size: 80),
+                      const BrandHeader(size: 140),
                       const SizedBox(height: 16),
                       Text(
                         'إعداد أول مرة',

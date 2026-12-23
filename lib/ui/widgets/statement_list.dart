@@ -28,7 +28,7 @@ class StatementList extends StatelessWidget {
             ListTile(
               dense: true,
               title: Text(e.description),
-              subtitle: Text(formatDateTime(e.at)),
+              subtitle: Text([formatDateTime(e.at), ?e.byName].join(' • ')),
               onLongPress: onReverse != null && e.reversible
                   ? () => onReverse!(e)
                   : null,

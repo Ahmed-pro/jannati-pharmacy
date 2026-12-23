@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/db/database.dart';
 
-/// لون الهوية: أخضر مزرق (شعار جنتي).
-const brandTeal = Color(0xFF0F766E);
-const brandMint = Color(0xFF34B39A);
+/// ألوان الهوية مأخوذة من شعار جنتي: أزرق الصليب، وأزرق الكبسولة، وأخضر الورقة.
+const brandBlue = Color(0xFF015B8D);
+const brandNavy = Color(0xFF014F88);
+const brandSky = Color(0xFF018CCD);
+const brandGreen = Color(0xFF259E2A);
 
 /// ألوان دلالية (نجاح، تنبيه) تتغير حسب الوضع الفاتح/الليلي.
 @immutable
@@ -26,21 +28,21 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color heroEnd;
 
   static const light = AppColors(
-    success: Color(0xFF15803D),
-    successContainer: Color(0xFFDCFCE7),
+    success: Color(0xFF1B7F20),
+    successContainer: Color(0xFFDDF3DE),
     warning: Color(0xFFC2410C),
     warningContainer: Color(0xFFFFEDD5),
-    heroStart: Color(0xFF0F766E),
-    heroEnd: Color(0xFF14B8A6),
+    heroStart: brandNavy,
+    heroEnd: Color(0xFF0277B5),
   );
 
   static const dark = AppColors(
-    success: Color(0xFF4ADE80),
-    successContainer: Color(0xFF14532D),
+    success: Color(0xFF7EDB82),
+    successContainer: Color(0xFF17491B),
     warning: Color(0xFFFB923C),
     warningContainer: Color(0xFF4A2511),
-    heroStart: Color(0xFF115E59),
-    heroEnd: Color(0xFF0F766E),
+    heroStart: Color(0xFF01406E),
+    heroEnd: brandBlue,
   );
 
   @override
@@ -69,33 +71,41 @@ extension AppColorsX on BuildContext {
 ThemeData buildTheme([Brightness brightness = Brightness.light]) {
   final dark = brightness == Brightness.dark;
   final base = ColorScheme.fromSeed(
-    seedColor: brandTeal,
+    seedColor: brandBlue,
     brightness: brightness,
   );
   final scheme = dark
       ? base.copyWith(
-          primary: const Color(0xFF5EEAD4),
-          onPrimary: const Color(0xFF042F2E),
-          surface: const Color(0xFF111A19),
-          surfaceContainerLowest: const Color(0xFF0B1211),
-          surfaceContainerLow: const Color(0xFF16201F),
-          surfaceContainer: const Color(0xFF1A2524),
-          surfaceContainerHigh: const Color(0xFF1F2B2A),
-          surfaceContainerHighest: const Color(0xFF263433),
-          outlineVariant: const Color(0xFF2B3B39),
+          primary: const Color(0xFF7CC8F2),
+          onPrimary: const Color(0xFF00304D),
+          secondary: const Color(0xFF7EDB82),
+          onSecondary: const Color(0xFF06390A),
+          secondaryContainer: const Color(0xFF17491B),
+          onSecondaryContainer: const Color(0xFFC8F2CA),
+          surface: const Color(0xFF101922),
+          surfaceContainerLowest: const Color(0xFF0A1118),
+          surfaceContainerLow: const Color(0xFF15202B),
+          surfaceContainer: const Color(0xFF192632),
+          surfaceContainerHigh: const Color(0xFF1E2C39),
+          surfaceContainerHighest: const Color(0xFF253543),
+          outlineVariant: const Color(0xFF2A3C4B),
         )
       : base.copyWith(
-          primary: brandTeal,
+          primary: brandBlue,
+          secondary: const Color(0xFF1B7F20),
+          onSecondary: Colors.white,
+          secondaryContainer: const Color(0xFFDDF3DE),
+          onSecondaryContainer: const Color(0xFF0B4A10),
           surface: Colors.white,
           surfaceContainerLowest: Colors.white,
-          surfaceContainerLow: const Color(0xFFF4F7F7),
-          surfaceContainer: const Color(0xFFEFF4F3),
-          surfaceContainerHigh: const Color(0xFFE8EFEE),
-          surfaceContainerHighest: const Color(0xFFE1EAE9),
-          outlineVariant: const Color(0xFFE2E8E7),
+          surfaceContainerLow: const Color(0xFFF4F7FA),
+          surfaceContainer: const Color(0xFFEEF3F7),
+          surfaceContainerHigh: const Color(0xFFE7EEF4),
+          surfaceContainerHighest: const Color(0xFFE0E9F0),
+          outlineVariant: const Color(0xFFDFE7ED),
         );
-  final scaffold = dark ? const Color(0xFF0B1211) : const Color(0xFFF3F6F6);
-  final cardColor = dark ? const Color(0xFF16201F) : Colors.white;
+  final scaffold = dark ? const Color(0xFF0A1118) : const Color(0xFFF3F6F9);
+  final cardColor = dark ? const Color(0xFF15202B) : Colors.white;
   final radius12 = BorderRadius.circular(14);
 
   return ThemeData(
@@ -160,7 +170,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF1A2524) : const Color(0xFFF6F9F9),
+      fillColor: dark ? const Color(0xFF192632) : const Color(0xFFF6F9FB),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: radius12,

@@ -91,7 +91,7 @@ void main() {
       expect(byMethod.rows.length, 3);
       expect(byMethod.footer, ['الصافي', '3', '49.00']);
       // يوم واحد ⇒ قائمة الفواتير.
-      expect(r.tables[1].rows.length, 3);
+      expect(r.tables.last.rows.length, 3);
     });
 
     test('الأرباح: التكلفة الفعلية وهامش الربح وصافي الربح', () async {
@@ -119,7 +119,7 @@ void main() {
       final r = await reports.salesReport(today);
       // الفاتورة والإلغاء في نفس اليوم: الصافي ينقص 20.
       expect(line(r, 'صافي المبيعات'), m('29').format());
-      expect(r.tables[1].rows.where((row) => row.last == 'ملغاة').length, 1);
+      expect(r.tables.last.rows.where((row) => row.last == 'ملغاة').length, 1);
     });
 
     test('الصندوق: رصيد البداية والنهاية يطابق رصيد النقد الفعلي', () async {
@@ -149,7 +149,7 @@ void main() {
 
       final st = await reports.customerStatement(customer);
       expect(line(st, 'الرصيد المستحق على الزبون'), m('9').format());
-      expect(st.tables.single.rows.single[2], '9.00');
+      expect(st.tables.single.rows.single[3], '9.00');
     });
 
     test('المصروفات حسب التصنيف', () async {
@@ -231,7 +231,12 @@ void main() {
           );
         }
       }
-      final pdf = await reportToPdf(r, fonts, pharmacyName: 'صيدلية الشفاء');
+      final pdf = await reportToPdf(
+        r,
+        fonts,
+        pharmacyName: 'صيدلية جنتي',
+        logo: File('assets/brand/jannati_emblem.png').readAsBytesSync(),
+      );
       expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
       File('${out.path}/${kind.name}.pdf').writeAsBytesSync(pdf);
     }

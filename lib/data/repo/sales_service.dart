@@ -17,6 +17,7 @@ import 'master_support.dart';
 import 'medicines_repo.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
 import 'stock_service.dart';
+import 'user_names.dart';
 
 class SaleLineRequest {
   const SaleLineRequest({
@@ -111,8 +112,14 @@ class InvoiceSummary {
     required this.paid,
     required this.voided,
     required this.cost,
+    this.sellerName,
+    this.voidedByName,
   });
   final SalesInvoice invoice;
+
+  /// الموظف الذي سجّل البيع، والذي ألغى الفاتورة إن أُلغيت.
+  final String? sellerName;
+  final String? voidedByName;
   final String? customerName;
 
   /// صافي المحصّل المرتبط بالفاتورة (بعد أي عكس).
@@ -482,8 +489,12 @@ class SalesService {
     });
   }
 
-  static const _summarySql = '''
-    SELECT i.*, c.name AS customer_name,
+  static final _seller = userNameSql('i.created_by');
+  static final _summarySql =
+      '''
+    SELECT i.*, c.name AS customer_name, $_seller AS seller_name,
+      (SELECT ${userNameSql('v.created_by')} FROM sales_invoice_voids v
+        WHERE v.invoice_id = i.id) AS voided_by_name,
       COALESCE((SELECT SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
                 FROM payments WHERE source_table = 'sales_invoices' AND source_id = i.id), 0) AS paid,
       EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided,
@@ -494,6 +505,8 @@ class SalesService {
   InvoiceSummary _map(QueryRow r) => InvoiceSummary(
     invoice: db.salesInvoices.map(r.data),
     customerName: r.readNullable<String>('customer_name'),
+    sellerName: r.readNullable<String>('seller_name'),
+    voidedByName: r.readNullable<String>('voided_by_name'),
     paid: Money(r.read<int>('paid')),
     voided: r.read<bool>('voided'),
     cost: Money(r.read<int>('cost')),
@@ -505,6 +518,7 @@ class SalesService {
     db.payments,
     db.salesInvoiceVoids,
     db.salesInvoiceLines,
+    db.appUsers,
   };
 
   /// الفواتير بين وقتين (ملّي ثانية).
@@ -515,7 +529,8 @@ class SalesService {
   }) => db
       .customSelect(
         '$_summarySql WHERE i.created_at >= ?1 AND i.created_at < ?2 '
-        "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4) "
+        "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4 "
+        "OR IFNULL($_seller, '') LIKE ?4) "
         'ORDER BY i.created_at DESC',
         variables: [
           Variable.withInt(fromMs),

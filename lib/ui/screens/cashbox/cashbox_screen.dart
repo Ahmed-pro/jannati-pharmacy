@@ -233,7 +233,12 @@ class _CashboxScreenState extends State<CashboxScreen> {
                             : context.appColors.success,
                       ),
                       title: Text(m.description),
-                      subtitle: Text(formatDateTime(m.payment.createdAt)),
+                      subtitle: Text(
+                        [
+                          formatDateTime(m.payment.createdAt),
+                          ?m.createdByName,
+                        ].join(' • '),
+                      ),
                       trailing: Text(
                         m.signedAmount.format(),
                         textDirection: TextDirection.ltr,

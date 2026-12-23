@@ -14,6 +14,7 @@ import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
 import 'stock_service.dart';
+import 'user_names.dart';
 
 class PurchaseLineInput {
   const PurchaseLineInput({
@@ -68,8 +69,14 @@ class PurchaseSummary {
     required this.supplierName,
     required this.paid,
     required this.voided,
+    this.createdByName,
+    this.voidedByName,
   });
   final PurchaseInvoice invoice;
+
+  /// الموظف الذي أدخل الفاتورة، والذي ألغاها إن أُلغيت.
+  final String? createdByName;
+  final String? voidedByName;
   final String supplierName;
   final Money paid;
   final bool voided;
@@ -305,8 +312,12 @@ class PurchasesService {
     });
   }
 
-  static const _summarySql = '''
+  static final _summarySql =
+      '''
     SELECT p.*, s.name AS supplier_name,
+      ${userNameSql('p.created_by')} AS created_by_name,
+      (SELECT ${userNameSql('v.created_by')} FROM purchase_invoice_voids v
+        WHERE v.purchase_invoice_id = p.id) AS voided_by_name,
       COALESCE((SELECT SUM(CASE WHEN direction = 'out' THEN amount ELSE -amount END)
                 FROM payments WHERE source_table = 'purchase_invoices'
                   AND source_id = p.id), 0) AS paid,
@@ -317,6 +328,8 @@ class PurchasesService {
   PurchaseSummary _mapSummary(QueryRow r) => PurchaseSummary(
     invoice: db.purchaseInvoices.map(r.data),
     supplierName: r.read<String>('supplier_name'),
+    createdByName: r.readNullable<String>('created_by_name'),
+    voidedByName: r.readNullable<String>('voided_by_name'),
     paid: Money(r.read<int>('paid')),
     voided: r.read<bool>('voided'),
   );
@@ -335,6 +348,7 @@ class PurchasesService {
             db.suppliers,
             db.payments,
             db.purchaseInvoiceVoids,
+            db.appUsers,
           },
         )
         .watch()
@@ -350,6 +364,7 @@ class PurchasesService {
           db.suppliers,
           db.payments,
           db.purchaseInvoiceVoids,
+          db.appUsers,
         },
       )
       .watchSingle()
