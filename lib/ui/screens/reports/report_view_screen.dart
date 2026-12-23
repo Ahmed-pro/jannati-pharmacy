@@ -1,11 +1,15 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../app_services.dart';
 import '../../../data/reports/report.dart';
+import '../../../data/reports/report_xlsx.dart';
 import '../../../data/reports/reports_service.dart';
 import '../../../printing/pdf_fonts.dart';
 import '../../../printing/print_settings.dart';
@@ -72,6 +76,18 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _excel(Report r) async {
+    setState(() => _busy = true);
+    await runGuarded(context, () async {
+      final f = File(p.join(Directory.systemTemp.path, r.xlsxName));
+      await f.writeAsBytes(reportToXlsx(r), flush: true);
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(f.path)], subject: r.title),
+      );
+    });
+    if (mounted) setState(() => _busy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Report>(
@@ -94,6 +110,11 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
                   tooltip: 'مشاركة PDF',
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   onPressed: _busy ? null : () => _export(r, print: false),
+                ),
+                IconButton(
+                  tooltip: 'مشاركة Excel',
+                  icon: const Icon(Icons.table_view_outlined),
+                  onPressed: _busy ? null : () => _excel(r),
                 ),
                 IconButton(
                   tooltip: 'طباعة',

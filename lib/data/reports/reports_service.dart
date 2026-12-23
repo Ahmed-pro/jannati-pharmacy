@@ -11,6 +11,7 @@ import '../repo/customers_repo.dart';
 import '../repo/employees_service.dart';
 import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
+import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
 import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
@@ -457,46 +458,65 @@ class ReportsService {
 
   // ───────────────────────── المخزون ─────────────────────────
 
+  /// المخزون كاملًا مع الباركود والأسعار. كل كمية تُقيّم بسعر بيعها هي،
+  /// فدواء له سعر قديم وجديد يُحسب بالسعرين.
   Future<Report> inventoryReport() async {
     final today = clock.todayLocal();
-    final rows = await db
-        .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, m.sale_price AS price, m.min_stock AS minq, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) AS ok_qty, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS exp_qty, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.qty > 0 THEN b.qty * b.unit_cost END), 0) AS ok_cost, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty * b.unit_cost END), 0) AS exp_cost '
-          'FROM medicines m LEFT JOIN v_batch_stock b ON b.medicine_id = m.id '
-          'WHERE m.archived = 0 GROUP BY m.id ORDER BY m.trade_name',
-          variables: [Variable.withString(today)],
-        )
-        .get();
+    final meds =
+        await (db.select(db.medicines)
+              ..where((t) => t.archived.equals(false))
+              ..orderBy([(t) => OrderingTerm.asc(t.tradeName)]))
+            .get();
+    final byMed = <String, List<BatchStock>>{};
+    for (final b in await MedicinesRepo(db, clock: clock).allBatches()) {
+      byMed.putIfAbsent(b.medicineId, () => []).add(b);
+    }
 
     var okCost = const Money.zero();
     var expCost = const Money.zero();
     var saleValue = const Money.zero();
     var low = 0;
     final table = <List<String>>[];
-    for (final r in rows) {
-      final q = r.read<int>('ok_qty');
-      final minq = r.read<int>('minq');
-      final oc = Money(r.read<int>('ok_cost'));
+    for (final m in meds) {
+      final all = byMed[m.id] ?? const <BatchStock>[];
+      final ok = all.where((b) => b.expiryDate.compareTo(today) >= 0).toList();
+      final expired = all.where(
+        (b) => b.expiryDate.compareTo(today) < 0 && b.qty > 0,
+      );
+      final q = ok.fold(0, (a, b) => a + b.qty);
+      final oc = ok
+          .where((b) => b.qty > 0)
+          .fold(const Money.zero(), (a, b) => a + b.unitCost.times(b.qty));
+      final groups = priceGroups(m, ok);
       final sv = q > 0
-          ? saleValueOf(q, [
-              SaleUnit(name: '', factor: 1, price: Money(r.read<int>('price'))),
-              ...decodePackUnits(r.readNullable<String>('pack_units')),
-            ])
+          ? groups.fold(
+              const Money.zero(),
+              (a, g) => a + saleValueOf(g.qty, g.units),
+            )
           : const Money.zero();
       okCost += oc;
-      expCost += Money(r.read<int>('exp_cost'));
+      expCost += expired.fold(
+        const Money.zero(),
+        (a, b) => a + b.unitCost.times(b.qty),
+      );
       saleValue += sv;
-      final isLow = minq > 0 && q <= minq;
+      final isLow = m.minStock > 0 && q <= m.minStock;
       if (isLow) low++;
+      final expQty = expired.fold(0, (a, b) => a + b.qty);
+      final units = m.saleUnits;
       table.add([
-        r.read<String>('n'),
-        _qtyCell(r, q),
-        '${r.read<int>('exp_qty')}',
-        minq > 0 ? '$minq' : '—',
+        m.tradeName,
+        m.barcode ?? '',
+        describeQty(q, units),
+        expQty == 0 ? '0' : describeQty(expQty, units),
+        m.minStock > 0 ? describeQty(m.minStock, units) : '—',
+        units.last.name,
+        {
+          for (final u in [
+            if (groups.isEmpty) units else ...groups.map((g) => g.units),
+          ])
+            amountCell(u.last.price),
+        }.join(' / '),
         amountCell(oc),
         amountCell(sv),
         q < 0 ? 'سالب: يحتاج تسوية' : (isLow ? 'ناقص' : ''),
@@ -508,7 +528,7 @@ class ReportsService {
       subtitle: 'حتى $today',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${rows.length}'),
+        ReportLine('عدد الأصناف', '${meds.length}'),
         ReportLine('أصناف تحت الحد الأدنى', '$low'),
         ReportLine('تكلفة المخزون الصالح', okCost.format(), emphasis: true),
         ReportLine('قيمته بسعر البيع', saleValue.format()),
@@ -518,10 +538,13 @@ class ReportsService {
         ReportTable(
           title: 'الأصناف',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
-            ReportColumn('صالح', numeric: true),
+            ReportColumn('الصنف', flex: 5),
+            ReportColumn('الباركود', flex: 4),
+            ReportColumn('صالح', numeric: true, flex: 3),
             ReportColumn('منتهي', numeric: true),
             ReportColumn('الحد الأدنى', numeric: true),
+            ReportColumn('الوحدة'),
+            ReportColumn('سعر البيع ₪', numeric: true, flex: 3),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),
             ReportColumn('بسعر البيع ₪', numeric: true, flex: 3),
             ReportColumn('ملاحظة'),
@@ -532,6 +555,9 @@ class ReportsService {
             '',
             '',
             '',
+            '',
+            '',
+            '',
             amountCell(okCost),
             amountCell(saleValue),
             '',
@@ -539,7 +565,10 @@ class ReportsService {
           emptyText: 'لا توجد أصناف.',
         ),
       ],
-      notes: const ['التكلفة محسوبة من سعر شراء كل تشغيلة متوفرة.'],
+      notes: const [
+        'التكلفة محسوبة من سعر شراء كل تشغيلة متوفرة.',
+        'سعر البيع للوحدة المكتوبة، والدواء الذي له سعران يظهران معًا.',
+      ],
     );
   }
 

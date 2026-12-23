@@ -17,6 +17,8 @@ import 'inventory/inventory_screen.dart';
 import 'purchases/purchases_screen.dart';
 import 'sales/pos_screen.dart';
 import 'sales/sales_history_screen.dart';
+import '../../data/reports/reports_service.dart';
+import 'reports/report_view_screen.dart';
 import 'reports/reports_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
@@ -77,6 +79,17 @@ class _HomeShellState extends State<HomeShell> {
         icon: const Icon(Icons.upload_file),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(builder: (_) => const ImportMedicinesScreen()),
+        ),
+      ),
+    if (_section == Section.inventory &&
+        can(SessionScope.of(context), Permission.viewReports))
+      IconButton(
+        tooltip: 'طباعة المخزون (PDF أو Excel)',
+        icon: const Icon(Icons.print_outlined),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const ReportViewScreen(kind: ReportKind.inventory),
+          ),
         ),
       ),
     if (_section == Section.sales)

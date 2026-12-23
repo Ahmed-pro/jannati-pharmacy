@@ -24,11 +24,14 @@ class Report {
   final List<String> notes;
 
   /// اسم ملف مناسب للتصدير.
-  String get fileName {
+  String get fileName => '$_baseName.pdf';
+  String get xlsxName => '$_baseName.xlsx';
+
+  String get _baseName {
     final safe = '$title $subtitle'
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '-')
         .replaceAll(RegExp(r'\s+'), '_');
-    return '$safe.pdf';
+    return safe;
   }
 }
 

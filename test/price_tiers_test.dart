@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/errors.dart';
@@ -8,6 +11,11 @@ import 'package:pharmaflow/data/import/xlsx.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/price_tiers.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
+
+import 'package:pharmaflow/data/reports/report_xlsx.dart';
+import 'package:pharmaflow/data/reports/reports_service.dart';
+import 'package:pharmaflow/printing/pdf_fonts.dart';
+import 'package:pharmaflow/printing/report_pdf.dart';
 
 import 'phase2_helpers.dart';
 
@@ -227,6 +235,38 @@ void main() {
     await e.meds.update(e.ctx, m.id, m.rev + 1, input(1100));
     final t = await tiers('Card', PricePolicy.oldFirst);
     expect((t.single.units.single.price.agorot, t.single.qty), (1100, 2));
+  });
+
+  test('تقرير المخزون: باركود وقيمة بالسعرين، وExcel وPDF', () async {
+    final r1 = row('Stock', '6', '10', '2', strips: '2')..[2] = '0629110';
+    await import([r1]);
+    await import([row('Stock', '8', '12', '1')..[2] = '0629110']);
+    final report = await ReportsService(e.db).inventoryReport();
+    final line = report.tables.single.rows.single;
+    expect(line.take(3), ['Stock', '0629110', '3 علبة']);
+    expect(line[6], '10.00 / 12.00');
+    expect(line[7], '20.00'); // 2×6 + 8
+    expect(line[8], '32.00'); // 2×10 + 12
+
+    final sheet = readXlsx(reportToXlsx(report));
+    expect(sheet[0][1], 'الباركود');
+    expect(sheet[1][1], '0629110');
+    expect(num.parse(sheet[1][8]), 32);
+    // ملف التقرير لا يُستورد بالخطأ كبضاعة جديدة.
+    expect((await imp.plan(reportToXlsx(report))).ok, isFalse);
+
+    ByteData font(String p) => ByteData.sublistView(File(p).readAsBytesSync());
+    final pdf = await reportToPdf(
+      report,
+      PdfFonts(
+        regular: font(PdfFonts.regularAsset),
+        bold: font(PdfFonts.boldAsset),
+        symbols: font(PdfFonts.symbolsAsset),
+      ),
+    );
+    expect(pdf.length, greaterThan(1000));
+    final out = Platform.environment['SHOTS'];
+    if (out != null) File('$out/stock.pdf').writeAsBytesSync(pdf);
   });
 
   test('البحث بجزء من الباركود، والمطابق تمامًا أولًا', () async {

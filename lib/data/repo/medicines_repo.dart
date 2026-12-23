@@ -564,13 +564,22 @@ class MedicinesRepo {
   Stream<List<BatchStock>> watchBatches(String medicineId) =>
       _batchQuery(medicineId, false).watch();
 
-  Selectable<BatchStock> _batchQuery(String medicineId, bool onlyAvailable) {
+  /// كل التشغيلات التي لها رصيد، لكل الأصناف (للتقارير).
+  Future<List<BatchStock>> allBatches() => _batchQuery(null, false, true).get();
+
+  Selectable<BatchStock> _batchQuery(
+    String? medicineId,
+    bool onlyAvailable, [
+    bool nonZero = false,
+  ]) {
     return db
         .customSelect(
           'SELECT v.*, b.created_at, b.sale_units FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
-          'WHERE v.medicine_id = ? ${onlyAvailable ? 'AND v.qty > 0' : ''} '
+          'WHERE (?1 IS NULL OR v.medicine_id = ?1) '
+          '${onlyAvailable ? 'AND v.qty > 0 ' : ''}'
+          '${nonZero ? 'AND v.qty <> 0 ' : ''}'
           'ORDER BY v.expiry_date, b.created_at',
-          variables: [Variable.withString(medicineId)],
+          variables: [Variable<String>(medicineId)],
           readsFrom: {db.batches, db.stockMovements},
         )
         .map(

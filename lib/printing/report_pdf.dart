@@ -34,7 +34,10 @@ Future<Uint8List> reportToPdf(
 
   doc.addPage(
     pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
+      // جدول عريض (المخزون مع الباركود) يُطبع بالعرض.
+      pageFormat: report.tables.any((t) => t.columns.length > 8)
+          ? PdfPageFormat.a4.landscape
+          : PdfPageFormat.a4,
       // الافتراضي 20 صفحة فقط، وقوائم الفواتير الطويلة تتجاوزها.
       maxPages: 200,
       margin: const pw.EdgeInsets.fromLTRB(28, 28, 28, 32),
