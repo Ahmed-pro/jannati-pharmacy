@@ -133,6 +133,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
                         subtitle: Text(
                           '${x.expense.expenseDate} · '
                           '${paymentMethodLabels[x.method] ?? ''}'
+                          '${x.createdByName == null ? '' : ' · ${x.createdByName}'}'
                           '${x.reversed ? ' · معكوس' : ''}',
                         ),
                         trailing: Row(

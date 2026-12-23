@@ -212,10 +212,10 @@ class MedicineDetailScreen extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
-              StreamBuilder<List<StockMovement>>(
+              StreamBuilder<List<(StockMovement, String?)>>(
                 stream: s.medicines.watchMovements(medicineId),
                 builder: (context, snap) {
-                  final list = snap.data ?? const <StockMovement>[];
+                  final list = snap.data ?? const <(StockMovement, String?)>[];
                   if (list.isEmpty) {
                     return const Card(
                       child: ListTile(title: Text('لا توجد حركات')),
@@ -224,13 +224,14 @@ class MedicineDetailScreen extends StatelessWidget {
                   return Card(
                     child: Column(
                       children: [
-                        for (final mv in list)
+                        for (final (mv, by) in list)
                           ListTile(
                             dense: true,
                             title: Text(movementTypeLabels[mv.type] ?? mv.type),
                             subtitle: Text(
                               [
                                 formatDateTime(mv.createdAt),
+                                ?by,
                                 if (mv.note != null) mv.note!,
                               ].join(' • '),
                             ),

@@ -13,6 +13,7 @@ import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/sales_service.dart';
 import '../repo/suppliers_repo.dart';
+import '../repo/user_names.dart';
 import 'report.dart';
 
 /// أنواع التقارير المتاحة.
@@ -83,6 +84,9 @@ class ReportsService {
 
   /// أطول فترة تُعرض يومًا بيوم؛ الأطول منها تُجمع شهريًا.
   static const maxDailyBuckets = 62;
+
+  /// أكثر عدد فواتير يُسرد في تقرير واحد، ليبقى العرض والـ PDF سريعين.
+  static const maxListedInvoices = 500;
 
   Future<Report> build(
     ReportKind kind, {
@@ -155,34 +159,9 @@ class ReportsService {
       ),
     ];
 
-    if (p.isSingleDay) {
-      final invoices = await sales.watchBetween(p.fromMs, p.toMs).first;
-      tables.add(
-        ReportTable(
-          title: 'فواتير اليوم',
-          columns: const [
-            ReportColumn('رقم الفاتورة', flex: 3),
-            ReportColumn('الوقت'),
-            ReportColumn('الزبون', flex: 3),
-            ReportColumn('الدفع'),
-            ReportColumn('المبلغ ₪', numeric: true),
-            ReportColumn('الحالة'),
-          ],
-          rows: [
-            for (final i in invoices.reversed)
-              [
-                i.invoice.invoiceNo,
-                timeOf(i.invoice.createdAt),
-                i.customerName ?? '—',
-                methodLabel(i.invoice.paymentMethod),
-                amountCell(i.total),
-                i.voided ? 'ملغاة' : 'مرحّلة',
-              ],
-          ],
-          emptyText: 'لا توجد فواتير في هذا اليوم.',
-        ),
-      );
-    } else {
+    tables.add(await _salesByEmployee(p));
+
+    if (!p.isSingleDay) {
       final buckets = _buckets(p);
       final rows = <List<String>>[];
       for (final (label, from, to) in buckets) {
@@ -223,6 +202,40 @@ class ReportsService {
       );
     }
 
+    final invoices = await sales.watchBetween(p.fromMs, p.toMs).first;
+    final listed = invoices.take(maxListedInvoices).toList();
+    tables.add(
+      ReportTable(
+        title: p.isSingleDay ? 'فواتير اليوم' : 'الفواتير',
+        columns: [
+          const ReportColumn('رقم الفاتورة', flex: 3),
+          ReportColumn('الوقت', flex: p.isSingleDay ? 2 : 3),
+          const ReportColumn('البائع', flex: 3),
+          const ReportColumn('الزبون', flex: 3),
+          const ReportColumn('الدفع'),
+          const ReportColumn('المبلغ ₪', numeric: true),
+          const ReportColumn('الحالة'),
+        ],
+        rows: [
+          for (final i in listed.reversed)
+            [
+              i.invoice.invoiceNo,
+              p.isSingleDay
+                  ? timeOf(i.invoice.createdAt)
+                  : dateTimeOf(i.invoice.createdAt),
+              i.sellerName ?? unknownUser,
+              i.customerName ?? '—',
+              methodLabel(i.invoice.paymentMethod),
+              amountCell(i.total),
+              i.voided ? 'ملغاة' : 'مرحّلة',
+            ],
+        ],
+        emptyText: p.isSingleDay
+            ? 'لا توجد فواتير في هذا اليوم.'
+            : 'لا توجد فواتير في هذه الفترة.',
+      ),
+    );
+
     return Report(
       title: 'تقرير المبيعات',
       subtitle: p.label,
@@ -243,10 +256,80 @@ class ReportsService {
         ),
       ],
       tables: tables,
-      notes: const [
+      notes: [
+        if (invoices.length > listed.length)
+          'القائمة تعرض آخر ${listed.length} فاتورة من ${invoices.length}؛ '
+              'اختر فترة أقصر لعرض الباقي. المجاميع تشمل كل الفواتير.',
         'الفاتورة تُحسب بتاريخ إنشائها، والفاتورة الملغاة تُطرح بتاريخ إلغائها، '
             'فلا تتغير أرقام الأيام السابقة.',
         'المبيعات الآجلة لا تدخل الصندوق حتى تُحصّل.',
+      ],
+    );
+  }
+
+  /// مبيعات كل موظف. الإلغاء يُطرح من البائع الأصلي بتاريخ الإلغاء، مثل
+  /// بقية أرقام التقرير، فيتطابق المجموع مع صافي المبيعات.
+  Future<ReportTable> _salesByEmployee(ReportPeriod p) async {
+    String sumOf(String cond) =>
+        'COALESCE(SUM(CASE WHEN $cond THEN sg * total END), 0)';
+    final rows = await db
+        .customSelect(
+          'SELECT ${userNameSql('x.created_by')} AS name, SUM(sg) AS n, '
+          'SUM(sg * total) AS t, '
+          "${sumOf("payment_method = 'cash'")} AS cash, "
+          "${sumOf("payment_method = 'credit'")} AS credit FROM ("
+          ' SELECT i.created_by, i.payment_method, i.total, 1 AS sg'
+          '  FROM sales_invoices i'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          ' UNION ALL'
+          ' SELECT i.created_by, i.payment_method, i.total, -1'
+          '  FROM sales_invoice_voids v'
+          '  JOIN sales_invoices i ON i.id = v.invoice_id'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          ') x GROUP BY x.created_by ORDER BY t DESC',
+          variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
+        )
+        .get();
+    var n = 0;
+    var total = const Money.zero();
+    var cash = const Money.zero();
+    var credit = const Money.zero();
+    final cells = <List<String>>[];
+    for (final r in rows) {
+      final t = Money(r.read<int>('t'));
+      final c = Money(r.read<int>('cash'));
+      final cr = Money(r.read<int>('credit'));
+      n += r.read<int>('n');
+      total += t;
+      cash += c;
+      credit += cr;
+      cells.add([
+        r.readNullable<String>('name') ?? unknownUser,
+        '${r.read<int>('n')}',
+        amountCell(t),
+        amountCell(c),
+        amountCell(t - c - cr),
+        amountCell(cr),
+      ]);
+    }
+    return ReportTable(
+      title: 'حسب الموظف (البائع)',
+      columns: const [
+        ReportColumn('الموظف', flex: 4),
+        ReportColumn('الفواتير', numeric: true),
+        ReportColumn('الصافي ₪', numeric: true, flex: 3),
+        ReportColumn('نقدًا ₪', numeric: true, flex: 3),
+        ReportColumn('إلكتروني ₪', numeric: true, flex: 3),
+        ReportColumn('آجل ₪', numeric: true, flex: 3),
+      ],
+      rows: cells,
+      footer: [
+        'الإجمالي',
+        '$n',
+        amountCell(total),
+        amountCell(cash),
+        amountCell(total - cash - credit),
+        amountCell(credit),
       ],
     );
   }
@@ -713,6 +796,7 @@ class ReportsService {
           columns: [
             const ReportColumn('التاريخ', flex: 3),
             const ReportColumn('البيان', flex: 5),
+            const ReportColumn('الموظف', flex: 3),
             ReportColumn(debitTitle, numeric: true, flex: 3),
             ReportColumn(creditTitle, numeric: true, flex: 3),
             const ReportColumn('الرصيد ₪', numeric: true, flex: 3),
@@ -722,6 +806,7 @@ class ReportsService {
               [
                 dateTimeOf(e.at),
                 e.description,
+                e.byName ?? unknownUser,
                 e.debit.isZero ? '' : amountCell(e.debit),
                 e.credit.isZero ? '' : amountCell(e.credit),
                 amountCell(e.balance),
@@ -729,6 +814,7 @@ class ReportsService {
           ],
           footer: [
             'الإجمالي',
+            '',
             '',
             amountCell(debit),
             amountCell(credit),
@@ -780,6 +866,7 @@ class ReportsService {
             ReportColumn('التاريخ', flex: 3),
             ReportColumn('التصنيف', flex: 3),
             ReportColumn('البيان', flex: 4),
+            ReportColumn('الموظف', flex: 3),
             ReportColumn('الدفع'),
             ReportColumn('المبلغ ₪', numeric: true, flex: 3),
           ],
@@ -792,6 +879,7 @@ class ReportsService {
                   e.expense.description ?? '',
                   if (e.reversed) '(معكوس)',
                 ].where((s) => s.isNotEmpty).join(' '),
+                e.createdByName ?? unknownUser,
                 e.method == null ? '—' : methodLabel(e.method!),
                 amountCell(Money(e.expense.amount)),
               ],
@@ -838,6 +926,7 @@ class ReportsService {
             ? timeOf(m.payment.createdAt)
             : dateTimeOf(m.payment.createdAt),
         m.description,
+        m.createdByName ?? unknownUser,
         m.signedAmount.isPositive ? amountCell(m.signedAmount) : '',
         m.signedAmount.isNegative ? amountCell(-m.signedAmount) : '',
         amountCell(running),
@@ -870,6 +959,7 @@ class ReportsService {
           columns: const [
             ReportColumn('الوقت', flex: 3),
             ReportColumn('البيان', flex: 5),
+            ReportColumn('الموظف', flex: 3),
             ReportColumn('وارد ₪', numeric: true, flex: 3),
             ReportColumn('صادر ₪', numeric: true, flex: 3),
             ReportColumn('الرصيد ₪', numeric: true, flex: 3),
@@ -877,6 +967,7 @@ class ReportsService {
           rows: rows,
           footer: [
             'الإجمالي',
+            '',
             '',
             amountCell(cashIn),
             amountCell(cashOut),

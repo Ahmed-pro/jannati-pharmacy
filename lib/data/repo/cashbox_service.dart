@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'user_names.dart';
 
 /// رصيد الصندوق = صافي الحركات النقدية فقط (قبض − صرف، والعكوس تدخل
 /// تلقائيًا لأن اتجاهها معاكس للأصل).
@@ -41,8 +42,12 @@ class CashMovement {
     required this.payment,
     required this.signedAmount,
     required this.description,
+    this.createdByName,
   });
   final Payment payment;
+
+  /// الموظف الذي سجّل الحركة.
+  final String? createdByName;
 
   /// موجب = دخل للصندوق، سالب = خرج.
   final Money signedAmount;
@@ -208,12 +213,13 @@ class CashboxService {
   /// سجل الصندوق النقدي لفترة، الأحدث أولًا.
   Stream<List<CashMovement>> watchCashMovements(int fromMs, int toMs) => db
       .customSelect(
-        'SELECT p.*, o.purpose AS orig_purpose FROM payments p '
+        'SELECT p.*, o.purpose AS orig_purpose, '
+        '${userNameSql('p.created_by')} AS created_by_name FROM payments p '
         'LEFT JOIN payments o ON o.id = p.reverses_id '
         "WHERE p.method = 'cash' AND p.created_at >= ? AND p.created_at < ? "
         'ORDER BY p.created_at DESC',
         variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
-        readsFrom: {db.payments},
+        readsFrom: {db.payments, db.appUsers},
       )
       .watch()
       .map(
@@ -223,6 +229,7 @@ class CashboxService {
               final p = db.payments.map(r.data);
               final amount = Money(p.amount);
               return CashMovement(
+                createdByName: r.readNullable<String>('created_by_name'),
                 payment: p,
                 signedAmount: p.direction == 'in' ? amount : -amount,
                 description: describePayment(

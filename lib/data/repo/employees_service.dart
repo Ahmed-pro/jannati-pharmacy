@@ -14,6 +14,7 @@ import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
 import 'statement.dart';
+import 'user_names.dart';
 
 const payTypeLabels = {
   'daily': 'يومي',
@@ -1045,12 +1046,13 @@ class EmployeesService {
   Stream<List<StatementEntry>> watchStatement(String employeeId) => db
       .customSelect(
         'SELECT l.*, o.type AS orig_type, '
+        '${userNameSql('l.created_by')} AS by_name, '
         'EXISTS (SELECT 1 FROM employee_ledger r WHERE r.reverses_id = l.id) AS reversed, '
         '(SELECT method FROM payments p WHERE p.id = l.payment_id) AS method '
         'FROM employee_ledger l LEFT JOIN employee_ledger o ON o.id = l.reverses_id '
         'WHERE l.employee_id = ? ORDER BY l.created_at, l.rowid',
         variables: [Variable.withString(employeeId)],
-        readsFrom: {db.employeeLedger, db.payments},
+        readsFrom: {db.employeeLedger, db.payments, db.appUsers},
       )
       .watch()
       .map((rows) {
@@ -1073,6 +1075,7 @@ class EmployeesService {
               : ledgerTypeLabels[l.type]!;
           out.add(
             StatementEntry(
+              byName: r.readNullable<String>('by_name'),
               at: l.createdAt,
               description: [
                 '$label$period',

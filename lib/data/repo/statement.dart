@@ -11,7 +11,11 @@ class StatementEntry {
     this.sourceId,
     this.kind = '',
     this.reversible = false,
+    this.byName,
   });
+
+  /// الموظف الذي سجّل العملية.
+  final String? byName;
   final int at;
   final String description;
 

@@ -70,6 +70,7 @@ class PurchaseTile extends StatelessWidget {
           p.invoice.invoiceDate,
           if (p.invoice.supplierInvoiceNo != null)
             'رقم ${p.invoice.supplierInvoiceNo}',
+          if (p.createdByName != null) 'أدخلها ${p.createdByName}',
         ].join(' • '),
       ),
       trailing: Column(

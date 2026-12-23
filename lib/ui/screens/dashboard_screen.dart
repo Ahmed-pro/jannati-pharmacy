@@ -194,16 +194,16 @@ class DashboardScreen extends StatelessWidget {
 Color sectionAccent(Section s, Brightness b) {
   final dark = b == Brightness.dark;
   return switch (s) {
-    Section.sales => dark ? const Color(0xFF5EEAD4) : const Color(0xFF0F766E),
+    Section.sales => dark ? const Color(0xFF7EDB82) : const Color(0xFF1B7F20),
     Section.inventory =>
-      dark ? const Color(0xFF93C5FD) : const Color(0xFF2563EB),
+      dark ? const Color(0xFF7CC8F2) : const Color(0xFF015B8D),
     Section.purchases =>
       dark ? const Color(0xFFC4B5FD) : const Color(0xFF7C3AED),
     Section.customers =>
       dark ? const Color(0xFFFDBA74) : const Color(0xFFEA580C),
     Section.suppliers =>
       dark ? const Color(0xFFA5B4FC) : const Color(0xFF4F46E5),
-    Section.cashbox => dark ? const Color(0xFF86EFAC) : const Color(0xFF16A34A),
+    Section.cashbox => dark ? const Color(0xFF5EEAD4) : const Color(0xFF0F766E),
     Section.expenses =>
       dark ? const Color(0xFFFDA4AF) : const Color(0xFFE11D48),
     Section.employees =>

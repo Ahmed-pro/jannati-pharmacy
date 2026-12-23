@@ -12,6 +12,7 @@ import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'statement.dart';
+import 'user_names.dart';
 
 export 'statement.dart';
 
@@ -260,17 +261,19 @@ class SuppliersRepo {
         .customSelect(
           '''
       SELECT created_at AS at, 0 AS ord, 'purchase' AS kind, total AS amount,
-             id AS src, supplier_invoice_no AS ref
+             id AS src, supplier_invoice_no AS ref,
+             ${userNameSql('purchase_invoices.created_by')} AS by_name
         FROM purchase_invoices WHERE supplier_id = ?1
       UNION ALL
-      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no
+      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no,
+             ${userNameSql('v.created_by')}
         FROM purchase_invoice_voids v
         JOIN purchase_invoices p ON p.id = v.purchase_invoice_id
        WHERE p.supplier_id = ?1
       UNION ALL
       SELECT created_at, CASE WHEN direction = 'out' THEN 1 ELSE 3 END,
              CASE WHEN direction = 'out' THEN 'payment' ELSE 'payment_reversal' END,
-             amount, id, method
+             amount, id, method, ${userNameSql('payments.created_by')}
         FROM payments WHERE party_type = 'supplier' AND party_id = ?1
       ORDER BY at, ord
     ''',
@@ -292,6 +295,7 @@ class SuppliersRepo {
       bal = debit ? bal + amount : bal - amount;
       out.add(
         StatementEntry(
+          byName: r.readNullable<String>('by_name'),
           at: r.read<int>('at'),
           description: desc,
           debit: debit ? amount : const Money.zero(),

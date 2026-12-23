@@ -6,6 +6,7 @@ import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/sales_service.dart';
+import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
 import '../../widgets/print_actions.dart';
 
@@ -59,7 +60,9 @@ class InvoiceDetailScreen extends StatelessWidget {
                       subtitle: Text(
                         v.data == null
                             ? ''
-                            : 'السبب: ${v.data!.reason}\n${formatDateTime(v.data!.createdAt)}',
+                            : 'السبب: ${v.data!.reason}\n'
+                                  'ألغاها: ${inv.voidedByName ?? unknownUser}'
+                                  ' • ${formatDateTime(v.data!.createdAt)}',
                       ),
                     ),
                   ),
@@ -70,6 +73,7 @@ class InvoiceDetailScreen extends StatelessWidget {
                   child: Column(
                     children: [
                       InfoRow('التاريخ', formatDateTime(i.createdAt)),
+                      InfoRow('البائع', inv.sellerName ?? unknownUser),
                       InfoRow(
                         'طريقة الدفع',
                         paymentMethodLabels[i.paymentMethod]!,
