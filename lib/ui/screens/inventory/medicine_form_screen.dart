@@ -141,8 +141,29 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         )) {
       return;
     }
-    setState(() => _saving = true);
     if (!mounted) return;
+    final old = widget.existing;
+    if (old != null &&
+        old.splitBoxUnit != null &&
+        (old.unit != input.unit ||
+            input.packs.where((u) => u.name == 'علبة').firstOrNull?.factor !=
+                old.splitBoxUnit!.factor) &&
+        (await s.medicines.stockOf(old.id)).totalQty != 0) {
+      if (!mounted ||
+          !await confirmDialog(
+            context,
+            title: 'الكمية لن تتغير',
+            message:
+                'غيّرت عدد الوحدات في العلبة، والمخزون سيبقى بالعدد القديم. '
+                'ليتحول لحاله ارجع واستعمل زر «إعادة التقسيم» من صفحة الصنف. '
+                'هل تريد الحفظ رغم ذلك؟',
+            confirm: 'حفظ رغم ذلك',
+          )) {
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _saving = true);
     final ok = await runGuarded(context, () async {
       final e = widget.existing;
       if (e == null) {

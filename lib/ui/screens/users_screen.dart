@@ -117,8 +117,21 @@ class _UserFormScreenState extends State<UserFormScreen> {
     return {
       for (final p in Permission.values)
         if (custom.contains(p.name)) p,
+      if (custom.contains(Permission.viewCosts.name))
+        Permission.viewPurchasePrice,
     };
   }
+
+  /// الأرباح تكشف سعر الشراء، فالصلاحيتان مرتبطتان.
+  void _toggle(Permission p, bool on) => setState(() {
+    on ? _perms.add(p) : _perms.remove(p);
+    if (on && p == Permission.viewCosts) {
+      _perms.add(Permission.viewPurchasePrice);
+    }
+    if (!on && p == Permission.viewPurchasePrice) {
+      _perms.remove(Permission.viewCosts);
+    }
+  });
 
   @override
   void dispose() {
@@ -231,9 +244,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
                     CheckboxListTile(
                       value: _perms.contains(p),
                       title: Text(p.label),
-                      onChanged: (v) => setState(
-                        () => v == true ? _perms.add(p) : _perms.remove(p),
-                      ),
+                      onChanged: (v) => _toggle(p, v == true),
                     ),
                 ],
               ),

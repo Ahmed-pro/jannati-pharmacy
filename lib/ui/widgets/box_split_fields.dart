@@ -14,6 +14,23 @@ class BoxSplitInput {
   bool _stripEdited = false;
   bool _pieceEdited = false;
 
+  /// اسم أصغر وحدة عند التقسيم لحبات.
+  String pieceName = 'حبة';
+
+  /// يعبّئ التقسيم الحالي لصنف مقسّم.
+  void load(List<SaleUnit> units, int box) {
+    final strip = units.where((u) => u.name == 'شريط').firstOrNull;
+    final base = units.firstWhere((u) => u.factor == 1);
+    if (strip != null && box % strip.factor == 0) {
+      strips.text = '${box ~/ strip.factor}';
+      stripPrice.text = strip.price.toPlainString();
+    }
+    if (strip != base) {
+      perStrip.text = '${box ~/ (stripCount ?? 1)}';
+      piecePrice.text = base.price.toPlainString();
+    }
+  }
+
   /// عدد الشرائط، أو null لعلبة من شريط واحد أو بدون شرائط.
   int? get stripCount {
     final n = int.tryParse(strips.text) ?? 0;
@@ -29,7 +46,7 @@ class BoxSplitInput {
   /// كم وحدة صغيرة في العلبة. 1 = تُباع كاملة فقط.
   int get factor => pieceCount ?? stripCount ?? 1;
   bool get splits => factor > 1;
-  String get baseName => pieceCount != null ? 'حبة' : 'شريط';
+  String get baseName => pieceCount != null ? pieceName : 'شريط';
 
   /// يعيد حساب السعرين، ويترك ما كتبه المستخدم بيده.
   void recalc(Money? box, {bool countsChanged = false}) {
@@ -141,7 +158,7 @@ class BoxSplitFields extends StatelessWidget {
             child: Text(
               [
                 if (input.pieceCount != null)
-                  'العلبة = ${input.pieceCount} حبة',
+                  'العلبة = ${input.pieceCount} ${input.pieceName}',
                 if (cost != null && input.stripCount != null)
                   'شراء الشريط ${part(input.stripCount!)}',
                 if (cost != null && input.pieceCount != null)

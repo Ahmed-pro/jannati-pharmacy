@@ -122,7 +122,16 @@ class _PosScreenState extends State<PosScreen> {
         can(SessionScope.of(context), Permission.manageInventory);
     final u = units.length == 1 && !canSplit
         ? units.single
-        : await _pickUnit(m, units, canSplit: canSplit, tiers: tiers);
+        : await _pickUnit(
+            m,
+            units,
+            canSplit: canSplit,
+            tiers: tiers,
+            showCost: can(
+              SessionScope.of(context),
+              Permission.viewPurchasePrice,
+            ),
+          );
     if (u == null || !mounted) return;
     await _addUnits(m.medicine.id, u.name, u.factor, 1);
     if (mounted) _clearSearch();
@@ -219,6 +228,7 @@ class _PosScreenState extends State<PosScreen> {
     List<SaleUnit> units, {
     bool canSplit = false,
     List<PriceTier> tiers = const [],
+    bool showCost = false,
   }) => showModalBottomSheet<SaleUnit>(
     context: context,
     isScrollControlled: true,
@@ -246,9 +256,15 @@ class _PosScreenState extends State<PosScreen> {
             enabled: m.sellableQty >= u.factor,
             leading: const Icon(Icons.medication_outlined),
             title: Text(u.name),
-            subtitle: u.factor == 1
+            subtitle: u.factor == 1 && !showCost
                 ? null
-                : Text('${u.factor} ${units.first.name}'),
+                : Text(
+                    [
+                      if (u.factor > 1) '${u.factor} ${units.first.name}',
+                      if (showCost)
+                        'سعر الشراء ${m.medicine.costOf(u.factor).format()}',
+                    ].join(' • '),
+                  ),
             trailing: Text(
               u.price.format(),
               style: Theme.of(sheet).textTheme.titleMedium,

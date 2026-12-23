@@ -47,6 +47,29 @@ extension MedicineSaleUnits on Medicine {
   /// صنف يُعد بالعلبة كاملة ولم تُقسم بعد لشرائط أو حبات.
   bool get canSplitBox => packUnits == null && (unit == null || unit == 'علبة');
 
+  /// العلبة في صنف مقسّم، أو null.
+  SaleUnit? get splitBoxUnit =>
+      decodePackUnits(packUnits)
+          .where((u) => u.name == 'علبة' && u.factor > 1)
+          .firstOrNull;
+
+  /// صنف مقسّم يمكن تغيير عدد شرائطه وحباته. صنف فيه وحدة أخرى غير الشريط
+  /// والعلبة (كرتونة مثلًا) يُعدل من بطاقته.
+  bool get canResplitBox {
+    final box = splitBoxUnit;
+    return box != null &&
+        decodePackUnits(packUnits).every(
+          (u) => u == box || (u.name == 'شريط' && u.factor <= box.factor),
+        );
+  }
+
+  /// اسم أصغر وحدة إن قُسمت العلبة لحبات: كبسولة تبقى كبسولة.
+  String get pieceName =>
+      splitBoxUnit == null || unit == null || unit == 'شريط' ? 'حبة' : unit!;
+
+  /// سعر شراء [factor] وحدات أساسية.
+  Money costOf(int factor) => Money(purchasePrice).times(factor);
+
   /// كل وحدات البيع، تبدأ بالوحدة الأساسية.
   List<SaleUnit> get saleUnits => [
     SaleUnit(name: unit ?? '', factor: 1, price: Money(salePrice)),
@@ -350,16 +373,17 @@ class MedicinesRepo {
     );
   }
 
-  /// يحوّل بيانات صنف محسوب بالعلبة إلى الحبة/الشريط، والحد الأدنى معه.
-  /// تُستدعى فقط من [StockService.splitBox] داخل معاملة تحويل المخزون.
+  /// يحوّل بيانات الصنف من [from] وحدات في العلبة إلى [factor]، وسعر الشراء
+  /// والحد الأدنى معها. تُستدعى فقط من [StockService] داخل معاملة التقسيم.
   Future<void> writeSplit(
     SessionContext ctx,
     Medicine m, {
     required SaleUnit base,
     required List<SaleUnit> packs,
     required int factor,
+    required int from,
   }) async {
-    final cost = Money((m.purchasePrice * 2 + factor) ~/ (factor * 2));
+    final cost = rescaleCost(Money(m.purchasePrice), from, factor);
     _validate(
       MedicineInput(
         tradeName: m.tradeName,
@@ -381,7 +405,7 @@ class MedicinesRepo {
         packUnits: Value(encodePackUnits(packs)),
         purchasePrice: Value(cost.agorot),
         salePrice: Value(base.price.agorot),
-        minStock: Value(m.minStock * factor),
+        minStock: Value((m.minStock * factor * 2 + from) ~/ (from * 2)),
       ),
     );
   }

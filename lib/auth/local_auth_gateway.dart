@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Value;
 
 import '../core/errors.dart';
 import '../core/ids.dart';
+import '../core/permissions.dart';
 import '../data/db/database.dart';
 import 'auth_gateway.dart';
 
@@ -17,6 +18,9 @@ const _accountsKey = 'local_accounts';
 const _sessionKey = 'local_session_uid';
 const _iterations = 20000;
 
+/// نسخة قائمة الصلاحيات المحفوظة مع الحساب. 2 = فيها «عرض سعر الشراء».
+const _permsVersion = 2;
+
 class LocalAuthGateway implements AuthGateway {
   LocalAuthGateway(this.db);
 
@@ -24,7 +28,33 @@ class LocalAuthGateway implements AuthGateway {
   String? _uid;
 
   /// يُستدعى مرة عند بدء التطبيق لقراءة الجلسة المحفوظة.
-  Future<void> init() async => _uid = await db.getSetting(_sessionKey);
+  Future<void> init() async {
+    await _upgradePermissions();
+    _uid = await db.getSetting(_sessionKey);
+  }
+
+  /// 1.8: الكاشير يرى سعر الشراء. تُضاف مرة واحدة للحسابات الموجودة، فإن
+  /// أزالها المالك بعدها لا ترجع.
+  Future<void> _upgradePermissions() => db.transaction(() async {
+    final accs = await _accounts();
+    var changed = false;
+    for (final e in accs.entries.toList()) {
+      final a = Map<String, dynamic>.from(e.value as Map);
+      if (a['role'] == 'owner' || a['permsV'] == _permsVersion) continue;
+      final perms = parsePermissions(a['perms'] as String?);
+      if (perms != null && a['role'] == 'cashier') {
+        perms.add(Permission.viewPurchasePrice.name);
+        a['perms'] = perms.join(',');
+        await (db.update(db.appUsers)
+              ..where((t) => t.id.equals(a['uid'] as String)))
+            .write(AppUsersCompanion(permissions: Value(a['perms'] as String)));
+      }
+      a['permsV'] = _permsVersion;
+      accs[e.key] = a;
+      changed = true;
+    }
+    if (changed) await _save(accs);
+  });
 
   Future<Map<String, dynamic>> _accounts() async {
     final raw = await db.getSetting(_accountsKey);
@@ -145,6 +175,7 @@ class LocalAuthGateway implements AuthGateway {
         'role': role,
         'active': true,
         'perms': permissions,
+        'permsV': _permsVersion,
         'salt': salt,
         'hash': _hash(salt, password),
       };
@@ -182,6 +213,7 @@ class LocalAuthGateway implements AuthGateway {
       }
       if (permissions != null && a['role'] != 'owner') {
         a['perms'] = permissions;
+        a['permsV'] = _permsVersion;
       }
       if (active != null) a['active'] = active;
       accs[_find(accs, uid).key] = a;

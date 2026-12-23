@@ -89,7 +89,21 @@ void main() {
       expect(line(r, 'مبيعات آجلة (غير محصّلة)'), m('9').format());
       final byMethod = r.tables.first;
       expect(byMethod.rows.length, 3);
-      expect(byMethod.footer, ['الصافي', '3', '49.00']);
+      expect(byMethod.rows.map((x) => x.first), [
+        'نقدًا',
+        'PalPay',
+        'دين / آجل',
+      ]);
+      expect(byMethod.rows[1], [
+        'PalPay',
+        '1',
+        '20.00',
+        '40.8%',
+        '0.00',
+        '20.00',
+      ]);
+      expect(byMethod.footer, ['المجموع', '3', '49.00', '', '0.00', '40.00']);
+      expect(r.shares.map((x) => x.amount.agorot), [2000, 2000, 900]);
       // يوم واحد ⇒ قائمة الفواتير.
       expect(r.tables.last.rows.length, 3);
     });

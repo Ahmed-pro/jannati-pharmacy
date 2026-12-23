@@ -310,6 +310,18 @@ class MedicineImporter {
         final match = old.saleUnits
             .where((u) => u.name == units.unit)
             .firstOrNull;
+        final box = old.splitBoxUnit;
+        if (match != null &&
+            box != null &&
+            units.split != null &&
+            units.base!.name == old.unit &&
+            units.factor != box.factor) {
+          rowErrors.add(
+            'العلبة في الملف ${units.factor} ${old.unit} وفي البرنامج '
+            '${box.factor}. صحّح الملف، أو غيّرها من شاشة الصنف بزر '
+            '«إعادة التقسيم»',
+          );
+        }
         if (match != null) {
           factor = match.factor;
         } else if (old.unit == null && factor == 1) {

@@ -164,6 +164,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     split:
                         _filter == StockFilter.unsplit &&
                         can(ctx, Permission.manageInventory),
+                    showCost: can(ctx, Permission.viewPurchasePrice),
                   ),
                 );
               },
@@ -176,7 +177,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
 }
 
 class _MedicineTile extends StatelessWidget {
-  const _MedicineTile(this.s, {this.split = false});
+  const _MedicineTile(this.s, {this.split = false, this.showCost = false});
+
+  final bool showCost;
 
   /// الضغط يفتح نافذة التقسيم بدل تفاصيل الصنف.
   final bool split;
@@ -227,7 +230,16 @@ class _MedicineTile extends StatelessWidget {
               color: s.isOutOfStock ? t.colorScheme.error : null,
             ),
           ),
-          Text(Money(m.salePrice).format(), style: t.textTheme.bodySmall),
+          Text(
+            [
+              if (showCost) 'شراء ${Money(m.purchasePrice).format()}',
+              showCost
+                  ? 'بيع ${Money(m.salePrice).format()}'
+                  : Money(m.salePrice).format(),
+              if (m.packUnits != null) 'لكل ${m.unit}',
+            ].join(' • '),
+            style: t.textTheme.bodySmall,
+          ),
         ],
       ),
     );

@@ -10,6 +10,7 @@ class Report {
     required this.subtitle,
     required this.generatedAt,
     this.summary = const [],
+    this.shares = const [],
     this.tables = const [],
     this.notes = const [],
   });
@@ -20,6 +21,9 @@ class Report {
   final String subtitle;
   final DateTime generatedAt;
   final List<ReportLine> summary;
+
+  /// بطاقات على الشاشة فقط؛ نفس أرقامها في أول جدول عند التصدير.
+  final List<ReportShare> shares;
   final List<ReportTable> tables;
   final List<String> notes;
 
@@ -41,6 +45,22 @@ class ReportLine {
   final String label;
   final String value;
   final bool emphasis;
+}
+
+/// حصة طريقة دفع من المبيعات.
+class ReportShare {
+  const ReportShare({
+    required this.method,
+    required this.amount,
+    required this.detail,
+    required this.share,
+  });
+  final String method;
+  final Money amount;
+  final String detail;
+
+  /// من 0 إلى 1.
+  final double share;
 }
 
 class ReportColumn {
