@@ -13,6 +13,8 @@ import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/common.dart';
 import '../../widgets/medicine_picker.dart';
 import '../../widgets/method_picker.dart';
+import '../../widgets/payer_dialog.dart';
+import '../../../data/repo/price_tiers.dart';
 
 class _Line {
   const _Line(this.medicine, this.inputs);
@@ -42,6 +44,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   final _date = TextEditingController(text: todayLocal());
   final _paid = TextEditingController(text: '0');
   String _method = 'cash';
+  PayerInfo? _payer;
   final _lines = <_Line>[];
   bool _saving = false;
 
@@ -100,6 +103,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
           lines: [for (final l in _lines) ...l.inputs],
           paidAmount: paid,
           paidMethod: _method,
+          note: paid.isPositive ? _payer?.text : null,
         ),
       ),
     );
@@ -235,6 +239,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                       methods: paidMethods,
                       selected: _method,
                       onChanged: (m) => setState(() => _method = m),
+                      payer: _payer,
+                      onPayer: (p) => setState(() => _payer = p),
                     ),
                     const SizedBox(height: 8),
                     Builder(
@@ -284,6 +290,7 @@ class _LineSheetState extends State<_LineSheet> {
   final _expiry = TextEditingController();
   final _qty = TextEditingController();
   late final _cost = TextEditingController(text: _costOf(_unit));
+  late final _sale = TextEditingController(text: _unit.price.toPlainString());
   late final List<SaleUnit> _units = widget.medicine.medicine.saleUnits;
 
   /// الشراء غالبًا بالعلبة، فتُختار أكبر وحدة أولًا.
@@ -367,6 +374,7 @@ class _LineSheetState extends State<_LineSheet> {
                   onChanged: (u) => setState(() {
                     _unit = u!;
                     _cost.text = _costOf(u);
+                    _sale.text = u.price.toPlainString();
                   }),
                 ),
               ],
@@ -393,10 +401,19 @@ class _LineSheetState extends State<_LineSheet> {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              MoneyField(
+                controller: _sale,
+                label: _unit.name.isEmpty
+                    ? 'سعر البيع'
+                    : 'سعر البيع (${_unit.name})',
+                allowZero: false,
+              ),
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () {
                   if (!_form.currentState!.validate()) return;
+                  final sale = Money.parse(_sale.text);
                   final qty = int.parse(_qty.text);
                   // المخزون بالوحدة الأساسية، والمجموع يبقى مطابقًا لفاتورة
                   // المورد بالأغورة حتى لو لم ينقسم سعر العلبة على حباتها.
@@ -411,6 +428,9 @@ class _LineSheetState extends State<_LineSheet> {
                         expiryInput: _expiry.text,
                         qty: q,
                         unitCost: c,
+                        saleUnits: sale == _unit.price
+                            ? null
+                            : repriceUnits(_units, _unit.name, sale),
                       ),
                   ]);
                 },

@@ -7,6 +7,7 @@ import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
 import '../sections.dart';
 import '../widgets/sync_badge.dart';
+import 'activation_screen.dart';
 import 'cashbox/cashbox_screen.dart';
 import 'customers/customers_screen.dart';
 import 'dashboard_screen.dart';
@@ -106,7 +107,13 @@ class _HomeShellState extends State<HomeShell> {
       child: Scaffold(
         appBar: AppBar(title: Text(_section.label), actions: _actions()),
         drawer: _drawer(context),
-        body: _body(),
+        body: Column(
+          children: [
+            if (AppScope.of(context).license case final l?)
+              LicenseBanner(service: l),
+            Expanded(child: _body()),
+          ],
+        ),
       ),
     );
   }

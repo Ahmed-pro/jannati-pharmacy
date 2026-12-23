@@ -64,7 +64,23 @@ bool can(SessionContext ctx, Permission p) {
   return _rolePermissions[ctx.role]?.contains(p) ?? false;
 }
 
+/// صلاحيات العرض والنسخ الاحتياطي تبقى متاحة بعد انتهاء التفعيل.
+const _readOnlyAllowed = {
+  Permission.viewCosts,
+  Permission.viewCashbox,
+  Permission.viewReports,
+  Permission.backupData,
+  Permission.printerSettings,
+};
+
+/// كل عملية تسجيل أو تعديل تمر من هنا.
 void requirePermission(SessionContext ctx, Permission p) {
+  if (ctx.readOnly && !_readOnlyAllowed.contains(p)) {
+    throw const BusinessException(
+      'انتهى تفعيل التطبيق. بياناتك محفوظة للعرض، وللتسجيل أدخل كود '
+      'التفعيل من الإعدادات',
+    );
+  }
   if (!can(ctx, p)) {
     throw BusinessException('ليس لديك صلاحية: ${p.label}');
   }

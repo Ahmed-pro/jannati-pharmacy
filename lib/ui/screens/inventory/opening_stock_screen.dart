@@ -4,7 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/money.dart';
+import '../../../core/units.dart';
 import '../../../data/db/database.dart';
+import '../../../data/repo/medicines_repo.dart';
+import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
 
 /// إدخال كمية موجودة فعلًا في الصيدلية (عند بدء استخدام التطبيق).
@@ -22,18 +25,33 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
   final _batch = TextEditingController();
   final _expiry = TextEditingController();
   final _qty = TextEditingController();
-  late final _cost = TextEditingController(
-    text: Money(widget.medicine.purchasePrice).toPlainString(),
-  );
+  late final List<SaleUnit> _units = widget.medicine.saleUnits;
+
+  /// الكمية والسعران بهذه الوحدة. العلبة أولًا، والمخزون يُحسب بالأصغر.
+  late SaleUnit _pick = _units.last;
+  late final _cost = TextEditingController(text: _costOf(_pick));
+  late final _sale = TextEditingController(text: _pick.price.toPlainString());
   bool _saving = false;
 
-  /// الرصيد يُدخل بالوحدة الأساسية (أصغر وحدة تُباع).
-  String get _unit => widget.medicine.unit ?? 'الوحدة';
+  String get _unit => _pick.name.isEmpty ? 'الوحدة' : _pick.name;
+  String _costOf(SaleUnit u) =>
+      Money(widget.medicine.purchasePrice).times(u.factor).toPlainString();
+
+  @override
+  void dispose() {
+    for (final c in [_batch, _expiry, _qty, _cost, _sale]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
+    final f = _pick.factor;
+    final cost = Money.parse(_cost.text);
+    final sale = Money.parse(_sale.text);
     setState(() => _saving = true);
     final ok = await runGuarded(
       context,
@@ -42,8 +60,11 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
         medicineId: widget.medicine.id,
         batchNo: _batch.text,
         expiryInput: _expiry.text,
-        qty: int.parse(_qty.text),
-        unitCost: Money.parse(_cost.text),
+        qty: int.parse(_qty.text) * f,
+        unitCost: Money((cost.agorot * 2 + f) ~/ (f * 2)),
+        saleUnits: sale == _pick.price
+            ? null
+            : repriceUnits(_units, _pick.name, sale),
       ),
     );
     if (!mounted) return;
@@ -95,6 +116,29 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
               },
             ),
             const SizedBox(height: 12),
+            if (_units.length > 1) ...[
+              DropdownButtonFormField<SaleUnit>(
+                initialValue: _pick,
+                decoration: const InputDecoration(labelText: 'الكمية بوحدة'),
+                items: [
+                  for (final u in _units)
+                    DropdownMenuItem(
+                      value: u,
+                      child: Text(
+                        u.factor == 1
+                            ? u.name
+                            : '${u.name} (${u.factor} ${_units.first.name})',
+                      ),
+                    ),
+                ],
+                onChanged: (u) => setState(() {
+                  _pick = u!;
+                  _cost.text = _costOf(u);
+                  _sale.text = u.price.toPlainString();
+                }),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               controller: _qty,
               keyboardType: TextInputType.number,
@@ -113,6 +157,14 @@ class _OpeningStockScreenState extends State<OpeningStockScreen> {
               label: widget.medicine.unit == null
                   ? 'تكلفة الوحدة *'
                   : 'تكلفة الواحدة ($_unit) *',
+            ),
+            const SizedBox(height: 12),
+            MoneyField(
+              controller: _sale,
+              label: widget.medicine.unit == null
+                  ? 'سعر البيع *'
+                  : 'سعر البيع ($_unit) *',
+              allowZero: false,
             ),
             const SizedBox(height: 24),
             FilledButton(

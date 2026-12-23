@@ -9,6 +9,7 @@ import '../../../data/db/database.dart';
 import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/common.dart';
 import '../../widgets/method_picker.dart';
+import '../../widgets/payer_dialog.dart';
 import '../purchases/purchase_form_screen.dart';
 import 'supplier_form_screen.dart';
 
@@ -174,12 +175,12 @@ class SupplierDetailScreen extends StatelessWidget {
   Future<void> _pay(BuildContext context, Supplier sup, Money due) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final result = await showDialog<(Money, String)>(
+    final result = await showDialog<(Money, String, String?)>(
       context: context,
       builder: (_) => _PaymentDialog(due: due),
     );
     if (result == null || !context.mounted) return;
-    final (amount, method) = result;
+    final (amount, method, note) = result;
     if (!await confirmDialog(
       context,
       title: 'تأكيد الدفعة',
@@ -197,6 +198,7 @@ class SupplierDetailScreen extends StatelessWidget {
         supplierId: sup.id,
         amount: amount,
         method: method,
+        note: note,
       ),
     );
     if (ok && context.mounted) showSuccess(context, 'تم تسجيل الدفعة');
@@ -215,6 +217,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   final _form = GlobalKey<FormState>();
   late final _amount = TextEditingController(text: widget.due.toPlainString());
   String _method = 'cash';
+  PayerInfo? _payer;
 
   @override
   Widget build(BuildContext context) {
@@ -238,6 +241,8 @@ class _PaymentDialogState extends State<_PaymentDialog> {
                 methods: paidMethods,
                 selected: _method,
                 onChanged: (m) => setState(() => _method = m),
+                payer: _payer,
+                onPayer: (p) => setState(() => _payer = p),
               ),
             ],
           ),
@@ -252,7 +257,11 @@ class _PaymentDialogState extends State<_PaymentDialog> {
           style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
           onPressed: () {
             if (!_form.currentState!.validate()) return;
-            Navigator.pop(context, (Money.parse(_amount.text), _method));
+            Navigator.pop(context, (
+              Money.parse(_amount.text),
+              _method,
+              _payer?.text,
+            ));
           },
           child: const Text('متابعة'),
         ),

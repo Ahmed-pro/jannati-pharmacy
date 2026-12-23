@@ -6,6 +6,7 @@ import '../../core/money.dart';
 import '../../core/payment_methods.dart';
 import 'common.dart';
 import 'method_picker.dart';
+import 'payer_dialog.dart';
 
 /// نتيجة نموذج الدفعة.
 class PaymentInput {
@@ -75,6 +76,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
   );
   final _note = TextEditingController();
   late String _method = widget.methods.first;
+  PayerInfo? _payer;
 
   @override
   void dispose() {
@@ -108,6 +110,8 @@ class _PaymentDialogState extends State<_PaymentDialog> {
                   methods: widget.methods,
                   selected: _method,
                   onChanged: (m) => setState(() => _method = m),
+                  payer: _payer,
+                  onPayer: (p) => setState(() => _payer = p),
                 ),
               ],
               if (widget.withNote) ...[
@@ -145,7 +149,7 @@ class _PaymentDialogState extends State<_PaymentDialog> {
               PaymentInput(
                 Money.parse(_amount.text),
                 _method,
-                note.isEmpty ? null : note,
+                PayerInfo.join(note, _payer),
               ),
             );
           },

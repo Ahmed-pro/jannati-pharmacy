@@ -15,6 +15,7 @@ import 'cashbox_service.dart';
 import 'customers_repo.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
+import 'price_tiers.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
 import 'stock_service.dart';
 import 'user_names.dart';
@@ -26,7 +27,11 @@ class SaleLineRequest {
     required this.unitPrice,
     this.saleUnit,
     this.factor = 1,
+    this.priceKey,
   });
+
+  /// الكمية التي يُصرف منها السطر (PriceTier.key)، null = أي كمية.
+  final String? priceKey;
   final String medicineId;
 
   /// العدد بوحدة البيع المختارة، و[unitPrice] سعر الواحدة منها.
@@ -68,7 +73,11 @@ class SaleResult {
     this.invoiceId,
     this.invoiceNo, {
     this.alreadyPosted = false,
+    this.priceNotices = const [],
   });
+
+  /// أدوية خلصت كميتها بسعر وانتقل بيعها لسعر آخر، جاهزة للعرض.
+  final List<String> priceNotices;
   final String invoiceId;
   final String invoiceNo;
   final bool alreadyPosted;
@@ -207,7 +216,7 @@ class SalesService {
     if (r.discount.isPositive) requirePermission(ctx, Permission.giveDiscount);
 
     // دمج الأسطر المكررة لنفس الصنف ونفس الوحدة.
-    final merged = <(String, String?, int), SaleLineRequest>{};
+    final merged = <(String, String?, int, String?), SaleLineRequest>{};
     for (final l in r.lines) {
       if (l.qty <= 0) {
         throw const BusinessException('الكمية يجب أن تكون أكبر من صفر');
@@ -216,7 +225,7 @@ class SalesService {
         throw const BusinessException('السعر غير صحيح');
       }
       if (l.factor <= 0) throw const BusinessException('وحدة البيع غير صحيحة');
-      final key = (l.medicineId, l.saleUnit, l.factor);
+      final key = (l.medicineId, l.saleUnit, l.factor, l.priceKey);
       final prev = merged[key];
       if (prev != null && prev.unitPrice != l.unitPrice) {
         throw const BusinessException('نفس الصنف مكرر بسعرين مختلفين');
@@ -227,6 +236,7 @@ class SalesService {
         unitPrice: l.unitPrice,
         saleUnit: l.saleUnit,
         factor: l.factor,
+        priceKey: l.priceKey,
       );
     }
 
@@ -244,7 +254,14 @@ class SalesService {
       final plan = <(Medicine, SaleLineRequest, List<Allocation>)>[];
       // ما حجزته أسطر سابقة لنفس الصنف بوحدة أخرى (علبة ثم حبة مثلًا).
       final taken = <String, int>{};
-      for (final l in merged.values) {
+      final policy = await PricePolicy.load(db);
+      final stockBefore = <String, (Medicine, List<BatchStock>)>{};
+      // سطر من كمية محددة أولًا، ثم ما يُصرف من أي كمية.
+      final ordered = [
+        ...merged.values.where((l) => l.priceKey != null),
+        ...merged.values.where((l) => l.priceKey == null),
+      ];
+      for (final l in ordered) {
         final med = await medicines.get(l.medicineId);
         // قُسمت العلبة بعد وضع الصنف في السلة: معنى الوحدة تغيّر.
         if (l.saleUnit != null &&
@@ -260,20 +277,36 @@ class SalesService {
           l.medicineId,
           onlyAvailable: true,
         );
-        List<Allocation> alloc;
-        try {
-          alloc = allocateFefo(
-            [
-              for (final b in batches)
-                b.withQty(b.qty - (taken[b.batchId] ?? 0)),
-            ],
-            l.baseQty,
-            today,
+        final usable = [
+          for (final b in batches)
+            if (b.expiryDate.compareTo(today) >= 0) b,
+        ];
+        stockBefore[med.id] ??= (med, usable);
+        final tiers = priceTiers(med, usable, policy);
+        final from = l.priceKey == null || tiers.length == 1
+            ? tiers
+            : tiers.where((t) => t.key == l.priceKey).toList();
+        if (from.isEmpty && tiers.isNotEmpty) {
+          throw BusinessException(
+            'تغيّر سعر "${med.tradeName}". احذفه من السلة وأضفه من جديد',
           );
+        }
+        final alloc = <Allocation>[];
+        try {
+          var left = l.baseQty;
+          for (final t in from) {
+            final free = [
+              for (final b in t.batches)
+                b.withQty(b.qty - (taken[b.batchId] ?? 0)),
+            ];
+            final has = free.fold(0, (s, b) => s + (b.qty > 0 ? b.qty : 0));
+            final n = left < has ? left : has;
+            if (n > 0) alloc.addAll(allocateFefo(free, n, today));
+            left -= n;
+          }
+          if (left > 0) throw StateError('insufficient');
         } on StateError {
-          final sellable = batches
-              .where((b) => b.expiryDate.compareTo(today) >= 0)
-              .fold(0, (s, b) => s + b.qty);
+          final sellable = from.fold(0, (s, t) => s + t.qty);
           throw BusinessException(
             'الكمية الصالحة للبيع من "${med.tradeName}" هي '
             '${describeQty(sellable, med.saleUnits)} فقط',
@@ -410,8 +443,42 @@ class SalesService {
           if (r.discount.isPositive) 'discount': r.discount.agorot,
         },
       );
-      return SaleResult(r.id, invoiceNo);
+      final notices = [
+        for (final (med, before) in stockBefore.values)
+          ?await _afterStockChange(ctx, med, before, taken, policy),
+      ];
+      return SaleResult(r.id, invoiceNo, priceNotices: notices);
     });
+  }
+
+  /// بعد البيع: إن خلصت الكمية على السعر الحالي يعيد تنبيهًا بالسعر التالي،
+  /// وإن لم تبقَ كمية بسعر البطاقة يصبح السعر التالي هو سعر البطاقة.
+  Future<String?> _afterStockChange(
+    SessionContext ctx,
+    Medicine med,
+    List<BatchStock> before,
+    Map<String, int> taken,
+    PricePolicy policy,
+  ) async {
+    if (priceGroups(med, before).length < 2) return null;
+    final after = [
+      for (final b in before) b.withQty(b.qty - (taken[b.batchId] ?? 0)),
+    ];
+    final left = priceGroups(med, after);
+    if (left.isEmpty) return null;
+    final was = priceTiers(med, before, policy).first;
+    final now = priceTiers(med, after, policy).first;
+    final card = encodePackUnits(med.saleUnits);
+    if (left.every((g) => g.key != card)) {
+      await medicines.writePrices(
+        ctx,
+        await medicines.get(med.id),
+        policy == PricePolicy.newFirst ? left.last.units : left.first.units,
+      );
+    }
+    if (encodePackUnits(was.units) == encodePackUnits(now.units)) return null;
+    return '«${med.tradeName}»: خلصت الكمية على سعر ${was.label}. '
+        'من الآن تبيع بسعر ${now.label}.';
   }
 
   /// إلغاء فاتورة بيع: الفاتورة تبقى، ويُضاف سجل إلغاء وعكس للحركات والدفعات.
@@ -530,6 +597,7 @@ class SalesService {
       .customSelect(
         '$_summarySql WHERE i.created_at >= ?1 AND i.created_at < ?2 '
         "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4 "
+        "OR IFNULL(i.note, '') LIKE ?4 "
         "OR IFNULL($_seller, '') LIKE ?4) "
         'ORDER BY i.created_at DESC',
         variables: [

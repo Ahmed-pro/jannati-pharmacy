@@ -134,8 +134,12 @@ void main() {
     await tester.tap(find.text('حبة أو شريط'));
     await go(tester);
     await tester.enterText(
-      find.widgetWithText(TextField, 'كم حبة بالعلبة؟'),
-      '20',
+      find.widgetWithText(TextField, 'كم شريط بالعلبة؟'),
+      '2',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'كم حبة بالشريط؟'),
+      '10',
     );
     await go(tester);
     expect(find.text('المخزون: 2 علبة = 40 حبة'), findsOneWidget);

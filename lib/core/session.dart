@@ -5,7 +5,11 @@ class SessionContext {
     required this.deviceId,
     this.role = 'cashier',
     this.permissions,
+    this.readOnly = false,
   });
+
+  /// انتهى تفعيل التطبيق: العرض مسموح والتسجيل ممنوع.
+  final bool readOnly;
 
   final String userId;
   final String deviceId;
@@ -24,7 +28,12 @@ extension SessionContextCopy on SessionContext {
     deviceId: deviceId,
     role: role,
     permissions: permissions,
+    readOnly: readOnly,
   );
-  SessionContext withRole(String role) =>
-      SessionContext(userId: userId, deviceId: deviceId, role: role);
+  SessionContext withRole(String role) => SessionContext(
+    userId: userId,
+    deviceId: deviceId,
+    role: role,
+    readOnly: readOnly,
+  );
 }

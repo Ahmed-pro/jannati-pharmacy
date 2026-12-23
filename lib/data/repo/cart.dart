@@ -13,13 +13,26 @@ class CartLine {
     required this.available,
     this.unit,
     this.factor = 1,
+    this.priceKey,
+    this.tierQty,
   });
 
   /// الوحدة الأساسية مفتاحها معرّف الصنف؛ كل وحدة أكبر لها سطر مستقل.
-  static String keyOf(String medicineId, String? unit, int factor) =>
-      factor == 1 ? medicineId : '$medicineId|$unit|$factor';
+  /// ونفس الوحدة بسعرين (كمية قديمة وجديدة) سطران.
+  static String keyOf(
+    String medicineId,
+    String? unit,
+    int factor, [
+    String? priceKey,
+  ]) =>
+      '${factor == 1 ? medicineId : '$medicineId|$unit|$factor'}'
+      '${priceKey == null ? '' : '|$priceKey'}';
 
-  String get key => keyOf(medicineId, unit, factor);
+  String get key => keyOf(medicineId, unit, factor, priceKey);
+
+  /// أي سعر من أسعار الصنف (PriceTier.key)، وكم كميته بالوحدة الأساسية.
+  final String? priceKey;
+  final int? tierQty;
 
   final String medicineId;
 
@@ -79,11 +92,18 @@ class Cart extends ChangeNotifier {
     int qty = 1,
     String? unit,
     int factor = 1,
+    String? priceKey,
+    int? tierQty,
   }) {
-    final key = CartLine.keyOf(medicineId, unit, factor);
+    final key = CartLine.keyOf(medicineId, unit, factor, priceKey);
     final existing = _lines.where((l) => l.key == key).firstOrNull;
     final newQty = (existing?.qty ?? 0) + qty;
     if (_reserved(medicineId, exceptKey: key) + newQty * factor > available) {
+      return false;
+    }
+    if (tierQty != null &&
+        reservedAt(medicineId, priceKey, exceptKey: key) + newQty * factor >
+            tierQty) {
       return false;
     }
     if (existing != null) {
@@ -99,6 +119,8 @@ class Cart extends ChangeNotifier {
           available: available,
           unit: unit,
           factor: factor,
+          priceKey: priceKey,
+          tierQty: tierQty,
         ),
       );
     }
@@ -112,9 +134,26 @@ class Cart extends ChangeNotifier {
       .where((l) => l.medicineId == medicineId && l.key != exceptKey)
       .fold(0, (s, l) => s + l.baseQty);
 
+  /// كل ما في السلة من الصنف، وما فيها منه بسعر معيّن.
+  int reservedOf(String medicineId) => _reserved(medicineId, exceptKey: '');
+  int reservedAt(String medicineId, String? priceKey, {String? exceptKey}) =>
+      _lines
+          .where(
+            (l) =>
+                l.medicineId == medicineId &&
+                l.priceKey == priceKey &&
+                l.key != exceptKey,
+          )
+          .fold(0, (s, l) => s + l.baseQty);
+
   /// أكبر عدد يمكن بيعه من هذا السطر بوحدته.
-  int maxQty(CartLine l) =>
-      (l.available - _reserved(l.medicineId, exceptKey: l.key)) ~/ l.factor;
+  int maxQty(CartLine l) {
+    final all = l.available - _reserved(l.medicineId, exceptKey: l.key);
+    final tier = l.tierQty == null
+        ? all
+        : l.tierQty! - reservedAt(l.medicineId, l.priceKey, exceptKey: l.key);
+    return (tier < all ? tier : all) ~/ l.factor;
+  }
 
   bool setQty(String key, int qty) {
     final l = _lines.firstWhere((l) => l.key == key);

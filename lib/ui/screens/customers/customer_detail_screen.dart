@@ -142,6 +142,7 @@ class CustomerDetailScreen extends StatelessWidget {
         customerId: c.id,
         amount: p.amount,
         method: p.method,
+        note: p.note,
         electronicConfirmed: confirmed,
       ),
     );

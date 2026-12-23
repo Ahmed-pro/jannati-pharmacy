@@ -8,6 +8,13 @@ void main() {
       expect(Money.parse('12.5').agorot, 1250);
       expect(Money.parse('12.50').agorot, 1250);
       expect(Money.parse('0.05').agorot, 5);
+      expect(Money.parse('.5').agorot, 50);
+      expect(Money.parse('12.').agorot, 1200);
+      expect(Money.parse('0.5').agorot, 50);
+      expect(Money.parse('0,25').agorot, 25);
+      expect(Money.parse('0.125').agorot, 13);
+      expect(Money.parse('0.999').agorot, 100);
+      expect(Money.parse('٠٫٠٧').agorot, 7);
       expect(Money.parse(' 1٬234.99 ₪ ').agorot, 123499);
     });
 
@@ -18,16 +25,7 @@ void main() {
     });
 
     test('يرفض المدخلات غير الصالحة', () {
-      for (final bad in [
-        '',
-        'abc',
-        '1.234',
-        '1..2',
-        '.5',
-        '-5',
-        '1e3',
-        '12.',
-      ]) {
+      for (final bad in ['', 'abc', '1.234', '1..2', '-5', '1e3', '.']) {
         expect(Money.tryParse(bad), isNull, reason: bad);
       }
       expect(Money.tryParse('-5', allowNegative: true)?.agorot, -500);

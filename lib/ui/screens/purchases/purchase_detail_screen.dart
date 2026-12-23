@@ -56,6 +56,8 @@ class PurchaseDetailScreen extends StatelessWidget {
                         ),
                       InfoRow('الإجمالي', p.total.format(), bold: true),
                       InfoRow('المدفوع', p.paid.format()),
+                      if (p.invoice.note != null)
+                        InfoRow('الدفع باسم', p.invoice.note!),
                       if (!p.voided)
                         InfoRow('المتبقي', p.remaining.format(), bold: true),
                       InfoRow('أُدخلت في', formatDateTime(p.invoice.createdAt)),

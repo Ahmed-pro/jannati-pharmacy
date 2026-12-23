@@ -390,18 +390,18 @@ class CustomersRepo {
         .customSelect(
           '''
       SELECT created_at AS at, 0 AS ord, 'invoice' AS kind, total AS amount,
-             id AS src, invoice_no AS ref, 0 AS reversed,
+             id AS src, invoice_no AS ref, NULL AS who, 0 AS reversed,
              ${userNameSql('sales_invoices.created_by')} AS by_name
         FROM sales_invoices WHERE customer_id = ?1 AND payment_method = 'credit'
       UNION ALL
-      SELECT v.created_at, 2, 'void', i.total, i.id, i.invoice_no, 0,
+      SELECT v.created_at, 2, 'void', i.total, i.id, i.invoice_no, NULL, 0,
              ${userNameSql('v.created_by')}
         FROM sales_invoice_voids v JOIN sales_invoices i ON i.id = v.invoice_id
        WHERE i.customer_id = ?1 AND i.payment_method = 'credit'
       UNION ALL
       SELECT p.created_at, CASE WHEN p.purpose = 'reversal' THEN 3 ELSE 1 END,
              CASE WHEN p.purpose = 'reversal' THEN 'reversal' ELSE 'collection' END,
-             p.amount, p.id, p.method,
+             p.amount, p.id, p.method, p.note,
              EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id),
              ${userNameSql('p.created_by')}
         FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id
@@ -419,10 +419,15 @@ class CustomersRepo {
       final amount = Money(r.read<int>('amount'));
       final kind = r.read<String>('kind');
       final ref = r.readNullable<String>('ref');
+      final who = r.readNullable<String>('who');
       final (desc, debit) = switch (kind) {
         'invoice' => ('فاتورة آجلة رقم $ref', true),
         'void' => ('إلغاء فاتورة رقم $ref', false),
-        'collection' => ('تحصيل (${paymentMethodLabels[ref] ?? ref})', false),
+        'collection' => (
+          'تحصيل (${paymentMethodLabels[ref] ?? ref})'
+              '${who == null ? '' : ' – $who'}',
+          false,
+        ),
         _ => ('عكس تحصيل (${paymentMethodLabels[ref] ?? ref})', true),
       };
       bal = debit ? bal + amount : bal - amount;

@@ -261,11 +261,11 @@ class SuppliersRepo {
         .customSelect(
           '''
       SELECT created_at AS at, 0 AS ord, 'purchase' AS kind, total AS amount,
-             id AS src, supplier_invoice_no AS ref,
+             id AS src, supplier_invoice_no AS ref, NULL AS who,
              ${userNameSql('purchase_invoices.created_by')} AS by_name
         FROM purchase_invoices WHERE supplier_id = ?1
       UNION ALL
-      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no,
+      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no, NULL,
              ${userNameSql('v.created_by')}
         FROM purchase_invoice_voids v
         JOIN purchase_invoices p ON p.id = v.purchase_invoice_id
@@ -273,7 +273,7 @@ class SuppliersRepo {
       UNION ALL
       SELECT created_at, CASE WHEN direction = 'out' THEN 1 ELSE 3 END,
              CASE WHEN direction = 'out' THEN 'payment' ELSE 'payment_reversal' END,
-             amount, id, method, ${userNameSql('payments.created_by')}
+             amount, id, method, note, ${userNameSql('payments.created_by')}
         FROM payments WHERE party_type = 'supplier' AND party_id = ?1
       ORDER BY at, ord
     ''',
@@ -286,10 +286,15 @@ class SuppliersRepo {
       final amount = Money(r.read<int>('amount'));
       final kind = r.read<String>('kind');
       final ref = r.readNullable<String>('ref');
+      final who = r.readNullable<String>('who');
       final (desc, debit) = switch (kind) {
         'purchase' => ('فاتورة شراء${ref == null ? '' : ' رقم $ref'}', true),
         'void' => ('إلغاء فاتورة شراء${ref == null ? '' : ' رقم $ref'}', false),
-        'payment' => ('دفعة (${paymentMethodLabels[ref] ?? ref})', false),
+        'payment' => (
+          'دفعة (${paymentMethodLabels[ref] ?? ref})'
+              '${who == null ? '' : ' – $who'}',
+          false,
+        ),
         _ => ('عكس دفعة', true),
       };
       bal = debit ? bal + amount : bal - amount;

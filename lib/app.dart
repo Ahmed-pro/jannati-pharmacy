@@ -3,7 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'app_services.dart';
 import 'core/session.dart';
 import 'core/permissions.dart';
-import 'data/db/database.dart';
+import 'license/license_service.dart';
+import 'ui/screens/activation_screen.dart';
 import 'ui/screens/firebase_setup_screen.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/screens/local_setup_screen.dart';
@@ -38,13 +39,34 @@ class PharmaApp extends StatelessWidget {
           ),
           home: services.auth == null
               ? FirebaseSetupScreen(error: services.firebaseError)
-              : SignedInGate(
-                  signedOut: services.isLocal
-                      ? const LocalSignedOutGate()
-                      : const LoginScreen(),
+              : _LicenseGate(
+                  license: services.license,
+                  child: SignedInGate(
+                    signedOut: services.isLocal
+                        ? const LocalSignedOutGate()
+                        : const LoginScreen(),
+                  ),
                 ),
         ),
       ),
+    );
+  }
+}
+
+/// تثبيت جديد بلا كود لا يصل إلى أي شاشة أخرى.
+class _LicenseGate extends StatelessWidget {
+  const _LicenseGate({required this.license, required this.child});
+  final LicenseService? license;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = license;
+    if (l == null) return child;
+    return ListenableBuilder(
+      listenable: l,
+      builder: (context, _) =>
+          l.state == LicenseState.none ? ActivationScreen(service: l) : child,
     );
   }
 }
@@ -72,19 +94,25 @@ class _SessionHostState extends State<_SessionHost> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AppUser?>(
-      valueListenable: widget.services.auth!.current,
-      builder: (context, user, _) => SessionScope(
-        session: user == null || _deviceId == null
-            ? null
-            : SessionContext(
-                userId: user.id,
-                deviceId: _deviceId!,
-                role: user.role,
-                permissions: parsePermissions(user.permissions),
-              ),
-        child: widget.child,
-      ),
+    final auth = widget.services.auth!;
+    final license = widget.services.license;
+    return ListenableBuilder(
+      listenable: Listenable.merge([auth.current, license]),
+      builder: (context, _) {
+        final user = auth.current.value;
+        return SessionScope(
+          session: user == null || _deviceId == null
+              ? null
+              : SessionContext(
+                  userId: user.id,
+                  deviceId: _deviceId!,
+                  role: user.role,
+                  permissions: parsePermissions(user.permissions),
+                  readOnly: license?.isReadOnly ?? false,
+                ),
+          child: widget.child,
+        );
+      },
     );
   }
 }

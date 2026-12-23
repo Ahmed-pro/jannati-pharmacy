@@ -10,6 +10,7 @@ import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
+import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/split_box_dialog.dart';
 import 'medicine_form_screen.dart';
@@ -165,7 +166,8 @@ class MedicineDetailScreen extends StatelessWidget {
                             title: Text('تشغيلة ${b.batchNo}'),
                             subtitle: Text(
                               'الصلاحية: ${b.expiryDate}'
-                              '${showCost ? ' • التكلفة: ${b.unitCost.format()}' : ''}',
+                              '${showCost ? ' • التكلفة: ${b.unitCost.format()}' : ''}'
+                              '${st.hasPriceTiers ? '\nسعر البيع: ${PriceTier(key: null, units: unitsOfBatch(m, b), batches: const []).label}' : ''}',
                               style: TextStyle(
                                 color: expiryColor(
                                   context,

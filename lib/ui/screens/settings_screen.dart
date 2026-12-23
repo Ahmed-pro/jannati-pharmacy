@@ -7,9 +7,12 @@ import '../../auth/auth_service.dart';
 import '../../core/sfx.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
+import '../../core/permissions.dart';
 import '../../data/integrity.dart';
+import '../../data/repo/price_tiers.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
+import 'activation_screen.dart';
 import 'backup_screen.dart';
 import 'printer_settings_screen.dart';
 import 'sync_queue_screen.dart';
@@ -100,6 +103,25 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
+        if (s.license case final l?) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ListenableBuilder(
+              listenable: l,
+              builder: (context, _) => ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: const Text('تفعيل التطبيق'),
+                subtitle: Text(licenseStatusText(l)),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ActivationScreen(service: l),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
         if (s.isLocal && user.role == 'owner') ...[
           const SizedBox(height: 12),
           Card(
@@ -134,6 +156,10 @@ class SettingsScreen extends StatelessWidget {
             onTap: () => _runIntegrityCheck(context),
           ),
         ),
+        if (can(SessionScope.of(context), Permission.manageInventory)) ...[
+          const SizedBox(height: 12),
+          Card(child: _PricePolicyTile(db: s.db)),
+        ],
         const SizedBox(height: 12),
         const Card(child: ThemeModeTile()),
         const SizedBox(height: 12),
@@ -269,5 +295,60 @@ class _SoundsTileState extends State<_SoundsTile> {
       await Sounds.instance.setEnabled(widget.db, v);
       if (mounted) setState(() {});
     },
+  );
+}
+
+/// بأي سعر يُباع دواء موجود منه كمية قديمة وكمية بسعر جديد.
+class _PricePolicyTile extends StatefulWidget {
+  const _PricePolicyTile({required this.db});
+  final AppDatabase db;
+
+  @override
+  State<_PricePolicyTile> createState() => _PricePolicyTileState();
+}
+
+class _PricePolicyTileState extends State<_PricePolicyTile> {
+  PricePolicy? _policy;
+
+  @override
+  void initState() {
+    super.initState();
+    PricePolicy.load(widget.db).then((p) {
+      if (mounted) setState(() => _policy = p);
+    });
+  }
+
+  Future<void> _choose() async {
+    final p = await showDialog<PricePolicy>(
+      context: context,
+      builder: (dctx) => SimpleDialog(
+        title: const Text('دواء له أكثر من سعر: بأي سعر أبيع؟'),
+        children: [
+          for (final p in PricePolicy.values)
+            ListTile(
+              leading: Icon(
+                p == _policy
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+              ),
+              title: Text(p.label),
+              subtitle: Text(p.description),
+              onTap: () => Navigator.pop(dctx, p),
+            ),
+        ],
+      ),
+    );
+    if (p == null) return;
+    await p.save(widget.db);
+    if (mounted) setState(() => _policy = p);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: const Icon(Icons.price_change_outlined),
+    title: const Text('دواء له أكثر من سعر'),
+    subtitle: Text(_policy?.label ?? '…'),
+    trailing: const Icon(Icons.chevron_left),
+    onTap: _policy == null ? null : _choose,
   );
 }
