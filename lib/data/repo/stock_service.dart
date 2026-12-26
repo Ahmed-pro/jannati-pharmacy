@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../../core/clock.dart';
@@ -12,6 +14,7 @@ import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
+import 'price_tiers.dart';
 
 /// العمليات المخزنية اليدوية: رصيد افتتاحي، تلف، تسوية جرد.
 /// كل عملية = حركة مخزون موثقة؛ لا تعديل مباشر للكمية إطلاقًا.
@@ -29,6 +32,7 @@ class StockService {
     required String batchNo,
     required String expiryDate,
     required Money unitCost,
+    String? saleUnits,
   }) async {
     final id = newId();
     await db
@@ -43,9 +47,37 @@ class StockService {
             batchNo: batchNo,
             expiryDate: expiryDate,
             unitCost: unitCost.agorot,
+            saleUnits: Value(saleUnits),
           ),
         );
     return id;
+  }
+
+  /// كمية جديدة بسعر بيع [units]. إن بقيت كمية صالحة بالسعر القديم يُحفظ
+  /// السعر الجديد مع الكمية الجديدة وحدها، وإلا يصبح سعر البطاقة.
+  /// يعيد ما يُخزن مع التشغيلة، ويُستدعى قبل إدخالها داخل نفس المعاملة.
+  Future<String?> priceForNewStock(
+    SessionContext ctx,
+    String medicineId,
+    List<SaleUnit>? units,
+  ) async {
+    if (units == null) return null;
+    final meds = MedicinesRepo(db, clock: clock);
+    final m = await meds.get(medicineId);
+    if (units.any((u) => !u.price.isPositive)) {
+      throw BusinessException('سعر بيع "${m.tradeName}" غير صحيح');
+    }
+    final today = todayLocal();
+    final left = (await meds.batches(
+      medicineId,
+      onlyAvailable: true,
+    )).where((b) => b.expiryDate.compareTo(today) >= 0);
+    final same = encodePackUnits(units) == encodePackUnits(m.saleUnits);
+    if (left.isEmpty) {
+      if (!same) await meds.writePrices(ctx, m, units);
+      return null;
+    }
+    return same ? null : encodePackUnits(units);
   }
 
   Future<String> insertMovement(
@@ -83,6 +115,34 @@ class StockService {
     return id;
   }
 
+  /// هل عُدت تشغيلة الحركة بوحدة ما قبل آخر تقسيم للصنف؟
+  Future<bool> _countedBeforeSplit(StockMovement mv) async {
+    final split =
+        await (db.select(db.auditLog)
+              ..where(
+                (t) =>
+                    t.action.equals('medicine_split_box') &
+                    t.entityId.equals(mv.medicineId),
+              )
+              ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (split == null) return false;
+    final moves =
+        await (db.select(db.stockMovements)..where(
+              (t) => t.batchId.equals(mv.batchId) & t.note.equals(splitNote),
+            ))
+            .get();
+    // خرجت كميتها في تقسيم لاحق.
+    if (moves.any((x) => x.qtyDelta < 0)) return true;
+    final own = await _batch(mv.batchId);
+    if (own.createdAt >= split.createdAt) return false;
+    // أنشأها آخر تقسيم نفسه؟ السجلات الأقدم من 1.8 لا تذكر تشغيلاتها، وكان
+    // الصنف يُقسم فيها مرة واحدة.
+    final made = (jsonDecode(split.details ?? '{}') as Map)['batches'] as List?;
+    return made == null ? moves.isEmpty : !made.contains(mv.batchId);
+  }
+
   /// عكس حركة مخزون (يُستخدم عند إلغاء الفواتير).
   Future<String> reverseMovement(
     SessionContext ctx,
@@ -94,36 +154,11 @@ class StockService {
     final m = await (db.select(
       db.medicines,
     )..where((t) => t.id.equals(original.medicineId))).getSingle();
-    if (m.packUnits != null) {
-      final split =
-          await (db.select(db.auditLog)
-                ..where(
-                  (t) =>
-                      t.action.equals('medicine_split_box') &
-                      t.entityId.equals(m.id),
-                )
-                ..limit(1))
-              .getSingleOrNull();
-      final after = split == null
-          ? null
-          : await (db.select(db.stockMovements)
-                  ..where(
-                    (t) =>
-                        t.batchId.equals(original.batchId) &
-                        t.note.equals(splitNote) &
-                        t.qtyDelta.isBiggerThanValue(0),
-                  )
-                  ..limit(1))
-                .getSingleOrNull();
-      if (split != null && after == null) {
-        final own = await _batch(original.batchId);
-        if (own.createdAt < split.createdAt) {
-          throw BusinessException(
-            '"${m.tradeName}" قُسمت علبته بعد هذه الفاتورة، فلا يمكن إلغاؤها. '
-            'صحّح الكمية بتسوية جرد من شاشة الصنف',
-          );
-        }
-      }
+    if (m.packUnits != null && await _countedBeforeSplit(original)) {
+      throw BusinessException(
+        '"${m.tradeName}" قُسمت علبته بعد هذه الفاتورة، فلا يمكن إلغاؤها. '
+        'صحّح الكمية بتسوية جرد من شاشة الصنف',
+      );
     }
     return insertMovement(
       ctx,
@@ -147,6 +182,7 @@ class StockService {
     required String expiryInput,
     required int qty,
     required Money unitCost,
+    List<SaleUnit>? saleUnits,
   }) async {
     requirePermission(ctx, Permission.manageInventory);
     final expiry = parseExpiry(expiryInput);
@@ -159,12 +195,14 @@ class StockService {
     if (unitCost.isNegative) throw const BusinessException('التكلفة غير صحيحة');
     final bn = requireText(batchNo, 'رقم التشغيلة');
     return db.transaction(() async {
+      final own = await priceForNewStock(ctx, medicineId, saleUnits);
       final batchId = await insertBatch(
         ctx,
         medicineId: medicineId,
         batchNo: bn,
         expiryDate: expiry,
         unitCost: unitCost,
+        saleUnits: own,
       );
       await insertMovement(
         ctx,
@@ -280,6 +318,47 @@ class StockService {
     Money? piecePrice,
     int? strips,
     Money? stripPrice,
+  }) => _split(
+    ctx,
+    medicineId: medicineId,
+    pieces: pieces,
+    piecePrice: piecePrice,
+    strips: strips,
+    stripPrice: stripPrice,
+    again: false,
+  );
+
+  /// يغيّر تقسيم صنف مقسّم، ويحوّل كمياته وتكلفتها وأسعارها بنفس الطريقة.
+  /// [counted] الكمية الصحيحة لكل تشغيلة بالوحدة الجديدة إن عدّلها المستخدم،
+  /// والباقي حسب [resplitQty].
+  Future<void> resplitBox(
+    SessionContext ctx, {
+    required String medicineId,
+    int? pieces,
+    Money? piecePrice,
+    int? strips,
+    Money? stripPrice,
+    Map<String, int> counted = const {},
+  }) => _split(
+    ctx,
+    medicineId: medicineId,
+    pieces: pieces,
+    piecePrice: piecePrice,
+    strips: strips,
+    stripPrice: stripPrice,
+    counted: counted,
+    again: true,
+  );
+
+  Future<void> _split(
+    SessionContext ctx, {
+    required String medicineId,
+    required int? pieces,
+    required Money? piecePrice,
+    required int? strips,
+    required Money? stripPrice,
+    required bool again,
+    Map<String, int> counted = const {},
   }) async {
     requirePermission(ctx, Permission.manageInventory);
     final meds = MedicinesRepo(db, clock: clock);
@@ -295,15 +374,36 @@ class StockService {
     if (byPiece && byStrip && (strips < 1 || pieces % strips != 0)) {
       throw const BusinessException('عدد الحبات لا ينقسم على عدد الشرائط');
     }
+    if (counted.values.any((q) => q < 0)) {
+      throw const BusinessException('الكمية لا يمكن أن تكون سالبة');
+    }
     await db.transaction(() async {
       final m = await meds.get(medicineId);
-      if (!m.canSplitBox) {
-        throw const BusinessException('هذا الصنف مقسّم أو لا يُباع بالعلبة');
+      if (again ? !m.canResplitBox : !m.canSplitBox) {
+        throw BusinessException(
+          again
+              ? 'هذا الصنف غير مقسّم من علبة'
+              : 'هذا الصنف مقسّم أو لا يُباع بالعلبة',
+        );
       }
-      final batches = await meds.batches(medicineId);
+      final from = again ? m.splitBoxUnit!.factor : 1;
+      // سعر العلبة ثابت، ومنه تُحسب بقية الأسعار.
+      final cardBox = again ? m.splitBoxUnit!.price : Money(m.salePrice);
+      final batches = await meds.batches(medicineId)
+        // بترتيب دخولها، فيبقى القديم قديمًا بعد التقسيم.
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final base = byPiece
+          ? SaleUnit(name: m.pieceName, factor: 1, price: piecePrice)
+          : SaleUnit(name: 'شريط', factor: 1, price: stripPrice!);
+      final packs = [
+        if (byPiece && byStrip)
+          SaleUnit(name: 'شريط', factor: pieces ~/ strips, price: stripPrice),
+        SaleUnit(name: 'علبة', factor: factor, price: cardBox),
+      ];
       if (batches.any((b) => b.qty < 0)) {
         throw const BusinessException('سوِّ الرصيد السالب لهذا الصنف أولًا');
       }
+      final made = <String>[];
       for (final b in batches.where((b) => b.qty > 0)) {
         await insertMovement(
           ctx,
@@ -314,20 +414,37 @@ class StockService {
           unitCost: b.unitCost,
           note: splitNote,
         );
-        final cost = Money((b.unitCost.agorot * 2 + factor) ~/ (factor * 2));
+        final qty =
+            counted[b.batchId] ??
+            resplitQty(
+              b.qty,
+              from,
+              factor,
+              sameBase: again && base.name == m.unit,
+            );
+        if (qty == 0) continue;
+        final own = unitsOfBatch(m, b);
+        final box = again
+            ? own.firstWhere((u) => u.name == 'علبة').price
+            : own.single.price;
+        final cost = rescaleCost(b.unitCost, from, factor);
         final id = await insertBatch(
           ctx,
           medicineId: medicineId,
           batchNo: b.batchNo,
           expiryDate: b.expiryDate,
           unitCost: cost,
+          saleUnits: box == cardBox
+              ? null
+              : encodePackUnits(repriceUnits([base, ...packs], 'علبة', box)),
         );
+        made.add(id);
         await insertMovement(
           ctx,
           medicineId: medicineId,
           batchId: id,
           type: 'adjustment',
-          qtyDelta: b.qty * factor,
+          qtyDelta: qty,
           unitCost: cost,
           note: splitNote,
         );
@@ -335,22 +452,17 @@ class StockService {
       await meds.writeSplit(
         ctx,
         m,
+        from: from,
         factor: factor,
-        base: byPiece
-            ? SaleUnit(name: 'حبة', factor: 1, price: piecePrice)
-            : SaleUnit(name: 'شريط', factor: 1, price: stripPrice!),
-        packs: [
-          if (byPiece && byStrip)
-            SaleUnit(name: 'شريط', factor: pieces ~/ strips, price: stripPrice),
-          SaleUnit(name: 'علبة', factor: factor, price: Money(m.salePrice)),
-        ],
+        base: base,
+        packs: packs,
       );
       await audit.log(
         ctx,
         'medicine_split_box',
         entityTable: 'medicines',
         entityId: medicineId,
-        details: {'factor': factor},
+        details: {'factor': factor, if (again) 'from': from, 'batches': made},
       );
     });
   }

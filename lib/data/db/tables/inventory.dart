@@ -34,6 +34,10 @@ class Medicines extends Table with RecordColumns, MasterColumns {
   IntColumn get minStock => integer().withDefault(const Constant(0))();
   BoolColumn get allowDiscount => boolean().withDefault(const Constant(true))();
 
+  /// متى حُدد سعر البيع يدويًا من بطاقة الصنف: يلغي أسعار التشغيلات الأقدم
+  /// (أُضيف في نسخة الجداول 5).
+  IntColumn get priceSetAt => integer().nullable()();
+
   @override
   List<String> get customConstraints => [
     'CHECK (purchase_price >= 0)',
@@ -54,6 +58,10 @@ class Batches extends Table with RecordColumns {
 
   /// تكلفة الوحدة بالأغورة.
   IntColumn get unitCost => integer()();
+
+  /// أسعار بيع هذه الكمية إن اختلفت عن بطاقة الصنف، بصيغة [packUnits] ومعها
+  /// الوحدة الأساسية. null = سعر البطاقة (أُضيف في نسخة الجداول 5).
+  TextColumn get saleUnits => text().nullable()();
 
   @override
   List<String> get customConstraints => [

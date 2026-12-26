@@ -1,17 +1,23 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../app_services.dart';
+import '../../../core/payment_methods.dart';
 import '../../../data/reports/report.dart';
+import '../../../data/reports/report_xlsx.dart';
 import '../../../data/reports/reports_service.dart';
 import '../../../printing/pdf_fonts.dart';
 import '../../../printing/print_settings.dart';
 import '../../../printing/report_pdf.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/common.dart';
+import '../../widgets/method_picker.dart';
 
 /// يعرض التقرير على الشاشة، مع تصديره PDF أو طباعته.
 class ReportViewScreen extends StatefulWidget {
@@ -72,6 +78,18 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
     if (mounted) setState(() => _busy = false);
   }
 
+  Future<void> _excel(Report r) async {
+    setState(() => _busy = true);
+    await runGuarded(context, () async {
+      final f = File(p.join(Directory.systemTemp.path, r.xlsxName));
+      await f.writeAsBytes(reportToXlsx(r), flush: true);
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(f.path)], subject: r.title),
+      );
+    });
+    if (mounted) setState(() => _busy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<Report>(
@@ -94,6 +112,11 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
                   tooltip: 'مشاركة PDF',
                   icon: const Icon(Icons.picture_as_pdf_outlined),
                   onPressed: _busy ? null : () => _export(r, print: false),
+                ),
+                IconButton(
+                  tooltip: 'مشاركة Excel',
+                  icon: const Icon(Icons.table_view_outlined),
+                  onPressed: _busy ? null : () => _excel(r),
                 ),
                 IconButton(
                   tooltip: 'طباعة',
@@ -147,6 +170,14 @@ class ReportBody extends StatelessWidget {
               ),
             ),
           ),
+        if (r.shares.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text('مجموع كل طريقة دفع', style: t.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Card(
+            child: Column(children: [for (final x in r.shares) _ShareTile(x)]),
+          ),
+        ],
         for (final table in r.tables) ...[
           const SizedBox(height: 12),
           Text(table.title, style: t.textTheme.titleMedium),
@@ -214,6 +245,57 @@ class ReportBody extends StatelessWidget {
         ],
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+/// طريقة دفع: مجموعها وعدد فواتيرها وحصتها من المبيعات.
+class _ShareTile extends StatelessWidget {
+  const _ShareTile(this.x);
+  final ReportShare x;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Row(
+        children: [
+          CircleAvatar(child: Icon(methodIcons[x.method], size: 20)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        paymentMethodLabels[x.method] ?? x.method,
+                        style: t.textTheme.titleMedium,
+                      ),
+                    ),
+                    Text(
+                      x.amount.format(),
+                      style: t.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  value: x.share,
+                  minHeight: 6,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                const SizedBox(height: 4),
+                Text(x.detail, style: t.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

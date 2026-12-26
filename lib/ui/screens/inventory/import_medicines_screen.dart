@@ -7,7 +7,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../app_services.dart';
 import '../../../data/import/medicine_import.dart';
+import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
+import 'inventory_screen.dart';
 
 /// استيراد الأدوية من ملف Excel حسب النموذج.
 class ImportMedicinesScreen extends StatefulWidget {
@@ -68,7 +70,32 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
     setState(() => _busy = false);
     if (ok) {
       showSuccess(context, 'تم استيراد ${plan.rows.length} صنف');
-      Navigator.of(context).pop();
+      final left = await AppScope.of(context).medicines
+          .watchStock(filter: StockFilter.unsplit)
+          .first;
+      if (!mounted) return;
+      final split =
+          left.isNotEmpty &&
+          await confirmDialog(
+            context,
+            title: 'كم شريط وكم حبة؟',
+            message:
+                'عندك أدوية بالعلبة بدون تقسيم. تحدد الآن كم شريط بالعلبة '
+                'وكم حبة بالشريط؟ الأسعار تُحسب وحدها.',
+            confirm: 'أحدد الآن',
+          );
+      if (!mounted) return;
+      final nav = Navigator.of(context)..pop();
+      if (split) {
+        nav.push(
+          MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('أدوية بدون تقسيم')),
+              body: const InventoryScreen(initialFilter: StockFilter.unsplit),
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -86,7 +113,8 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
             '2. اكتب أدويتك سطرًا لكل صنف (احذف سطري المثال).\n'
             '3. السعر والكمية لنفس «نوع الوحدة»: علبة سعرها 47 وعندك منها 3 '
             'تكتب الكمية 3، وليس عدد الحبات.\n'
-            '4. إن كنت تبيع بالشريط أو الحبة، اكتب عددها في العلبة وسعر بيعها.\n'
+            '4. اكتب كم شريط بالعلبة وكم حبة بالشريط، والتطبيق يحسب سعر الشريط '
+            'والحبة من سعر العلبة (أو اكتب السعر بنفسك).\n'
             '5. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
             'شيئًا إن وُجد خطأ واحد.',
           ),
@@ -123,7 +151,7 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                   children: [
                     InfoRow('أصناف جديدة', '${plan.newCount}'),
                     InfoRow(
-                      'أصناف موجودة (يُضاف مخزونها فقط)',
+                      'أصناف موجودة (تُضاف الكمية لها)',
                       '${plan.existingCount}',
                     ),
                     if (plan.splitCount > 0)
@@ -141,6 +169,33 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                 ),
               ),
             ),
+            if (plan.priceChanges.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'أدوية تغيّر سعر بيعها (${plan.priceChanges.length}):',
+                        style: t.textTheme.titleSmall,
+                      ),
+                      const Text(
+                        'إن بقي عندك كمية قديمة، يبيع التطبيق حسب اختيارك في '
+                        'الإعدادات ← «دواء له أكثر من سعر».',
+                      ),
+                      const SizedBox(height: 8),
+                      for (final r in plan.priceChanges.take(10))
+                        InfoRow(
+                          r.input.tradeName,
+                          'كان ${r.oldPrice!.format()} وصار ${r.filePrice.format()}',
+                        ),
+                      if (plan.priceChanges.length > 10)
+                        Text('… و${plan.priceChanges.length - 10} غيرها'),
+                    ],
+                  ),
+                ),
+              ),
             if (plan.largest.isNotEmpty)
               Card(
                 child: Padding(

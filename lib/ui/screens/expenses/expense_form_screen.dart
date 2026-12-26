@@ -12,6 +12,7 @@ import '../../../data/repo/expenses_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/method_picker.dart';
+import '../../widgets/payer_dialog.dart';
 
 class ExpenseFormScreen extends StatefulWidget {
   const ExpenseFormScreen({super.key});
@@ -30,6 +31,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   String? _category;
   String _date = todayLocal();
   String _method = 'cash';
+  PayerInfo? _payer;
   bool _saving = false;
 
   @override
@@ -80,7 +82,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         amount: amount,
         date: _date,
         method: _method,
-        description: _desc.text,
+        description: PayerInfo.join(_desc.text, _payer),
       ),
     );
     if (!mounted) return;
@@ -161,6 +163,8 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
               methods: paidMethods,
               selected: _method,
               onChanged: (m) => setState(() => _method = m),
+              payer: _payer,
+              onPayer: (p) => setState(() => _payer = p),
             ),
             const SizedBox(height: 12),
             TextFormField(

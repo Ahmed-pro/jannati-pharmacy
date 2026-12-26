@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:pharmaflow/auth/local_auth_gateway.dart';
 import 'package:pharmaflow/core/errors.dart';
 import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/money.dart';
@@ -11,6 +12,7 @@ import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/data/db/connection.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/demo/demo_data.dart';
+import 'package:pharmaflow/data/integrity.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
 
 AppDatabase openFileDb(File f) =>
@@ -160,6 +162,85 @@ void main() {
     );
     expect(r.invoiceNo, endsWith('-000001'));
   });
+
+  test(
+    'مسح البيانات: فارغ مع بقاء الحسابات، وبعده استيراد ودمج وتراجع',
+    () async {
+      final gw = LocalAuthGateway(db);
+      await gw.createOwner(name: 'م', email: 'boss', password: 'secret1');
+      await db.setSetting('import.medicines.abc', '1');
+      await db.setSetting('price_policy', 'newFirst');
+      final real = await backups.create(db);
+      final device = await db.deviceId();
+      final seq = await db.getSetting('invoice_seq');
+
+      await expectLater(
+        backups.clear(
+          liveDb: db,
+          liveFile: dbFile,
+          ctx: ctx.withRole('cashier'),
+        ),
+        throwsA(isA<BusinessException>()),
+      );
+      expect(await count(db, 'medicines'), 20);
+
+      final safety = await backups.clear(
+        liveDb: db,
+        liveFile: dbFile,
+        ctx: ctx,
+      );
+      db = openFileDb(dbFile);
+      for (final t in countedTables) {
+        if (const {
+          'app_settings',
+          'audit_log',
+          'expense_categories',
+        }.contains(t)) {
+          continue;
+        }
+        expect(await count(db, t), 0, reason: t);
+      }
+      expect(await count(db, 'expense_categories'), 6);
+      expect(await db.integrityProblems(), isEmpty);
+      expect((await checkIntegrity(db)).ok, isTrue);
+      expect(await db.deviceId(), device);
+      expect(await db.getSetting('invoice_seq'), seq);
+      expect(await db.getSetting('price_policy'), 'newFirst');
+      expect(await db.getSetting('import.medicines.abc'), isNull);
+      await LocalAuthGateway(db).signIn('boss', 'secret1');
+
+      // نسخة حقيقية بعد المسح ترجع كل بياناتها، والبيع بعدها يعمل.
+      final info = await backups.inspect(real.file);
+      await backups.merge(backup: real.file, liveDb: db, ctx: ctx);
+      expect(await count(db, 'medicines'), 20);
+      expect(
+        await count(db, 'stock_movements'),
+        info.counts['stock_movements'],
+      );
+      expect((await checkIntegrity(db)).ok, isTrue);
+      final med = (await db.select(db.medicines).get()).first;
+      await SalesService(db).post(
+        ctx,
+        SaleRequest(
+          id: newId(),
+          lines: [
+            SaleLineRequest(
+              medicineId: med.id,
+              qty: 1,
+              unitPrice: Money(med.salePrice),
+            ),
+          ],
+          method: 'cash',
+        ),
+      );
+
+      // والتراجع عن المسح.
+      await backups.restore(backup: safety.file, liveDb: db, liveFile: dbFile);
+      db = openFileDb(dbFile);
+      expect(await count(db, 'medicines'), 20);
+      expect(await count(db, 'sales_invoices'), 7);
+    },
+  );
 
   test('استعادة نسخة تالفة لا تلمس القاعدة الحالية', () async {
     final info = await backups.create(db);

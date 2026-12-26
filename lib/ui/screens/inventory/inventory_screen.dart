@@ -8,6 +8,8 @@ import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
+import '../../widgets/split_box_dialog.dart';
+import '../barcode_scanner_screen.dart';
 import 'medicine_detail_screen.dart';
 import 'medicine_form_screen.dart';
 
@@ -16,6 +18,7 @@ const _filterLabels = {
   StockFilter.lowStock: 'نقص المخزون',
   StockFilter.nearExpiry: 'قرب الانتهاء',
   StockFilter.expired: 'منتهية',
+  StockFilter.unsplit: 'علب بدون تقسيم',
 };
 
 class InventoryScreen extends StatefulWidget {
@@ -37,6 +40,27 @@ class _InventoryScreenState extends State<InventoryScreen> {
     super.dispose();
   }
 
+  /// مسح باركود: يفتح الصنف مباشرة، وإلا يعرض الرقم في البحث.
+  Future<void> _scan() async {
+    final code = await scanBarcode(context, title: 'امسح باركود الدواء');
+    if (code == null || !mounted) return;
+    await _openByBarcode(code);
+  }
+
+  Future<void> _openByBarcode(String code) async {
+    final m = await AppScope.of(context).medicines.findByBarcode(code);
+    if (!mounted) return;
+    if (m == null) {
+      setState(() => _search.text = code.trim());
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MedicineDetailScreen(medicineId: m.id),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
@@ -55,19 +79,37 @@ class _InventoryScreenState extends State<InventoryScreen> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: 'ابحث بالاسم التجاري أو العلمي أو الباركود',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () => setState(_search.clear),
-                      ),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (v) {
+                      if (v.trim().isNotEmpty) _openByBarcode(v);
+                    },
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: 'ابحث بالاسم أو الباركود',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _search.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () => setState(_search.clear),
+                            ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: 'مسح الباركود بالكاميرا',
+                  iconSize: 28,
+                  style: IconButton.styleFrom(minimumSize: const Size(56, 56)),
+                  onPressed: _scan,
+                  icon: const Icon(Icons.photo_camera_outlined),
+                ),
+              ],
             ),
           ),
           SingleChildScrollView(
@@ -117,7 +159,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   padding: const EdgeInsets.only(bottom: 88),
                   itemCount: items.length,
                   separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) => _MedicineTile(items[i]),
+                  itemBuilder: (_, i) => _MedicineTile(
+                    items[i],
+                    split:
+                        _filter == StockFilter.unsplit &&
+                        can(ctx, Permission.manageInventory),
+                    showCost: can(ctx, Permission.viewPurchasePrice),
+                  ),
                 );
               },
             ),
@@ -129,7 +177,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
 }
 
 class _MedicineTile extends StatelessWidget {
-  const _MedicineTile(this.s);
+  const _MedicineTile(this.s, {this.split = false, this.showCost = false});
+
+  final bool showCost;
+
+  /// الضغط يفتح نافذة التقسيم بدل تفاصيل الصنف.
+  final bool split;
   final MedicineStock s;
 
   @override
@@ -141,14 +194,17 @@ class _MedicineTile extends StatelessWidget {
       if (s.hasNearExpiry)
         _Tag('قريب الانتهاء: ${s.nearExpiryQty}', context.appColors.warning),
       if (s.isLowStock) _Tag('نقص', context.appColors.warning),
+      if (s.hasPriceTiers) _Tag('أكثر من سعر', t.colorScheme.primary),
       if (m.archived) _Tag('مؤرشف', t.colorScheme.outline),
     ];
     return ListTile(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => MedicineDetailScreen(medicineId: m.id),
-        ),
-      ),
+      onTap: () => split
+          ? showSplitBoxDialog(context, s)
+          : Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MedicineDetailScreen(medicineId: m.id),
+              ),
+            ),
       title: Text(
         m.tradeName,
         style: const TextStyle(fontWeight: FontWeight.bold),
@@ -174,7 +230,16 @@ class _MedicineTile extends StatelessWidget {
               color: s.isOutOfStock ? t.colorScheme.error : null,
             ),
           ),
-          Text(Money(m.salePrice).format(), style: t.textTheme.bodySmall),
+          Text(
+            [
+              if (showCost) 'شراء ${Money(m.purchasePrice).format()}',
+              showCost
+                  ? 'بيع ${Money(m.salePrice).format()}'
+                  : Money(m.salePrice).format(),
+              if (m.packUnits != null) 'لكل ${m.unit}',
+            ].join(' • '),
+            style: t.textTheme.bodySmall,
+          ),
         ],
       ),
     );

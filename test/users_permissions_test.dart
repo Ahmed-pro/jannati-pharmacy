@@ -107,6 +107,7 @@ void main() {
   test('دون تخصيص تُطبق صلاحيات الدور الافتراضية', () {
     const c = SessionContext(userId: 'u', deviceId: 'd', role: 'cashier');
     expect(can(c, Permission.sell), isTrue);
+    expect(can(c, Permission.viewPurchasePrice), isTrue);
     expect(can(c, Permission.viewCosts), isFalse);
     const p = SessionContext(userId: 'u', deviceId: 'd', role: 'pharmacist');
     expect(can(p, Permission.manageInventory), isTrue);

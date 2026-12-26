@@ -58,7 +58,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -92,6 +92,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(medicines, medicines.packUnits);
         await m.addColumn(salesInvoiceLines, salesInvoiceLines.saleUnit);
         await m.addColumn(salesInvoiceLines, salesInvoiceLines.saleUnitQty);
+      }
+      if (from < 5) {
+        await m.addColumn(medicines, medicines.priceSetAt);
+        await m.addColumn(batches, batches.saleUnits);
       }
     },
     beforeOpen: (details) async {

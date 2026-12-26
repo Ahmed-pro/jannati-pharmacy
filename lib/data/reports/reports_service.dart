@@ -11,6 +11,7 @@ import '../repo/customers_repo.dart';
 import '../repo/employees_service.dart';
 import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
+import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
 import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
@@ -119,42 +120,51 @@ class ReportsService {
   Future<Report> salesReport(ReportPeriod p) async {
     final s = await cashbox.summary(p.fromMs, p.toMs);
 
-    // حسب طريقة الدفع: الفاتورة بتاريخ إنشائها، والإلغاء يُطرح بتاريخه
-    // (نفس قاعدة ملخص الصندوق).
-    final byMethod = await db
-        .customSelect(
-          'SELECT payment_method AS m, SUM(sg) AS n, SUM(sg * total) AS t FROM ('
-          ' SELECT i.payment_method, i.total, 1 AS sg FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
-          ' UNION ALL'
-          ' SELECT i.payment_method, i.total, -1 FROM sales_invoice_voids v'
-          '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
-          ') GROUP BY payment_method ORDER BY t DESC',
-          variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
-        )
-        .get();
+    final byMethod = await _salesByMethod(p.fromMs, p.toMs);
+    final received = await _receivedByMethod(p.fromMs, p.toMs);
+    final methods = [
+      for (final m in saleMethods)
+        if (byMethod.containsKey(m) || received.containsKey(m)) m,
+    ];
+    const zero = Money.zero();
+    double share(String m) {
+      final t = byMethod[m]?.total ?? zero;
+      return s.netSales.isPositive && t.isPositive
+          ? t.agorot / s.netSales.agorot
+          : 0;
+    }
 
+    String percent(String m) => '${(share(m) * 100).toStringAsFixed(1)}%';
+    final collected = received.values.fold(zero, (a, r) => a + r.debts);
     final tables = <ReportTable>[
       ReportTable(
         title: 'حسب طريقة الدفع',
         columns: const [
           ReportColumn('الطريقة', flex: 3),
-          ReportColumn('عدد الفواتير', numeric: true),
-          ReportColumn('المبلغ ₪', numeric: true),
+          ReportColumn('الفواتير', numeric: true),
+          ReportColumn('المبيعات ₪', numeric: true, flex: 3),
+          ReportColumn('النسبة', numeric: true),
+          ReportColumn('ديون محصّلة ₪', numeric: true, flex: 3),
+          ReportColumn('الواصل ₪', numeric: true, flex: 3),
         ],
         rows: [
-          for (final r in byMethod)
+          for (final m in methods)
             [
-              paymentMethodLabels[r.read<String>('m')] ?? r.read<String>('m'),
-              '${r.read<int>('n')}',
-              amountCell(Money(r.read<int>('t'))),
+              methodLabel(m),
+              '${byMethod[m]?.count ?? 0}',
+              amountCell(byMethod[m]?.total ?? zero),
+              percent(m),
+              amountCell(received[m]?.debts ?? zero),
+              amountCell(received[m]?.total ?? zero),
             ],
         ],
         footer: [
-          'الصافي',
+          'المجموع',
           '${s.invoiceCount - s.voidCount}',
           amountCell(s.netSales),
+          '',
+          amountCell(collected),
+          amountCell(received.values.fold(zero, (a, r) => a + r.total)),
         ],
       ),
     ];
@@ -162,18 +172,22 @@ class ReportsService {
     tables.add(await _salesByEmployee(p));
 
     if (!p.isSingleDay) {
+      // عمود لكل طريقة مستخدمة، لمقارنتها بكشف البنك أو المحفظة يومًا بيوم.
+      final used = [
+        for (final m in methods)
+          if (byMethod.containsKey(m)) m,
+      ];
       final buckets = _buckets(p);
       final rows = <List<String>>[];
       for (final (label, from, to) in buckets) {
         final d = await cashbox.summary(from, to);
         if (d.invoiceCount == 0 && d.voidCount == 0) continue;
+        final by = await _salesByMethod(from, to);
         rows.add([
           label,
           '${d.invoiceCount - d.voidCount}',
           amountCell(d.netSales),
-          amountCell(d.saleCash),
-          amountCell(d.saleElectronic),
-          amountCell(d.creditSales),
+          for (final m in used) amountCell(by[m]?.total ?? zero),
         ]);
       }
       tables.add(
@@ -181,22 +195,19 @@ class ReportsService {
           title: buckets.length > 1 && buckets.first.$1.length == 7
               ? 'حسب الشهر'
               : 'حسب اليوم',
-          columns: const [
-            ReportColumn('التاريخ', flex: 3),
-            ReportColumn('الفواتير', numeric: true),
-            ReportColumn('الصافي ₪', numeric: true, flex: 3),
-            ReportColumn('نقدًا ₪', numeric: true, flex: 3),
-            ReportColumn('إلكتروني ₪', numeric: true, flex: 3),
-            ReportColumn('آجل ₪', numeric: true, flex: 3),
+          columns: [
+            const ReportColumn('التاريخ', flex: 3),
+            const ReportColumn('الفواتير', numeric: true),
+            const ReportColumn('الصافي ₪', numeric: true, flex: 3),
+            for (final m in used)
+              ReportColumn('${methodLabel(m)} ₪', numeric: true, flex: 3),
           ],
           rows: rows,
           footer: [
             'الإجمالي',
             '${s.invoiceCount - s.voidCount}',
             amountCell(s.netSales),
-            amountCell(s.saleCash),
-            amountCell(s.saleElectronic),
-            amountCell(s.creditSales),
+            for (final m in used) amountCell(byMethod[m]!.total),
           ],
         ),
       );
@@ -240,6 +251,20 @@ class ReportsService {
       title: 'تقرير المبيعات',
       subtitle: p.label,
       generatedAt: _now,
+      shares: [
+        for (final m in methods)
+          ReportShare(
+            method: m,
+            amount: byMethod[m]?.total ?? zero,
+            share: share(m),
+            detail: [
+              'الفواتير: ${byMethod[m]?.count ?? 0}',
+              percent(m),
+              if (!(received[m]?.debts ?? zero).isZero)
+                'ديون محصّلة ${received[m]!.debts.format()}',
+            ].join(' • '),
+          ),
+      ],
       summary: [
         ReportLine('عدد الفواتير', '${s.invoiceCount}'),
         if (s.voidCount > 0)
@@ -263,8 +288,64 @@ class ReportsService {
         'الفاتورة تُحسب بتاريخ إنشائها، والفاتورة الملغاة تُطرح بتاريخ إلغائها، '
             'فلا تتغير أرقام الأيام السابقة.',
         'المبيعات الآجلة لا تدخل الصندوق حتى تُحصّل.',
+        '«الواصل» = المبيعات بهذه الطريقة + الديون المحصّلة بها − المردود '
+            'للزبائن. قارنه بكشف المحفظة أو البنك.',
       ],
     );
+  }
+
+  /// صافي مبيعات كل طريقة دفع: الفاتورة بتاريخ إنشائها، والإلغاء يُطرح
+  /// بتاريخه (نفس قاعدة ملخص الصندوق).
+  Future<Map<String, ({int count, Money total})>> _salesByMethod(
+    int fromMs,
+    int toMs,
+  ) async {
+    final rows = await db
+        .customSelect(
+          'SELECT payment_method AS m, SUM(sg) AS n, SUM(sg * total) AS t FROM ('
+          ' SELECT i.payment_method, i.total, 1 AS sg FROM sales_invoices i'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          ' UNION ALL'
+          ' SELECT i.payment_method, i.total, -1 FROM sales_invoice_voids v'
+          '  JOIN sales_invoices i ON i.id = v.invoice_id'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          ') GROUP BY payment_method',
+          variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
+        )
+        .get();
+    return {
+      for (final r in rows)
+        r.read<String>('m'): (
+          count: r.read<int>('n'),
+          total: Money(r.read<int>('t')),
+        ),
+    };
+  }
+
+  /// ما وصل فعلًا من الزبائن بكل طريقة (العكس يُنسب لغرض الدفعة الأصلية).
+  Future<Map<String, ({Money debts, Money total})>> _receivedByMethod(
+    int fromMs,
+    int toMs,
+  ) async {
+    final rows = await db
+        .customSelect(
+          'SELECT m, SUM(amt) AS t, '
+          "SUM(CASE WHEN purpose = 'debt_collection' THEN amt ELSE 0 END) AS d "
+          'FROM (SELECT p.method AS m, COALESCE(o.purpose, p.purpose) AS purpose, '
+          " CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END AS amt"
+          ' FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id'
+          ' WHERE p.created_at >= ?1 AND p.created_at < ?2) '
+          "WHERE purpose IN ('sale', 'debt_collection') GROUP BY m",
+          variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
+        )
+        .get();
+    return {
+      for (final r in rows)
+        r.read<String>('m'): (
+          debts: Money(r.read<int>('d')),
+          total: Money(r.read<int>('t')),
+        ),
+    };
   }
 
   /// مبيعات كل موظف. الإلغاء يُطرح من البائع الأصلي بتاريخ الإلغاء، مثل
@@ -457,46 +538,65 @@ class ReportsService {
 
   // ───────────────────────── المخزون ─────────────────────────
 
+  /// المخزون كاملًا مع الباركود والأسعار. كل كمية تُقيّم بسعر بيعها هي،
+  /// فدواء له سعر قديم وجديد يُحسب بالسعرين.
   Future<Report> inventoryReport() async {
     final today = clock.todayLocal();
-    final rows = await db
-        .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, m.sale_price AS price, m.min_stock AS minq, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) AS ok_qty, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS exp_qty, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.qty > 0 THEN b.qty * b.unit_cost END), 0) AS ok_cost, '
-          'COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty * b.unit_cost END), 0) AS exp_cost '
-          'FROM medicines m LEFT JOIN v_batch_stock b ON b.medicine_id = m.id '
-          'WHERE m.archived = 0 GROUP BY m.id ORDER BY m.trade_name',
-          variables: [Variable.withString(today)],
-        )
-        .get();
+    final meds =
+        await (db.select(db.medicines)
+              ..where((t) => t.archived.equals(false))
+              ..orderBy([(t) => OrderingTerm.asc(t.tradeName)]))
+            .get();
+    final byMed = <String, List<BatchStock>>{};
+    for (final b in await MedicinesRepo(db, clock: clock).allBatches()) {
+      byMed.putIfAbsent(b.medicineId, () => []).add(b);
+    }
 
     var okCost = const Money.zero();
     var expCost = const Money.zero();
     var saleValue = const Money.zero();
     var low = 0;
     final table = <List<String>>[];
-    for (final r in rows) {
-      final q = r.read<int>('ok_qty');
-      final minq = r.read<int>('minq');
-      final oc = Money(r.read<int>('ok_cost'));
+    for (final m in meds) {
+      final all = byMed[m.id] ?? const <BatchStock>[];
+      final ok = all.where((b) => b.expiryDate.compareTo(today) >= 0).toList();
+      final expired = all.where(
+        (b) => b.expiryDate.compareTo(today) < 0 && b.qty > 0,
+      );
+      final q = ok.fold(0, (a, b) => a + b.qty);
+      final oc = ok
+          .where((b) => b.qty > 0)
+          .fold(const Money.zero(), (a, b) => a + b.unitCost.times(b.qty));
+      final groups = priceGroups(m, ok);
       final sv = q > 0
-          ? saleValueOf(q, [
-              SaleUnit(name: '', factor: 1, price: Money(r.read<int>('price'))),
-              ...decodePackUnits(r.readNullable<String>('pack_units')),
-            ])
+          ? groups.fold(
+              const Money.zero(),
+              (a, g) => a + saleValueOf(g.qty, g.units),
+            )
           : const Money.zero();
       okCost += oc;
-      expCost += Money(r.read<int>('exp_cost'));
+      expCost += expired.fold(
+        const Money.zero(),
+        (a, b) => a + b.unitCost.times(b.qty),
+      );
       saleValue += sv;
-      final isLow = minq > 0 && q <= minq;
+      final isLow = m.minStock > 0 && q <= m.minStock;
       if (isLow) low++;
+      final expQty = expired.fold(0, (a, b) => a + b.qty);
+      final units = m.saleUnits;
       table.add([
-        r.read<String>('n'),
-        _qtyCell(r, q),
-        '${r.read<int>('exp_qty')}',
-        minq > 0 ? '$minq' : '—',
+        m.tradeName,
+        m.barcode ?? '',
+        describeQty(q, units),
+        expQty == 0 ? '0' : describeQty(expQty, units),
+        m.minStock > 0 ? describeQty(m.minStock, units) : '—',
+        units.last.name,
+        {
+          for (final u in [
+            if (groups.isEmpty) units else ...groups.map((g) => g.units),
+          ])
+            amountCell(u.last.price),
+        }.join(' / '),
         amountCell(oc),
         amountCell(sv),
         q < 0 ? 'سالب: يحتاج تسوية' : (isLow ? 'ناقص' : ''),
@@ -508,7 +608,7 @@ class ReportsService {
       subtitle: 'حتى $today',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${rows.length}'),
+        ReportLine('عدد الأصناف', '${meds.length}'),
         ReportLine('أصناف تحت الحد الأدنى', '$low'),
         ReportLine('تكلفة المخزون الصالح', okCost.format(), emphasis: true),
         ReportLine('قيمته بسعر البيع', saleValue.format()),
@@ -518,10 +618,13 @@ class ReportsService {
         ReportTable(
           title: 'الأصناف',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
-            ReportColumn('صالح', numeric: true),
+            ReportColumn('الصنف', flex: 5),
+            ReportColumn('الباركود', flex: 4),
+            ReportColumn('صالح', numeric: true, flex: 3),
             ReportColumn('منتهي', numeric: true),
             ReportColumn('الحد الأدنى', numeric: true),
+            ReportColumn('الوحدة'),
+            ReportColumn('سعر البيع ₪', numeric: true, flex: 3),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),
             ReportColumn('بسعر البيع ₪', numeric: true, flex: 3),
             ReportColumn('ملاحظة'),
@@ -532,6 +635,9 @@ class ReportsService {
             '',
             '',
             '',
+            '',
+            '',
+            '',
             amountCell(okCost),
             amountCell(saleValue),
             '',
@@ -539,7 +645,10 @@ class ReportsService {
           emptyText: 'لا توجد أصناف.',
         ),
       ],
-      notes: const ['التكلفة محسوبة من سعر شراء كل تشغيلة متوفرة.'],
+      notes: const [
+        'التكلفة محسوبة من سعر شراء كل تشغيلة متوفرة.',
+        'سعر البيع للوحدة المكتوبة، والدواء الذي له سعران يظهران معًا.',
+      ],
     );
   }
 

@@ -78,6 +78,7 @@ class InvoiceDetailScreen extends StatelessWidget {
                         'طريقة الدفع',
                         paymentMethodLabels[i.paymentMethod]!,
                       ),
+                      if (i.note != null) InfoRow('صاحب الدفعة', i.note!),
                       if (inv.customerName != null)
                         InfoRow('الزبون', inv.customerName!),
                       InfoRow('المجموع', Money(i.subtotal).format()),

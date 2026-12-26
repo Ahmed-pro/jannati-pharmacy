@@ -11,6 +11,7 @@ import '../../core/session.dart';
 import '../../core/units.dart';
 import '../db/database.dart';
 import '../repo/medicines_repo.dart';
+import '../repo/price_tiers.dart';
 import '../repo/stock_service.dart';
 import 'xlsx.dart';
 
@@ -30,6 +31,7 @@ const importColumns = [
   'عدد الحبات في العلبة',
   'سعر بيع الشريط',
   'سعر بيع الحبة',
+  'عدد الحبات في الشريط',
 ];
 
 /// الأعمدة من هنا اختيارية: ملف قديم بدونها يُستورد كما كان.
@@ -50,9 +52,10 @@ Uint8List importTemplate() => writeXlsx([
     '50',
     'علبة',
     '2',
-    '24',
-    '6',
-    '0.50',
+    '',
+    '',
+    '',
+    '12',
   ],
   [
     'Brufen 400mg 30 Tabs',
@@ -80,11 +83,14 @@ class ImportRow {
     this.split,
     this.fileQty = 0,
     this.fileCost = const Money.zero(),
+    this.saleUnits,
+    this.oldPrice,
+    this.filePrice = const Money.zero(),
   });
   final int rowNo;
   final MedicineInput input;
 
-  /// صنف موجود بنفس الباركود أو الاسم: يُضاف له المخزون فقط.
+  /// صنف موجود بنفس الباركود أو الاسم: يُضاف له المخزون.
   final String? existingId;
   final String? batchNo;
   final String? expiry;
@@ -101,6 +107,13 @@ class ImportRow {
   /// الكمية وسعر الشراء كما كُتبا في الملف.
   final int fileQty;
   final Money fileCost;
+
+  /// صنف موجود: أسعار البيع في الملف لكل وحداته، وسعره الحالي لنفس وحدة
+  /// الملف. الكمية الجديدة تأخذ سعرها، والقديمة تبقى بسعرها.
+  final List<SaleUnit>? saleUnits;
+  final Money? oldPrice;
+  final Money filePrice;
+  bool get priceChanged => qty > 0 && oldPrice != null && oldPrice != filePrice;
 
   /// سعر الشراء × الكمية، كما يحسبها Excel.
   Money get fileTotal => fileCost.times(fileQty);
@@ -128,6 +141,8 @@ class ImportPlan {
 
   int get newCount => rows.where((r) => r.existingId == null).length;
   int get splitCount => rows.where((r) => r.split != null).length;
+  List<ImportRow> get priceChanges =>
+      rows.where((r) => r.priceChanged).toList();
   int get existingCount => rows.length - newCount;
   int get totalQty => rows.fold(0, (a, r) => a + r.fileQty);
   Money get totalCost =>
@@ -257,24 +272,56 @@ class MedicineImporter {
         rowErrors.add('الباركود لصنف آخر موجود');
       }
 
+      final old = byId[existingId];
+      // ملف بلا نوع وحدة: السعر والكمية للعلبة إن كان الصنف مقسمًا أو في
+      // الملف عدد شرائط أو حبات.
+      final counts = [cell(10), cell(11), cell(14)].any((v) => v.isNotEmpty);
+      final boxed = old?.saleUnits.any((u) => u.name == 'علبة') ?? counts;
       final units = _FileUnits.read(
-        unit: cell(9),
+        unit: cell(9).isEmpty && boxed ? 'علبة' : cell(9),
         strips: cell(10),
         pieces: cell(11),
         stripPrice: cell(12),
         piecePrice: cell(13),
+        perStrip: cell(14),
+        // صنف قديم بلا وحدة: لا يُعرف إن كان مخزونه علبًا أو حبات.
+        autoSplit: old == null || old.unit != null,
         price: sell,
         errors: rowErrors,
       );
       var factor = units.factor;
-      final old = byId[existingId];
       BoxSplit? split;
+      List<SaleUnit>? newUnits;
+      Money? oldPrice;
       if (old != null && old.unit == 'علبة' && old.canSplitBox && factor > 1) {
-        split = units.split;
+        // المخزون القديم يُقسم بسعره القديم، والجديد بسعر الملف.
+        oldPrice = Money(old.salePrice);
+        newUnits = [units.base!, ...units.packs];
+        final before = repriceUnits(newUnits, 'علبة', oldPrice);
+        Money? of(String name) =>
+            before.where((u) => u.name == name).firstOrNull?.price;
+        split = BoxSplit(
+          pieces: units.split!.pieces,
+          piecePrice: of('حبة'),
+          strips: units.split!.strips,
+          stripPrice: of('شريط'),
+        );
       } else if (old != null && units.unit != null) {
         final match = old.saleUnits
             .where((u) => u.name == units.unit)
             .firstOrNull;
+        final box = old.splitBoxUnit;
+        if (match != null &&
+            box != null &&
+            units.split != null &&
+            units.base!.name == old.unit &&
+            units.factor != box.factor) {
+          rowErrors.add(
+            'العلبة في الملف ${units.factor} ${old.unit} وفي البرنامج '
+            '${box.factor}. صحّح الملف، أو غيّرها من شاشة الصنف بزر '
+            '«إعادة التقسيم»',
+          );
+        }
         if (match != null) {
           factor = match.factor;
         } else if (old.unit == null && factor == 1) {
@@ -283,6 +330,22 @@ class MedicineImporter {
           rowErrors.add(
             'الصنف موجود ووحدته «${old.unit ?? 'غير محددة'}»، '
             'أضف له وحدة «${units.unit}» من شاشة تعديل الصنف أولًا',
+          );
+        }
+      }
+
+      if (old != null && split == null && sell != null && rowErrors.isEmpty) {
+        final name = units.unit ?? old.saleUnits.first.name;
+        if (old.unit == null) {
+          oldPrice = Money(old.salePrice);
+          newUnits = [SaleUnit(name: units.unit ?? '', factor: 1, price: sell)];
+        } else {
+          oldPrice = old.saleUnits.firstWhere((u) => u.name == name).price;
+          newUnits = repriceUnits(
+            old.saleUnits,
+            name,
+            sell,
+            explicit: units.explicit,
           );
         }
       }
@@ -312,6 +375,9 @@ class MedicineImporter {
           split: split,
           fileQty: qty,
           fileCost: buy,
+          saleUnits: newUnits,
+          oldPrice: oldPrice,
+          filePrice: sell!,
         ),
       );
     }
@@ -366,7 +432,11 @@ class MedicineImporter {
             expiryInput: r.expiry!,
             qty: r.qty,
             unitCost: r.input.purchasePrice,
+            saleUnits: r.saleUnits,
           );
+          if (r.existingId != null) {
+            await meds.updateLastCost(ctx, id, r.input.purchasePrice);
+          }
         }
       }
       await db.setSetting(_hashKey(plan.fileHash), '${clock.nowMs()}');
@@ -384,9 +454,13 @@ class _FileUnits {
     this.packs = const [],
     this.factor = 1,
     this.split,
+    this.explicit = const {},
   });
 
   final BoxSplit? split;
+
+  /// أسعار كُتبت في الملف للشريط والحبة (لا تُحسب).
+  final Map<String, Money> explicit;
 
   /// الوحدة المكتوبة في الملف (علبة مثلًا).
   final String? unit;
@@ -402,6 +476,8 @@ class _FileUnits {
     required String pieces,
     required String stripPrice,
     required String piecePrice,
+    required String perStrip,
+    required bool autoSplit,
     required Money? price,
     required List<String> errors,
   }) {
@@ -422,12 +498,36 @@ class _FileUnits {
 
     final name = unit.isEmpty ? null : normalizeUnit(unit);
     final stripCount = count(strips, 'عدد الشرائط في العلبة');
-    final pieceCount = count(pieces, 'عدد الحبات في العلبة');
-    final perStrip = money(stripPrice, 'سعر بيع الشريط');
-    final perPiece = money(piecePrice, 'سعر بيع الحبة');
+    var pieceCount = count(pieces, 'عدد الحبات في العلبة');
+    final inStrip = count(perStrip, 'عدد الحبات في الشريط');
+    final stripGiven = money(stripPrice, 'سعر بيع الشريط');
+    final pieceGiven = money(piecePrice, 'سعر بيع الحبة');
     if (errors.length > before || price == null) return _FileUnits(unit: name);
+    if (inStrip != null) {
+      final all = inStrip * (stripCount ?? 1);
+      if (pieceCount != null && pieceCount != all) {
+        errors.add('عدد الحبات في العلبة لا يساوي الشرائط × حبات الشريط');
+        return _FileUnits(unit: name);
+      }
+      pieceCount = all;
+    }
+    // العدد مكتوب بدون سعر: يُحسب السعر من سعر العلبة.
+    final auto = autoSplit && name == 'علبة';
+    final perPiece =
+        pieceGiven ??
+        (auto && (pieceCount ?? 0) > 1
+            ? suggestPartPrice(price, pieceCount!)
+            : null);
+    final stripFits =
+        (stripCount ?? 0) > 1 &&
+        (perPiece == null ||
+            (pieceCount! % stripCount! == 0 && pieceCount > stripCount));
+    final perStripPrice =
+        stripGiven ??
+        (auto && stripFits ? suggestPartPrice(price, stripCount!) : null);
+    final explicit = {'شريط': ?stripGiven, 'حبة': ?pieceGiven};
 
-    if (perStrip == null && perPiece == null) {
+    if (perStripPrice == null && perPiece == null) {
       // بدون سعر للشريط أو الحبة تُباع الوحدة كاملة فقط.
       return _FileUnits(
         unit: name,
@@ -439,7 +539,7 @@ class _FileUnits {
     if (name != 'علبة') {
       errors.add('بيع الشريط أو الحبة يحتاج نوع الوحدة «علبة»');
     }
-    if (perStrip != null && stripCount == null) {
+    if (perStripPrice != null && stripCount == null) {
       errors.add('اكتب عدد الشرائط في العلبة');
     }
     if (perPiece != null && pieceCount == null) {
@@ -448,15 +548,17 @@ class _FileUnits {
     if (errors.length > before) return _FileUnits(unit: name);
 
     final factor = perPiece != null ? pieceCount! : stripCount!;
-    if (perPiece != null && perStrip != null && factor % stripCount! != 0) {
+    if (perPiece != null &&
+        perStripPrice != null &&
+        factor % stripCount! != 0) {
       errors.add('عدد الحبات لا ينقسم على عدد الشرائط');
       return _FileUnits(unit: name);
     }
     // علبة من شريط واحد أو حبة واحدة: لا معنى لوحدتين بنفس الحجم.
-    final stripSize = perStrip == null ? 0 : factor ~/ stripCount!;
+    final stripSize = perStripPrice == null ? 0 : factor ~/ stripCount!;
     if (factor == 1 ||
         (perPiece != null &&
-            perStrip != null &&
+            perStripPrice != null &&
             (stripSize == 1 || stripSize == factor))) {
       errors.add('الشريط أو الحبة يجب أن يكون أصغر من الوحدة الأكبر منه');
       return _FileUnits(unit: name);
@@ -464,18 +566,19 @@ class _FileUnits {
     return _FileUnits(
       unit: name,
       factor: factor,
+      explicit: explicit,
       split: BoxSplit(
         pieces: perPiece == null ? null : pieceCount,
         piecePrice: perPiece,
-        strips: perStrip == null ? null : stripCount,
-        stripPrice: perStrip,
+        strips: perStripPrice == null ? null : stripCount,
+        stripPrice: perStripPrice,
       ),
       base: perPiece != null
           ? SaleUnit(name: 'حبة', factor: 1, price: perPiece)
-          : SaleUnit(name: 'شريط', factor: 1, price: perStrip!),
+          : SaleUnit(name: 'شريط', factor: 1, price: perStripPrice!),
       packs: [
-        if (perPiece != null && perStrip != null)
-          SaleUnit(name: 'شريط', factor: stripSize, price: perStrip),
+        if (perPiece != null && perStripPrice != null)
+          SaleUnit(name: 'شريط', factor: stripSize, price: perStripPrice),
         SaleUnit(name: 'علبة', factor: factor, price: price),
       ],
     );

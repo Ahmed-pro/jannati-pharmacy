@@ -19,7 +19,8 @@ class Money implements Comparable<Money> {
   static const _persianDigits = '۰۱۲۳۴۵۶۷۸۹';
 
   /// يحوّل نصًا يكتبه المستخدم إلى مبلغ: "12" أو "12.5" أو "12.50"
-  /// أو بالأرقام العربية "١٢٫٥٠". يرفض أكثر من خانتين عشريتين.
+  /// أو ".5" أو بالأرقام العربية "١٢٫٥٠". يرفض أكثر من خانتين عشريتين، إلا
+  /// ما دون الشيكل (0.125) فيُقرّب لأقرب أغورة، إذ لا يلتبس بفاصل الآلاف.
   /// يعيد null إن كان النص غير صالح.
   static Money? tryParse(String input, {bool allowNegative = false}) {
     var s = input.trim();
@@ -41,13 +42,18 @@ class Money implements Comparable<Money> {
       }
     }
     s = buf.toString();
-    final m = RegExp(r'^(-)?(\d{1,12})(?:\.(\d{1,2}))?$').firstMatch(s);
+    final m = RegExp(r'^(-)?(\d{0,12})(?:\.(\d*))?$').firstMatch(s);
     if (m == null) return null;
+    final digits = m.group(3) ?? '';
+    if (m.group(2)!.isEmpty && digits.isEmpty) return null;
     final negative = m.group(1) != null;
     if (negative && !allowNegative) return null;
-    final whole = int.parse(m.group(2)!);
-    final fracStr = (m.group(3) ?? '').padRight(2, '0');
-    final frac = int.parse(fracStr);
+    final whole = int.tryParse(m.group(2)!) ?? 0;
+    if (digits.length > 2 && whole > 0) return null;
+    final padded = digits.padRight(3, '0');
+    final frac =
+        int.parse(padded.substring(0, 2)) +
+        (padded.codeUnitAt(2) >= 0x35 ? 1 : 0);
     final value = whole * 100 + frac;
     return Money(negative ? -value : value);
   }

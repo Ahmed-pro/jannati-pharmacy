@@ -8,6 +8,7 @@ import '../../core/money.dart';
 import '../../core/payment_methods.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
+import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'cashbox_service.dart';
@@ -23,6 +24,7 @@ class PurchaseLineInput {
     required this.expiryInput,
     required this.qty,
     required this.unitCost,
+    this.saleUnits,
   });
 
   final String medicineId;
@@ -34,6 +36,9 @@ class PurchaseLineInput {
 
   /// تكلفة الوحدة الصافية (بعد أي خصم من المورد).
   final Money unitCost;
+
+  /// أسعار البيع الجديدة لهذه الكمية، أو null لإبقاء السعر الحالي.
+  final List<SaleUnit>? saleUnits;
 
   Money get total => unitCost.times(qty);
 }
@@ -184,12 +189,18 @@ class PurchasesService {
       var lineNo = 0;
       for (final (l, exp) in parsed) {
         lineNo++;
+        final own = await stock.priceForNewStock(
+          ctx,
+          l.medicineId,
+          l.saleUnits,
+        );
         final batchId = await stock.insertBatch(
           ctx,
           medicineId: l.medicineId,
           batchNo: l.batchNo.trim(),
           expiryDate: exp,
           unitCost: l.unitCost,
+          saleUnits: own,
         );
         final lineId = newId();
         await db

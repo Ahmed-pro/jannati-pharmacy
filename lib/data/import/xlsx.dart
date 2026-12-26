@@ -17,7 +17,14 @@ String _esc(String s) => const HtmlEscape(HtmlEscapeMode.element).convert(s);
 
 /// يكتب ملف xlsx من صفوف نصية (الصف الأول عناوين بخط عريض)، باتجاه
 /// من اليمين لليسار.
-Uint8List writeXlsx(List<List<String>> rows, {String sheetName = 'الأدوية'}) {
+///
+/// [numeric] أعمدة تُكتب أرقامًا ليجمعها Excel، وما لا يُقرأ رقمًا يبقى نصًا.
+/// الباركود يبقى نصًا حتى لا تضيع أصفاره.
+Uint8List writeXlsx(
+  List<List<String>> rows, {
+  String sheetName = 'الأدوية',
+  Set<int> numeric = const {},
+}) {
   String col(int i) {
     var n = i + 1;
     var s = '';
@@ -34,13 +41,20 @@ Uint8List writeXlsx(List<List<String>> rows, {String sheetName = 'الأدوية
     ..write(
       '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
       '<sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews>'
-      '<cols><col min="1" max="12" width="20" customWidth="1"/></cols><sheetData>',
+      '<cols><col min="1" max="20" width="20" customWidth="1"/></cols><sheetData>',
     );
   for (var r = 0; r < rows.length; r++) {
     sheet.write('<row r="${r + 1}">');
     for (var c = 0; c < rows[r].length; c++) {
       final v = rows[r][c];
       if (v.isEmpty) continue;
+      if (r > 0 && numeric.contains(c)) {
+        final n = v.replaceAll(',', '');
+        if (RegExp(r'^-?\d+(\.\d+)?$').hasMatch(n)) {
+          sheet.write('<c r="${col(c)}${r + 1}"><v>$n</v></c>');
+          continue;
+        }
+      }
       sheet.write(
         '<c r="${col(c)}${r + 1}" t="inlineStr"${r == 0 ? ' s="1"' : ''}>'
         '<is><t xml:space="preserve">${_esc(v)}</t></is></c>',

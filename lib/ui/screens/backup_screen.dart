@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app_services.dart';
 import '../../core/ids.dart';
 import '../../core/permissions.dart';
+import '../../data/backup/backup_merge.dart';
 import '../../data/backup/backup_service.dart';
 import '../widgets/common.dart';
 
@@ -73,59 +74,90 @@ class _BackupScreenState extends State<BackupScreen> {
     );
     await tmp.writeAsBytes(await picked.readAsBytes(), flush: true);
     if (!mounted) return;
-    await _restore(tmp);
+    await _use(tmp);
   }
 
-  Future<void> _restore(File f) async {
-    final s = AppScope.of(context);
+  /// يسأل: تحديث (دمج بلا حذف) أم استبدال كامل؟ ثم ينفذ.
+  Future<void> _use(File f) async {
     BackupInfo? info;
     await _run(() async {
       info = await _backups.inspect(f);
     });
     if (info == null || !mounted) return;
-    final i = info!;
-    final ok = await showDialog<bool>(
+    final mode = await showDialog<RestoreMode>(
+      context: context,
+      builder: (_) => RestoreDialog(
+        info: info!,
+        initial: _isUndo(f) ? RestoreMode.replace : RestoreMode.update,
+      ),
+    );
+    if (!mounted) return;
+    switch (mode) {
+      case RestoreMode.update:
+        await _merge(f);
+      case RestoreMode.replace:
+        await _replace(f);
+      case null:
+    }
+  }
+
+  Future<void> _merge(File f) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    MergeResult? result;
+    await _run(() async {
+      result = await _backups.merge(backup: f, liveDb: s.db, ctx: ctx);
+    });
+    if (result == null || !mounted) return;
+    final r = result!;
+    int n(String t) => r.added[t] ?? 0;
+    await showDialog<void>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: const Text('استعادة نسخة احتياطية'),
+        title: Text(r.nothingNew ? 'لا جديد في النسخة' : 'تم تحديث البيانات'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text('✓ النسخة سليمة ومتطابقة مع بصمتها.'),
-              const SizedBox(height: 8),
-              InfoRow('تاريخ النسخة', formatDateTime(i.createdAt)),
-              InfoRow('فواتير البيع', '${i.counts['sales_invoices']}'),
-              InfoRow('فواتير الشراء', '${i.counts['purchase_invoices']}'),
-              InfoRow('الأصناف', '${i.counts['medicines']}'),
-              InfoRow('الدفعات', '${i.counts['payments']}'),
-              const SizedBox(height: 12),
-              Text(
-                'سيتم استبدال بيانات هذا الجهاز ببيانات النسخة. قبل الاستبدال '
-                'تُحفظ نسخة من بياناتك الحالية تلقائيًا. العمليات التي تمت بعد '
-                'تاريخ النسخة ترجع من السحابة عند المزامنة إذا كانت قد رُفعت.',
-                style: TextStyle(color: Theme.of(dctx).colorScheme.error),
-              ),
+              if (r.nothingNew)
+                const Text('كل ما في النسخة موجود عندك.')
+              else ...[
+                InfoRow('أصناف جديدة', '${n('medicines')}'),
+                InfoRow('فواتير بيع جديدة', '${n('sales_invoices')}'),
+                InfoRow('فواتير شراء جديدة', '${n('purchase_invoices')}'),
+                InfoRow('بطاقات تحدّثت', '${r.updated}'),
+              ],
+              if (r.keptQty > 0)
+                Text(
+                  '\n${r.keptQty} صنف مسجل على الجهازين كل واحد لحاله، '
+                  'فبقيت كميته كما هي عندك.',
+                ),
+              if (r.keptCash)
+                const Text('\nرصيد الصندوق بقي كما هو على هذا الجهاز.'),
+              if (r.negativeBatches > 0)
+                Text(
+                  '\n${r.negativeBatches} تشغيلة رصيدها بالسالب، '
+                  'صحّحها بتسوية جرد من صفحة الصنف.',
+                  style: TextStyle(color: Theme.of(dctx).colorScheme.error),
+                ),
             ],
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, false),
-            child: const Text('إلغاء'),
-          ),
           FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('استعادة'),
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('تم'),
           ),
         ],
       ),
     );
-    if (ok != true || !mounted) return;
+    // إعادة فتح التطبيق ليقرأ الحسابات والإعدادات الجديدة.
+    await s.restart?.call();
+  }
+
+  Future<void> _replace(File f) async {
+    final s = AppScope.of(context);
     var done = false;
     await _run(() async {
       await _backups.restore(backup: f, liveDb: s.db, liveFile: s.dbFile!);
@@ -178,7 +210,7 @@ class _BackupScreenState extends State<BackupScreen> {
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickAndRestore,
               icon: const Icon(Icons.restore),
-              label: const Text('استعادة من ملف'),
+              label: const Text('رفع ملف نسخة (تحديث أو استبدال)'),
             ),
           ],
           if (_busy)
@@ -227,9 +259,13 @@ class _BackupScreenState extends State<BackupScreen> {
                             ),
                             if (canRestore)
                               IconButton(
-                                tooltip: 'استعادة',
-                                icon: const Icon(Icons.restore),
-                                onPressed: _busy ? null : () => _restore(f),
+                                tooltip: _isUndo(f)
+                                    ? 'الرجوع لهذه النسخة'
+                                    : 'تحديث أو استبدال',
+                                icon: Icon(
+                                  _isUndo(f) ? Icons.undo : Icons.restore,
+                                ),
+                                onPressed: _busy ? null : () => _use(f),
                               ),
                           ],
                         ),
@@ -244,10 +280,16 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
+  static bool _isUndo(File f) => p.basename(f.path).contains('-before-');
+
   static String _title(File f) {
     final n = p.basenameWithoutExtension(f.path);
     final kind = n.contains('-auto-')
         ? 'تلقائية'
+        : n.contains('-before-clear-')
+        ? 'قبل مسح البيانات'
+        : n.contains('-before-merge-')
+        ? 'قبل تحديث'
         : n.contains('-before-restore-')
         ? 'قبل استعادة'
         : 'يدوية';
@@ -257,5 +299,88 @@ class _BackupScreenState extends State<BackupScreen> {
     final h = m.group(2)!;
     return '$kind · ${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6)} '
         '${h.substring(0, 2)}:${h.substring(2, 4)}';
+  }
+}
+
+enum RestoreMode {
+  update(
+    'تحديث بياناتي',
+    'يضيف غير الموجود ويحدّث الأقدم. لا يحذف شيئًا ولا يكرر الكميات.',
+  ),
+  replace(
+    'استبدال بياناتي بالكامل',
+    'تُمسح بيانات هذا الجهاز وتحل محلها بيانات النسخة كما هي، ومنها حسابات '
+        'الدخول وكلمات المرور.',
+  );
+
+  const RestoreMode(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+/// محتوى النسخة، والاختيار بين التحديث والاستبدال.
+class RestoreDialog extends StatefulWidget {
+  const RestoreDialog({super.key, required this.info, required this.initial});
+  final BackupInfo info;
+  final RestoreMode initial;
+
+  @override
+  State<RestoreDialog> createState() => _RestoreDialogState();
+}
+
+class _RestoreDialogState extends State<RestoreDialog> {
+  late RestoreMode _mode = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.info;
+    final error = Theme.of(context).colorScheme.error;
+    final replace = _mode == RestoreMode.replace;
+    return AlertDialog(
+      title: const Text('ماذا نفعل بهذه النسخة؟'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InfoRow('تاريخ النسخة', formatDateTime(i.createdAt)),
+            InfoRow('الأصناف', '${i.counts['medicines']}'),
+            InfoRow('فواتير البيع', '${i.counts['sales_invoices']}'),
+            InfoRow('فواتير الشراء', '${i.counts['purchase_invoices']}'),
+            const SizedBox(height: 8),
+            for (final m in RestoreMode.values)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  m == _mode
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked,
+                ),
+                title: Text(m.label),
+                subtitle: Text(m.description),
+                onTap: () => setState(() => _mode = m),
+              ),
+            const SizedBox(height: 8),
+            Text(
+              'تُحفظ نسخة من بياناتك الحالية أولًا، وتقدر ترجع لها.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          style: replace
+              ? FilledButton.styleFrom(backgroundColor: error)
+              : null,
+          onPressed: () => Navigator.pop(context, _mode),
+          child: Text(replace ? 'استبدال' : 'تحديث'),
+        ),
+      ],
+    );
   }
 }

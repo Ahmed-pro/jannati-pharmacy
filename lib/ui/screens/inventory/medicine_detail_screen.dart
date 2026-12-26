@@ -5,11 +5,11 @@ import '../../theme.dart';
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
-import '../../../core/money.dart';
 import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
+import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/split_box_dialog.dart';
 import 'medicine_form_screen.dart';
@@ -24,7 +24,7 @@ class MedicineDetailScreen extends StatelessWidget {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final manage = can(ctx, Permission.manageInventory);
-    final showCost = can(ctx, Permission.viewCosts);
+    final showCost = can(ctx, Permission.viewPurchasePrice);
     final today = todayLocal();
     final near = addDays(today, defaultNearExpiryDays);
 
@@ -64,13 +64,18 @@ class MedicineDetailScreen extends StatelessWidget {
               if (manage)
                 PopupMenuButton<String>(
                   onSelected: (v) => v == 'split'
-                      ? showSplitBoxDialog(context, st)
+                      ? _split(context, st)
                       : _toggleArchive(context, m),
                   itemBuilder: (_) => [
                     if (m.canSplitBox)
                       const PopupMenuItem(
                         value: 'split',
                         child: Text('تقسيم العلبة لحبات أو شرائط'),
+                      ),
+                    if (m.canResplitBox)
+                      const PopupMenuItem(
+                        value: 'split',
+                        child: Text('إعادة التقسيم'),
                       ),
                     PopupMenuItem(
                       value: 'archive',
@@ -116,10 +121,11 @@ class MedicineDetailScreen extends StatelessWidget {
                           bold: true,
                         ),
                       if (showCost)
-                        InfoRow(
-                          'آخر سعر شراء',
-                          Money(m.purchasePrice).format(),
-                        ),
+                        for (final u in m.saleUnits)
+                          InfoRow(
+                            'سعر الشراء${u.name.isEmpty ? '' : ' (${u.name})'}',
+                            m.costOf(u.factor).format(),
+                          ),
                       InfoRow(
                         'الكمية الصالحة للبيع',
                         describeQty(st.sellableQty, m.saleUnits),
@@ -136,6 +142,14 @@ class MedicineDetailScreen extends StatelessWidget {
                         baseQtyLabel(m.minStock, m.unit, m.packUnits),
                       ),
                       InfoRow('الخصم', m.allowDiscount ? 'مسموح' : 'غير مسموح'),
+                      if (manage && m.canResplitBox) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => _split(context, st),
+                          icon: const Icon(Icons.call_split),
+                          label: const Text('إعادة التقسيم'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -165,7 +179,8 @@ class MedicineDetailScreen extends StatelessWidget {
                             title: Text('تشغيلة ${b.batchNo}'),
                             subtitle: Text(
                               'الصلاحية: ${b.expiryDate}'
-                              '${showCost ? ' • التكلفة: ${b.unitCost.format()}' : ''}',
+                              '${showCost ? ' • التكلفة: ${b.unitCost.format()}' : ''}'
+                              '${st.hasPriceTiers ? '\nسعر البيع: ${PriceTier(key: null, units: unitsOfBatch(m, b), batches: const []).label}' : ''}',
                               style: TextStyle(
                                 color: expiryColor(
                                   context,
@@ -259,6 +274,12 @@ class MedicineDetailScreen extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _split(BuildContext context, MedicineStock st) async {
+    if (await showSplitBoxDialog(context, st) && context.mounted) {
+      showSuccess(context, 'تم التقسيم، وتعدلت الكمية والأسعار');
+    }
   }
 
   Future<void> _toggleArchive(BuildContext context, Medicine m) async {

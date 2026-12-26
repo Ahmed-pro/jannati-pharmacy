@@ -3,15 +3,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 
 import '../../../app_services.dart';
+import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
+import '../../../data/db/database.dart';
 import '../../../data/repo/cart.dart';
 import '../../../data/repo/medicines_repo.dart';
+import '../../../data/repo/price_tiers.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/split_box_dialog.dart';
 import '../../widgets/method_picker.dart';
+import '../../widgets/payer_dialog.dart';
 import 'customer_picker.dart';
 import '../../../printing/print_settings.dart';
 import '../../widgets/print_actions.dart';
@@ -35,6 +39,7 @@ class _PosScreenState extends State<PosScreen> {
   final _search = TextEditingController();
   final _focus = FocusNode();
   String _method = 'cash';
+  PayerInfo? _payer;
   bool _saving = false;
   Future<List<MedicineStock>>? _results;
 
@@ -94,38 +99,135 @@ class _PosScreenState extends State<PosScreen> {
     _add(await s.medicines.stockOf(m.id));
   }
 
-  Future<void> _add(MedicineStock m) async {
-    if (m.sellableQty <= 0) {
+  /// [details]: ضغط على الدواء نفسه، فتُعرض تفاصيله دائمًا. المسح بالباركود
+  /// يضيف مباشرة ما له وحدة واحدة.
+  Future<void> _add(MedicineStock m, {bool details = false}) async {
+    if (m.sellableQty <= 0 && !details) {
       Sounds.instance.play(Sfx.error);
       _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
       return;
     }
-    final units = m.medicine.saleUnits;
+    final (tiers, quote) = await _prices(m.medicine);
+    if (!mounted) return;
+    // الأسعار المعروضة هي ما سيُباع به الآن (قديم، جديد، أو متوسط).
+    final units = [
+      for (final u in m.medicine.saleUnits)
+        SaleUnit(
+          name: u.name,
+          factor: u.factor,
+          price: quote(u.name, u.factor)?.price ?? u.price,
+        ),
+    ];
     final canSplit =
         m.medicine.unit == 'علبة' &&
         m.medicine.canSplitBox &&
         can(SessionScope.of(context), Permission.manageInventory);
-    final u = units.length == 1 && !canSplit
+    final u = units.length == 1 && !canSplit && !details
         ? units.single
-        : await _pickUnit(m, units, canSplit: canSplit);
+        : await _pickUnit(
+            m,
+            units,
+            canSplit: canSplit,
+            tiers: tiers,
+            showCost: can(
+              SessionScope.of(context),
+              Permission.viewPurchasePrice,
+            ),
+            showProfit: can(SessionScope.of(context), Permission.viewCosts),
+          );
     if (u == null || !mounted) return;
-    final ok = cart.add(
-      medicineId: m.medicine.id,
-      name: m.medicine.tradeName,
-      unitPrice: u.price,
-      unit: u.name.isEmpty ? null : u.name,
-      factor: u.factor,
-      allowDiscount: m.medicine.allowDiscount,
-      available: m.sellableQty,
+    await _addUnits(m.medicine.id, u.name, u.factor, 1);
+    if (mounted) _clearSearch();
+  }
+
+  Future<void> _details(String medicineId) async {
+    final m = await AppScope.of(context).medicines.stockOf(medicineId);
+    if (mounted) await _add(m, details: true);
+  }
+
+  /// أسعار الصنف المتوفرة الآن، ودالة تعطي سعر وحدة بعد حساب ما في السلة.
+  Future<(List<PriceTier>, PriceQuote? Function(String unit, int factor))>
+  _prices(Medicine m) async {
+    final s = AppScope.of(context);
+    final policy = await PricePolicy.load(s.db);
+    final today = todayLocal();
+    final batches = await s.medicines.batches(m.id, onlyAvailable: true);
+    final tiers = priceTiers(m, [
+      for (final b in batches)
+        if (b.expiryDate.compareTo(today) >= 0) b,
+    ], policy);
+    return (
+      tiers,
+      (String unit, int factor) => quotePrice(
+        tiers,
+        unit: unit,
+        factor: factor,
+        reserved: (key) => cart.reservedAt(m.id, key),
+        reservedAll: cart.reservedOf(m.id),
+      ),
     );
-    if (!ok) {
+  }
+
+  /// يضيف [count] للسلة. إن خلصت الكمية على سعر يكمل بالسعر التالي في سطر
+  /// مستقل ويخبر البائع.
+  Future<void> _addUnits(
+    String medicineId,
+    String unit,
+    int factor,
+    int count,
+  ) async {
+    final m = await AppScope.of(context).medicines.stockOf(medicineId);
+    if (!mounted) return;
+    final med = m.medicine;
+    final (tiers, quote) = await _prices(med);
+    if (!mounted) return;
+    final before = cart.lines
+        .where(
+          (l) =>
+              l.medicineId == medicineId &&
+              l.factor == factor &&
+              (l.unit ?? '') == unit,
+        )
+        .lastOrNull
+        ?.unitPrice;
+    var last = before;
+    (Money, Money)? moved;
+    var left = count;
+    while (left > 0) {
+      final q = quote(unit, factor);
+      if (q == null) break;
+      final n = left < q.count ? left : q.count;
+      final ok = cart.add(
+        medicineId: medicineId,
+        name: med.tradeName,
+        unitPrice: q.price,
+        unit: unit.isEmpty ? null : unit,
+        factor: factor,
+        allowDiscount: med.allowDiscount,
+        available: m.sellableQty,
+        qty: n,
+        priceKey: q.key,
+        tierQty: q.tierQty,
+      );
+      if (!ok) break;
+      if (tiers.length > 1 && last != null && last != q.price) {
+        moved = (last, q.price);
+      }
+      last = q.price;
+      left -= n;
+    }
+    if (left > 0) {
       Sounds.instance.play(Sfx.error);
       _toast(
-        'الكمية المتوفرة من "${m.medicine.tradeName}" هي '
-        '${describeQty(m.sellableQty, units)} فقط',
+        'الكمية المتوفرة من "${med.tradeName}" هي '
+        '${describeQty(m.sellableQty, med.saleUnits)} فقط',
+      );
+    } else if (moved != null) {
+      _toast(
+        'خلصت كمية "${med.tradeName}" على سعر ${moved.$1.format()}، '
+        'والباقي بسعر ${moved.$2.format()}',
       );
     }
-    _clearSearch();
   }
 
   /// نافذة: حبة أم شريط أم علبة؟ ما لا تكفيه الكمية يظهر معطّلًا.
@@ -133,6 +235,9 @@ class _PosScreenState extends State<PosScreen> {
     MedicineStock m,
     List<SaleUnit> units, {
     bool canSplit = false,
+    List<PriceTier> tiers = const [],
+    bool showCost = false,
+    bool showProfit = false,
   }) => showModalBottomSheet<SaleUnit>(
     context: context,
     isScrollControlled: true,
@@ -146,16 +251,41 @@ class _PosScreenState extends State<PosScreen> {
             m.medicine.tradeName,
             style: Theme.of(sheet).textTheme.titleLarge,
           ),
-          subtitle: Text('المتوفر: ${describeQty(m.sellableQty, units)}'),
+          subtitle: Text(
+            [
+              if (m.medicine.scientificName != null) m.medicine.scientificName!,
+              if (m.medicine.manufacturer != null)
+                'الشركة: ${m.medicine.manufacturer}',
+              if (m.medicine.barcode != null) 'الباركود: ${m.medicine.barcode}',
+              m.isOutOfStock
+                  ? 'غير متوفر'
+                  : 'المتوفر: ${describeQty(m.sellableQty, units)}',
+              if (m.nearestExpiry != null) 'أقرب صلاحية: ${m.nearestExpiry}',
+              if (m.hasExpired)
+                'منتهي الصلاحية: ${describeQty(m.expiredQty, units)}',
+              if (!m.medicine.allowDiscount) 'الخصم غير مسموح',
+              if (tiers.length > 1)
+                for (final t in tiers)
+                  'بسعر ${t.label}: ${describeQty(t.qty, t.units)}',
+            ].join('\n'),
+          ),
         ),
         for (final u in units)
           ListTile(
             enabled: m.sellableQty >= u.factor,
             leading: const Icon(Icons.medication_outlined),
-            title: Text(u.name),
-            subtitle: u.factor == 1
+            title: Text(u.name.isEmpty ? 'إضافة للسلة' : u.name),
+            subtitle: u.factor == 1 && !showCost
                 ? null
-                : Text('${u.factor} ${units.first.name}'),
+                : Text(
+                    [
+                      if (u.factor > 1) '${u.factor} ${units.first.name}',
+                      if (showCost)
+                        'سعر الشراء ${m.medicine.costOf(u.factor).format()}',
+                      if (showProfit)
+                        'الربح ${(u.price - m.medicine.costOf(u.factor)).format()}',
+                    ].join(' • '),
+                  ),
             trailing: Text(
               u.price.format(),
               style: Theme.of(sheet).textTheme.titleMedium,
@@ -201,9 +331,15 @@ class _PosScreenState extends State<PosScreen> {
       initial: l.qty,
     );
     if (q == null) return;
-    if (!cart.setQty(l.key, q)) {
+    if (cart.setQty(l.key, q)) return;
+    if (l.tierQty == null) {
       _toast('الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط');
+      return;
     }
+    // أكثر مما بقي بهذا السعر: يكمل بالسعر التالي.
+    final max = cart.maxQty(l);
+    cart.setQty(l.key, max);
+    await _addUnits(l.medicineId, l.unit ?? '', l.factor, q - max);
   }
 
   Future<void> _editDiscount() async {
@@ -213,7 +349,7 @@ class _PosScreenState extends State<PosScreen> {
     final v = await showDialog<Money>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: const Text('خصم على الفاتورة'),
+        title: const Text('خصم بالشيكل'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -230,7 +366,7 @@ class _PosScreenState extends State<PosScreen> {
               ),
               textDirection: TextDirection.ltr,
               decoration: const InputDecoration(
-                labelText: 'قيمة الخصم',
+                labelText: 'كم شيكل الخصم؟',
                 suffixText: '₪',
               ),
             ),
@@ -340,12 +476,14 @@ class _PosScreenState extends State<PosScreen> {
                 unitPrice: l.unitPrice,
                 saleUnit: l.unit,
                 factor: l.factor,
+                priceKey: l.priceKey,
               ),
           ],
           method: _method,
           discount: cart.discount,
           customerId: cart.customerId,
           electronicConfirmed: confirmed,
+          note: _payer?.text,
         ),
       );
     });
@@ -354,11 +492,33 @@ class _PosScreenState extends State<PosScreen> {
     if (ok) {
       Sounds.instance.play(Sfx.sale);
       cart.reset();
-      setState(() => _method = 'cash');
+      setState(() {
+        _method = 'cash';
+        _payer = null;
+      });
       _focus.requestFocus();
       await _afterSale(result!);
+      if (mounted && result!.priceNotices.isNotEmpty) {
+        await _showPriceNotices(result!.priceNotices);
+      }
     }
   }
+
+  /// خلصت كمية بسعر وصار البيع بسعر آخر.
+  Future<void> _showPriceNotices(List<String> notices) => showDialog<void>(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      icon: const Icon(Icons.price_change_outlined),
+      title: const Text('تغيّر سعر البيع'),
+      content: SingleChildScrollView(child: Text(notices.join('\n\n'))),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dctx),
+          child: const Text('فهمت'),
+        ),
+      ],
+    ),
+  );
 
   /// بعد حفظ البيع: طباعة تلقائية أو زر «طباعة» في الإشعار.
   Future<void> _afterSale(SaleResult r) async {
@@ -452,11 +612,11 @@ class _PosScreenState extends State<PosScreen> {
                           final m = list[i];
                           final out = m.sellableQty <= 0;
                           return ListTile(
-                            enabled: !out,
                             title: Text(
                               m.medicine.tradeName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.bold,
+                                color: out ? t.disabledColor : null,
                               ),
                             ),
                             subtitle: Text(
@@ -466,10 +626,12 @@ class _PosScreenState extends State<PosScreen> {
                                         '${m.medicine.scientificName == null ? '' : ' • ${m.medicine.scientificName}'}',
                             ),
                             trailing: Text(
-                              Money(m.medicine.salePrice).format(),
+                              m.hasPriceTiers
+                                  ? 'أكثر من سعر'
+                                  : Money(m.medicine.salePrice).format(),
                               style: t.textTheme.titleMedium,
                             ),
-                            onTap: () => _add(m),
+                            onTap: () => _add(m, details: true),
                           );
                         },
                       );
@@ -486,6 +648,7 @@ class _PosScreenState extends State<PosScreen> {
                     itemBuilder: (_, i) {
                       final l = cart.lines[i];
                       return ListTile(
+                        onTap: () => _details(l.medicineId),
                         title: Text(
                           l.name,
                           style: const TextStyle(fontWeight: FontWeight.bold),
@@ -516,8 +679,11 @@ class _PosScreenState extends State<PosScreen> {
                               icon: const Icon(Icons.add_circle_outline),
                               onPressed: () {
                                 if (!cart.setQty(l.key, l.qty + 1)) {
-                                  _toast(
-                                    'الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط',
+                                  _addUnits(
+                                    l.medicineId,
+                                    l.unit ?? '',
+                                    l.factor,
+                                    1,
                                   );
                                 }
                               },
@@ -549,8 +715,8 @@ class _PosScreenState extends State<PosScreen> {
                         if (canDiscount && !cart.isEmpty)
                           TextButton.icon(
                             onPressed: _editDiscount,
-                            icon: const Icon(Icons.percent, size: 18),
-                            label: const Text('خصم'),
+                            icon: const Icon(Icons.sell_outlined, size: 18),
+                            label: const Text('خصم ₪'),
                           ),
                       ],
                     ),
@@ -573,6 +739,8 @@ class _PosScreenState extends State<PosScreen> {
                         methods: saleMethods,
                         selected: _method,
                         onChanged: (m) => setState(() => _method = m),
+                        payer: _payer,
+                        onPayer: (p) => setState(() => _payer = p),
                       ),
                     ),
                     if (_method == 'credit' || cart.customerId != null)

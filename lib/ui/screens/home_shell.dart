@@ -7,6 +7,7 @@ import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
 import '../sections.dart';
 import '../widgets/sync_badge.dart';
+import 'activation_screen.dart';
 import 'cashbox/cashbox_screen.dart';
 import 'customers/customers_screen.dart';
 import 'dashboard_screen.dart';
@@ -16,6 +17,8 @@ import 'inventory/inventory_screen.dart';
 import 'purchases/purchases_screen.dart';
 import 'sales/pos_screen.dart';
 import 'sales/sales_history_screen.dart';
+import '../../data/reports/reports_service.dart';
+import 'reports/report_view_screen.dart';
 import 'reports/reports_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
@@ -78,6 +81,17 @@ class _HomeShellState extends State<HomeShell> {
           MaterialPageRoute(builder: (_) => const ImportMedicinesScreen()),
         ),
       ),
+    if (_section == Section.inventory &&
+        can(SessionScope.of(context), Permission.viewReports))
+      IconButton(
+        tooltip: 'طباعة المخزون (PDF أو Excel)',
+        icon: const Icon(Icons.print_outlined),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const ReportViewScreen(kind: ReportKind.inventory),
+          ),
+        ),
+      ),
     if (_section == Section.sales)
       IconButton(
         tooltip: 'فواتير البيع',
@@ -106,7 +120,13 @@ class _HomeShellState extends State<HomeShell> {
       child: Scaffold(
         appBar: AppBar(title: Text(_section.label), actions: _actions()),
         drawer: _drawer(context),
-        body: _body(),
+        body: Column(
+          children: [
+            if (AppScope.of(context).license case final l?)
+              LicenseBanner(service: l),
+            Expanded(child: _body()),
+          ],
+        ),
       ),
     );
   }

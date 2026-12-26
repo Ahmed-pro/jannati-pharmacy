@@ -44,10 +44,33 @@ class MedicineInput {
 }
 
 extension MedicineSaleUnits on Medicine {
-  /// كل وحدات البيع، تبدأ بالوحدة الأساسية.
   /// صنف يُعد بالعلبة كاملة ولم تُقسم بعد لشرائط أو حبات.
   bool get canSplitBox => packUnits == null && (unit == null || unit == 'علبة');
 
+  /// العلبة في صنف مقسّم، أو null.
+  SaleUnit? get splitBoxUnit =>
+      decodePackUnits(packUnits)
+          .where((u) => u.name == 'علبة' && u.factor > 1)
+          .firstOrNull;
+
+  /// صنف مقسّم يمكن تغيير عدد شرائطه وحباته. صنف فيه وحدة أخرى غير الشريط
+  /// والعلبة (كرتونة مثلًا) يُعدل من بطاقته.
+  bool get canResplitBox {
+    final box = splitBoxUnit;
+    return box != null &&
+        decodePackUnits(packUnits).every(
+          (u) => u == box || (u.name == 'شريط' && u.factor <= box.factor),
+        );
+  }
+
+  /// اسم أصغر وحدة إن قُسمت العلبة لحبات: كبسولة تبقى كبسولة.
+  String get pieceName =>
+      splitBoxUnit == null || unit == null || unit == 'شريط' ? 'حبة' : unit!;
+
+  /// سعر شراء [factor] وحدات أساسية.
+  Money costOf(int factor) => Money(purchasePrice).times(factor);
+
+  /// كل وحدات البيع، تبدأ بالوحدة الأساسية.
   List<SaleUnit> get saleUnits => [
     SaleUnit(name: unit ?? '', factor: 1, price: Money(salePrice)),
     ...decodePackUnits(packUnits),
@@ -63,6 +86,7 @@ class MedicineStock {
     required this.expiredQty,
     required this.nearExpiryQty,
     this.nearestExpiry,
+    this.hasPriceTiers = false,
   });
 
   final Medicine medicine;
@@ -75,6 +99,9 @@ class MedicineStock {
   final int expiredQty;
   final int nearExpiryQty;
   final String? nearestExpiry;
+
+  /// في المخزون كمية بسعر بيع مختلف عن بطاقة الصنف.
+  final bool hasPriceTiers;
 
   bool get isLowStock =>
       medicine.minStock > 0 && sellableQty <= medicine.minStock;
@@ -92,6 +119,7 @@ class BatchStock {
     required this.unitCost,
     required this.qty,
     required this.createdAt,
+    this.saleUnits,
   });
 
   final String batchId;
@@ -102,6 +130,9 @@ class BatchStock {
   final int qty;
   final int createdAt;
 
+  /// أسعار بيع خاصة بهذه الكمية (JSON)، أو null.
+  final String? saleUnits;
+
   BatchStock withQty(int qty) => BatchStock(
     batchId: batchId,
     medicineId: medicineId,
@@ -110,10 +141,19 @@ class BatchStock {
     unitCost: unitCost,
     qty: qty,
     createdAt: createdAt,
+    saleUnits: saleUnits,
   );
 }
 
-enum StockFilter { all, lowStock, nearExpiry, expired }
+enum StockFilter {
+  all,
+  lowStock,
+  nearExpiry,
+  expired,
+
+  /// تُباع بالعلبة كاملة ولم يُحدد كم شريط وحبة فيها.
+  unsplit,
+}
 
 /// عدد الأيام التي يُعتبر بعدها الدواء "قريب الانتهاء".
 const defaultNearExpiryDays = 90;
@@ -220,6 +260,9 @@ class MedicinesRepo {
     final barcode = clean(i.barcode);
     await db.transaction(() async {
       final before = await get(id);
+      final repriced =
+          before.salePrice != i.salePrice.agorot ||
+          before.packUnits != encodePackUnits(i.packs);
       await _checkBarcode(barcode, exceptId: id);
       await _write(
         ctx,
@@ -237,6 +280,7 @@ class MedicinesRepo {
           salePrice: Value(i.salePrice.agorot),
           minStock: Value(i.minStock),
           allowDiscount: Value(i.allowDiscount),
+          priceSetAt: repriced ? Value(clock.nowMs()) : const Value.absent(),
         ),
       );
       await audit.log(
@@ -296,16 +340,50 @@ class MedicinesRepo {
     );
   }
 
-  /// يحوّل بيانات صنف محسوب بالعلبة إلى الحبة/الشريط، والحد الأدنى معه.
-  /// تُستدعى فقط من [StockService.splitBox] داخل معاملة تحويل المخزون.
+  /// يضع أسعار بيع جديدة على بطاقة الصنف دون المساس بأسعار التشغيلات.
+  /// يُستدعى من داخل معاملة (استيراد، شراء، أو انتهاء كمية السعر القديم).
+  Future<void> writePrices(
+    SessionContext ctx,
+    Medicine m,
+    List<SaleUnit> units,
+  ) async {
+    final base = units.firstWhere((u) => u.factor == 1);
+    if (units.any((u) => !u.price.isPositive)) {
+      throw const BusinessException('سعر البيع غير صحيح');
+    }
+    await _write(
+      ctx,
+      m.id,
+      m.rev,
+      MedicinesCompanion(
+        salePrice: Value(base.price.agorot),
+        packUnits: Value(
+          encodePackUnits(units.where((u) => u.factor > 1).toList()),
+        ),
+      ),
+    );
+    await audit.log(
+      ctx,
+      'medicine_price_change',
+      entityTable: 'medicines',
+      entityId: m.id,
+      details: {
+        'sale_price': [m.salePrice, base.price.agorot],
+      },
+    );
+  }
+
+  /// يحوّل بيانات الصنف من [from] وحدات في العلبة إلى [factor]، وسعر الشراء
+  /// والحد الأدنى معها. تُستدعى فقط من [StockService] داخل معاملة التقسيم.
   Future<void> writeSplit(
     SessionContext ctx,
     Medicine m, {
     required SaleUnit base,
     required List<SaleUnit> packs,
     required int factor,
+    required int from,
   }) async {
-    final cost = Money((m.purchasePrice * 2 + factor) ~/ (factor * 2));
+    final cost = rescaleCost(Money(m.purchasePrice), from, factor);
     _validate(
       MedicineInput(
         tradeName: m.tradeName,
@@ -327,7 +405,7 @@ class MedicinesRepo {
         packUnits: Value(encodePackUnits(packs)),
         purchasePrice: Value(cost.agorot),
         salePrice: Value(base.price.agorot),
-        minStock: Value(m.minStock * factor),
+        minStock: Value((m.minStock * factor * 2 + from) ~/ (from * 2)),
       ),
     );
   }
@@ -391,6 +469,8 @@ class MedicinesRepo {
         'HAVING m.min_stock > 0 AND sellable <= m.min_stock',
       StockFilter.nearExpiry => 'HAVING near_qty > 0',
       StockFilter.expired => 'HAVING expired_qty > 0',
+      StockFilter.unsplit =>
+        "HAVING m.pack_units IS NULL AND IFNULL(m.unit, 'علبة') = 'علبة'",
     };
     return db
         .customSelect(
@@ -401,16 +481,24 @@ class MedicinesRepo {
         COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS expired_qty,
         COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.expiry_date <= ?2 AND b.qty > 0
                           THEN b.qty END), 0) AS near_qty,
-        MIN(CASE WHEN b.qty > 0 THEN b.expiry_date END) AS nearest_expiry
+        MIN(CASE WHEN b.qty > 0 THEN b.expiry_date END) AS nearest_expiry,
+        MAX(CASE WHEN b.qty > 0 AND b.expiry_date >= ?1
+                  AND bt.sale_units IS NOT NULL
+                  AND bt.created_at >= IFNULL(m.price_set_at, 0)
+                  AND (json_extract(bt.sale_units, '\$[0].price') <> m.sale_price
+                       OR json_extract(bt.sale_units, '\$[#-1].price') <>
+                          COALESCE(json_extract(m.pack_units, '\$[#-1].price'), m.sale_price))
+                 THEN 1 ELSE 0 END) AS price_tiers
       FROM medicines m
       LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
+      LEFT JOIN batches bt ON bt.id = b.batch_id
       WHERE (?3 OR m.archived = 0)
         AND (?4 IS NULL OR m.id = ?4)
         AND (?5 = '' OR m.trade_name LIKE ?6 OR IFNULL(m.scientific_name, '') LIKE ?6
-             OR m.barcode = ?5)
+             OR IFNULL(m.barcode, '') LIKE ?6)
       GROUP BY m.id
       $having
-      ORDER BY m.archived, m.trade_name
+      ORDER BY m.archived, (m.barcode IS NOT NULL AND m.barcode = ?5) DESC, m.trade_name
       LIMIT ?7
       ''',
           variables: [
@@ -432,6 +520,7 @@ class MedicinesRepo {
             expiredQty: r.read<int>('expired_qty'),
             nearExpiryQty: r.read<int>('near_qty'),
             nearestExpiry: r.readNullable<String>('nearest_expiry'),
+            hasPriceTiers: r.read<int>('price_tiers') == 1,
           ),
         );
   }
@@ -499,13 +588,22 @@ class MedicinesRepo {
   Stream<List<BatchStock>> watchBatches(String medicineId) =>
       _batchQuery(medicineId, false).watch();
 
-  Selectable<BatchStock> _batchQuery(String medicineId, bool onlyAvailable) {
+  /// كل التشغيلات التي لها رصيد، لكل الأصناف (للتقارير).
+  Future<List<BatchStock>> allBatches() => _batchQuery(null, false, true).get();
+
+  Selectable<BatchStock> _batchQuery(
+    String? medicineId,
+    bool onlyAvailable, [
+    bool nonZero = false,
+  ]) {
     return db
         .customSelect(
-          'SELECT v.*, b.created_at FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
-          'WHERE v.medicine_id = ? ${onlyAvailable ? 'AND v.qty > 0' : ''} '
+          'SELECT v.*, b.created_at, b.sale_units FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
+          'WHERE (?1 IS NULL OR v.medicine_id = ?1) '
+          '${onlyAvailable ? 'AND v.qty > 0 ' : ''}'
+          '${nonZero ? 'AND v.qty <> 0 ' : ''}'
           'ORDER BY v.expiry_date, b.created_at',
-          variables: [Variable.withString(medicineId)],
+          variables: [Variable<String>(medicineId)],
           readsFrom: {db.batches, db.stockMovements},
         )
         .map(
@@ -517,6 +615,7 @@ class MedicinesRepo {
             unitCost: Money(r.read<int>('unit_cost')),
             qty: r.read<int>('qty'),
             createdAt: r.read<int>('created_at'),
+            saleUnits: r.readNullable<String>('sale_units'),
           ),
         );
   }

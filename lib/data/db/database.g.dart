@@ -3977,6 +3977,17 @@ class $MedicinesTable extends Medicines
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _priceSetAtMeta = const VerificationMeta(
+    'priceSetAt',
+  );
+  @override
+  late final GeneratedColumn<int> priceSetAt = GeneratedColumn<int>(
+    'price_set_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3999,6 +4010,7 @@ class $MedicinesTable extends Medicines
     salePrice,
     minStock,
     allowDiscount,
+    priceSetAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4164,6 +4176,15 @@ class $MedicinesTable extends Medicines
         ),
       );
     }
+    if (data.containsKey('price_set_at')) {
+      context.handle(
+        _priceSetAtMeta,
+        priceSetAt.isAcceptableOrUnknown(
+          data['price_set_at']!,
+          _priceSetAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -4253,6 +4274,10 @@ class $MedicinesTable extends Medicines
         DriftSqlType.bool,
         data['${effectivePrefix}allow_discount'],
       )!,
+      priceSetAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}price_set_at'],
+      ),
     );
   }
 
@@ -4292,6 +4317,10 @@ class Medicine extends DataClass implements Insertable<Medicine> {
   final int salePrice;
   final int minStock;
   final bool allowDiscount;
+
+  /// متى حُدد سعر البيع يدويًا من بطاقة الصنف: يلغي أسعار التشغيلات الأقدم
+  /// (أُضيف في نسخة الجداول 5).
+  final int? priceSetAt;
   const Medicine({
     required this.id,
     required this.createdAt,
@@ -4313,6 +4342,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     required this.salePrice,
     required this.minStock,
     required this.allowDiscount,
+    this.priceSetAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4349,6 +4379,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     map['sale_price'] = Variable<int>(salePrice);
     map['min_stock'] = Variable<int>(minStock);
     map['allow_discount'] = Variable<bool>(allowDiscount);
+    if (!nullToAbsent || priceSetAt != null) {
+      map['price_set_at'] = Variable<int>(priceSetAt);
+    }
     return map;
   }
 
@@ -4384,6 +4417,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       salePrice: Value(salePrice),
       minStock: Value(minStock),
       allowDiscount: Value(allowDiscount),
+      priceSetAt: priceSetAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(priceSetAt),
     );
   }
 
@@ -4413,6 +4449,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       salePrice: serializer.fromJson<int>(json['salePrice']),
       minStock: serializer.fromJson<int>(json['minStock']),
       allowDiscount: serializer.fromJson<bool>(json['allowDiscount']),
+      priceSetAt: serializer.fromJson<int?>(json['priceSetAt']),
     );
   }
   @override
@@ -4439,6 +4476,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       'salePrice': serializer.toJson<int>(salePrice),
       'minStock': serializer.toJson<int>(minStock),
       'allowDiscount': serializer.toJson<bool>(allowDiscount),
+      'priceSetAt': serializer.toJson<int?>(priceSetAt),
     };
   }
 
@@ -4463,6 +4501,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     int? salePrice,
     int? minStock,
     bool? allowDiscount,
+    Value<int?> priceSetAt = const Value.absent(),
   }) => Medicine(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -4486,6 +4525,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     salePrice: salePrice ?? this.salePrice,
     minStock: minStock ?? this.minStock,
     allowDiscount: allowDiscount ?? this.allowDiscount,
+    priceSetAt: priceSetAt.present ? priceSetAt.value : this.priceSetAt,
   );
   Medicine copyWithCompanion(MedicinesCompanion data) {
     return Medicine(
@@ -4521,6 +4561,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       allowDiscount: data.allowDiscount.present
           ? data.allowDiscount.value
           : this.allowDiscount,
+      priceSetAt: data.priceSetAt.present
+          ? data.priceSetAt.value
+          : this.priceSetAt,
     );
   }
 
@@ -4546,13 +4589,14 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ..write('purchasePrice: $purchasePrice, ')
           ..write('salePrice: $salePrice, ')
           ..write('minStock: $minStock, ')
-          ..write('allowDiscount: $allowDiscount')
+          ..write('allowDiscount: $allowDiscount, ')
+          ..write('priceSetAt: $priceSetAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
     id,
     createdAt,
     createdBy,
@@ -4573,7 +4617,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     salePrice,
     minStock,
     allowDiscount,
-  );
+    priceSetAt,
+  ]);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -4597,7 +4642,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           other.purchasePrice == this.purchasePrice &&
           other.salePrice == this.salePrice &&
           other.minStock == this.minStock &&
-          other.allowDiscount == this.allowDiscount);
+          other.allowDiscount == this.allowDiscount &&
+          other.priceSetAt == this.priceSetAt);
 }
 
 class MedicinesCompanion extends UpdateCompanion<Medicine> {
@@ -4621,6 +4667,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   final Value<int> salePrice;
   final Value<int> minStock;
   final Value<bool> allowDiscount;
+  final Value<int?> priceSetAt;
   final Value<int> rowid;
   const MedicinesCompanion({
     this.id = const Value.absent(),
@@ -4643,6 +4690,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.salePrice = const Value.absent(),
     this.minStock = const Value.absent(),
     this.allowDiscount = const Value.absent(),
+    this.priceSetAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MedicinesCompanion.insert({
@@ -4666,6 +4714,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     required int salePrice,
     this.minStock = const Value.absent(),
     this.allowDiscount = const Value.absent(),
+    this.priceSetAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -4698,6 +4747,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Expression<int>? salePrice,
     Expression<int>? minStock,
     Expression<bool>? allowDiscount,
+    Expression<int>? priceSetAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4721,6 +4771,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       if (salePrice != null) 'sale_price': salePrice,
       if (minStock != null) 'min_stock': minStock,
       if (allowDiscount != null) 'allow_discount': allowDiscount,
+      if (priceSetAt != null) 'price_set_at': priceSetAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4746,6 +4797,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Value<int>? salePrice,
     Value<int>? minStock,
     Value<bool>? allowDiscount,
+    Value<int?>? priceSetAt,
     Value<int>? rowid,
   }) {
     return MedicinesCompanion(
@@ -4769,6 +4821,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       salePrice: salePrice ?? this.salePrice,
       minStock: minStock ?? this.minStock,
       allowDiscount: allowDiscount ?? this.allowDiscount,
+      priceSetAt: priceSetAt ?? this.priceSetAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4836,6 +4889,9 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     if (allowDiscount.present) {
       map['allow_discount'] = Variable<bool>(allowDiscount.value);
     }
+    if (priceSetAt.present) {
+      map['price_set_at'] = Variable<int>(priceSetAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4865,6 +4921,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
           ..write('salePrice: $salePrice, ')
           ..write('minStock: $minStock, ')
           ..write('allowDiscount: $allowDiscount, ')
+          ..write('priceSetAt: $priceSetAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4973,6 +5030,17 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _saleUnitsMeta = const VerificationMeta(
+    'saleUnits',
+  );
+  @override
+  late final GeneratedColumn<String> saleUnits = GeneratedColumn<String>(
+    'sale_units',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4983,6 +5051,7 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
     batchNo,
     expiryDate,
     unitCost,
+    saleUnits,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -5057,6 +5126,12 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
     } else if (isInserting) {
       context.missing(_unitCostMeta);
     }
+    if (data.containsKey('sale_units')) {
+      context.handle(
+        _saleUnitsMeta,
+        saleUnits.isAcceptableOrUnknown(data['sale_units']!, _saleUnitsMeta),
+      );
+    }
     return context;
   }
 
@@ -5098,6 +5173,10 @@ class $BatchesTable extends Batches with TableInfo<$BatchesTable, BatchRecord> {
         DriftSqlType.int,
         data['${effectivePrefix}unit_cost'],
       )!,
+      saleUnits: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sale_units'],
+      ),
     );
   }
 
@@ -5120,6 +5199,10 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
 
   /// تكلفة الوحدة بالأغورة.
   final int unitCost;
+
+  /// أسعار بيع هذه الكمية إن اختلفت عن بطاقة الصنف، بصيغة [packUnits] ومعها
+  /// الوحدة الأساسية. null = سعر البطاقة (أُضيف في نسخة الجداول 5).
+  final String? saleUnits;
   const BatchRecord({
     required this.id,
     required this.createdAt,
@@ -5129,6 +5212,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     required this.batchNo,
     required this.expiryDate,
     required this.unitCost,
+    this.saleUnits,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -5141,6 +5225,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     map['batch_no'] = Variable<String>(batchNo);
     map['expiry_date'] = Variable<String>(expiryDate);
     map['unit_cost'] = Variable<int>(unitCost);
+    if (!nullToAbsent || saleUnits != null) {
+      map['sale_units'] = Variable<String>(saleUnits);
+    }
     return map;
   }
 
@@ -5154,6 +5241,9 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       batchNo: Value(batchNo),
       expiryDate: Value(expiryDate),
       unitCost: Value(unitCost),
+      saleUnits: saleUnits == null && nullToAbsent
+          ? const Value.absent()
+          : Value(saleUnits),
     );
   }
 
@@ -5171,6 +5261,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       batchNo: serializer.fromJson<String>(json['batchNo']),
       expiryDate: serializer.fromJson<String>(json['expiryDate']),
       unitCost: serializer.fromJson<int>(json['unitCost']),
+      saleUnits: serializer.fromJson<String?>(json['saleUnits']),
     );
   }
   @override
@@ -5185,6 +5276,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
       'batchNo': serializer.toJson<String>(batchNo),
       'expiryDate': serializer.toJson<String>(expiryDate),
       'unitCost': serializer.toJson<int>(unitCost),
+      'saleUnits': serializer.toJson<String?>(saleUnits),
     };
   }
 
@@ -5197,6 +5289,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     String? batchNo,
     String? expiryDate,
     int? unitCost,
+    Value<String?> saleUnits = const Value.absent(),
   }) => BatchRecord(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -5206,6 +5299,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     batchNo: batchNo ?? this.batchNo,
     expiryDate: expiryDate ?? this.expiryDate,
     unitCost: unitCost ?? this.unitCost,
+    saleUnits: saleUnits.present ? saleUnits.value : this.saleUnits,
   );
   BatchRecord copyWithCompanion(BatchesCompanion data) {
     return BatchRecord(
@@ -5221,6 +5315,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ? data.expiryDate.value
           : this.expiryDate,
       unitCost: data.unitCost.present ? data.unitCost.value : this.unitCost,
+      saleUnits: data.saleUnits.present ? data.saleUnits.value : this.saleUnits,
     );
   }
 
@@ -5234,7 +5329,8 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           ..write('medicineId: $medicineId, ')
           ..write('batchNo: $batchNo, ')
           ..write('expiryDate: $expiryDate, ')
-          ..write('unitCost: $unitCost')
+          ..write('unitCost: $unitCost, ')
+          ..write('saleUnits: $saleUnits')
           ..write(')'))
         .toString();
   }
@@ -5249,6 +5345,7 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
     batchNo,
     expiryDate,
     unitCost,
+    saleUnits,
   );
   @override
   bool operator ==(Object other) =>
@@ -5261,7 +5358,8 @@ class BatchRecord extends DataClass implements Insertable<BatchRecord> {
           other.medicineId == this.medicineId &&
           other.batchNo == this.batchNo &&
           other.expiryDate == this.expiryDate &&
-          other.unitCost == this.unitCost);
+          other.unitCost == this.unitCost &&
+          other.saleUnits == this.saleUnits);
 }
 
 class BatchesCompanion extends UpdateCompanion<BatchRecord> {
@@ -5273,6 +5371,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
   final Value<String> batchNo;
   final Value<String> expiryDate;
   final Value<int> unitCost;
+  final Value<String?> saleUnits;
   final Value<int> rowid;
   const BatchesCompanion({
     this.id = const Value.absent(),
@@ -5283,6 +5382,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     this.batchNo = const Value.absent(),
     this.expiryDate = const Value.absent(),
     this.unitCost = const Value.absent(),
+    this.saleUnits = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   BatchesCompanion.insert({
@@ -5294,6 +5394,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     required String batchNo,
     required String expiryDate,
     required int unitCost,
+    this.saleUnits = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -5312,6 +5413,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     Expression<String>? batchNo,
     Expression<String>? expiryDate,
     Expression<int>? unitCost,
+    Expression<String>? saleUnits,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -5323,6 +5425,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       if (batchNo != null) 'batch_no': batchNo,
       if (expiryDate != null) 'expiry_date': expiryDate,
       if (unitCost != null) 'unit_cost': unitCost,
+      if (saleUnits != null) 'sale_units': saleUnits,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -5336,6 +5439,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     Value<String>? batchNo,
     Value<String>? expiryDate,
     Value<int>? unitCost,
+    Value<String?>? saleUnits,
     Value<int>? rowid,
   }) {
     return BatchesCompanion(
@@ -5347,6 +5451,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
       batchNo: batchNo ?? this.batchNo,
       expiryDate: expiryDate ?? this.expiryDate,
       unitCost: unitCost ?? this.unitCost,
+      saleUnits: saleUnits ?? this.saleUnits,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -5378,6 +5483,9 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
     if (unitCost.present) {
       map['unit_cost'] = Variable<int>(unitCost.value);
     }
+    if (saleUnits.present) {
+      map['sale_units'] = Variable<String>(saleUnits.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -5395,6 +5503,7 @@ class BatchesCompanion extends UpdateCompanion<BatchRecord> {
           ..write('batchNo: $batchNo, ')
           ..write('expiryDate: $expiryDate, ')
           ..write('unitCost: $unitCost, ')
+          ..write('saleUnits: $saleUnits, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -17813,6 +17922,7 @@ typedef $$MedicinesTableCreateCompanionBuilder = MedicinesCompanion Function({
   required int salePrice,
   Value<int> minStock,
   Value<bool> allowDiscount,
+  Value<int?> priceSetAt,
   Value<int> rowid,
 });
 typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
@@ -17836,6 +17946,7 @@ typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
   Value<int> salePrice,
   Value<int> minStock,
   Value<bool> allowDiscount,
+  Value<int?> priceSetAt,
   Value<int> rowid,
 });
 
@@ -18044,6 +18155,11 @@ class $$MedicinesTableFilterComposer
 
   ColumnFilters<bool> get allowDiscount => $composableBuilder(
     column: $table.allowDiscount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get priceSetAt => $composableBuilder(
+    column: $table.priceSetAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18275,6 +18391,11 @@ class $$MedicinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get priceSetAt => $composableBuilder(
+    column: $table.priceSetAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SuppliersTableOrderingComposer get supplierId {
     final $$SuppliersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -18372,6 +18493,11 @@ class $$MedicinesTableAnnotationComposer
 
   GeneratedColumn<bool> get allowDiscount => $composableBuilder(
     column: $table.allowDiscount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get priceSetAt => $composableBuilder(
+    column: $table.priceSetAt,
     builder: (column) => column,
   );
 
@@ -18555,6 +18681,7 @@ class $$MedicinesTableTableManager
                 Value<int> salePrice = const Value.absent(),
                 Value<int> minStock = const Value.absent(),
                 Value<bool> allowDiscount = const Value.absent(),
+                Value<int?> priceSetAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion(
                 id: id,
@@ -18577,6 +18704,7 @@ class $$MedicinesTableTableManager
                 salePrice: salePrice,
                 minStock: minStock,
                 allowDiscount: allowDiscount,
+                priceSetAt: priceSetAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -18601,6 +18729,7 @@ class $$MedicinesTableTableManager
                 required int salePrice,
                 Value<int> minStock = const Value.absent(),
                 Value<bool> allowDiscount = const Value.absent(),
+                Value<int?> priceSetAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion.insert(
                 id: id,
@@ -18623,6 +18752,7 @@ class $$MedicinesTableTableManager
                 salePrice: salePrice,
                 minStock: minStock,
                 allowDiscount: allowDiscount,
+                priceSetAt: priceSetAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -18798,6 +18928,7 @@ typedef $$BatchesTableCreateCompanionBuilder = BatchesCompanion Function({
   required String batchNo,
   required String expiryDate,
   required int unitCost,
+  Value<String?> saleUnits,
   Value<int> rowid,
 });
 typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
@@ -18809,6 +18940,7 @@ typedef $$BatchesTableUpdateCompanionBuilder = BatchesCompanion Function({
   Value<String> batchNo,
   Value<String> expiryDate,
   Value<int> unitCost,
+  Value<String?> saleUnits,
   Value<int> rowid,
 });
 
@@ -18939,6 +19071,11 @@ class $$BatchesTableFilterComposer
 
   ColumnFilters<int> get unitCost => $composableBuilder(
     column: $table.unitCost,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get saleUnits => $composableBuilder(
+    column: $table.saleUnits,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -19085,6 +19222,11 @@ class $$BatchesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get saleUnits => $composableBuilder(
+    column: $table.saleUnits,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$MedicinesTableOrderingComposer get medicineId {
     final $$MedicinesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -19140,6 +19282,9 @@ class $$BatchesTableAnnotationComposer
 
   GeneratedColumn<int> get unitCost =>
       $composableBuilder(column: $table.unitCost, builder: (column) => column);
+
+  GeneratedColumn<String> get saleUnits =>
+      $composableBuilder(column: $table.saleUnits, builder: (column) => column);
 
   $$MedicinesTableAnnotationComposer get medicineId {
     final $$MedicinesTableAnnotationComposer composer = $composerBuilder(
@@ -19283,6 +19428,7 @@ class $$BatchesTableTableManager
                 Value<String> batchNo = const Value.absent(),
                 Value<String> expiryDate = const Value.absent(),
                 Value<int> unitCost = const Value.absent(),
+                Value<String?> saleUnits = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BatchesCompanion(
                 id: id,
@@ -19293,6 +19439,7 @@ class $$BatchesTableTableManager
                 batchNo: batchNo,
                 expiryDate: expiryDate,
                 unitCost: unitCost,
+                saleUnits: saleUnits,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -19305,6 +19452,7 @@ class $$BatchesTableTableManager
                 required String batchNo,
                 required String expiryDate,
                 required int unitCost,
+                Value<String?> saleUnits = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => BatchesCompanion.insert(
                 id: id,
@@ -19315,6 +19463,7 @@ class $$BatchesTableTableManager
                 batchNo: batchNo,
                 expiryDate: expiryDate,
                 unitCost: unitCost,
+                saleUnits: saleUnits,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

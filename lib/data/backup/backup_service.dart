@@ -3,13 +3,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/errors.dart';
 import '../../core/ids.dart';
+import '../../core/session.dart';
 import '../db/database.dart';
 import '../db/schema_sql.dart';
+import '../repo/audit.dart';
+import 'backup_merge.dart';
 
 /// ملف النسخة الاحتياطية (.pfbak):
 ///   سطر ثابت يعرّف الصيغة
@@ -267,6 +271,48 @@ class BackupService {
     return info;
   }
 
+  /// يحدّث البيانات الحالية من نسخة: يضيف الناقص ويحدّث الأقدم ولا يحذف
+  /// شيئًا ([BackupMerger]). تُحفظ قبله نسخة باسم before-merge للتراجع، وأي
+  /// فشل يترك البيانات كما كانت.
+  Future<MergeResult> merge({
+    required File backup,
+    required AppDatabase liveDb,
+    required SessionContext ctx,
+  }) async {
+    final staged = File(
+      p.join(Directory.systemTemp.path, 'merge-${newId()}.sqlite'),
+    );
+    try {
+      final info = await inspect(backup, extractTo: staged);
+      if (info.schemaVersion > liveDb.schemaVersion) {
+        throw const BackupException(
+          'النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا',
+        );
+      }
+      // ترقية جداول نسخة قديمة قبل قراءتها.
+      final old = AppDatabase(NativeDatabase(staged));
+      try {
+        await old.deviceId();
+      } finally {
+        await old.close();
+      }
+      await create(liveDb, label: 'before-merge');
+      final src = sqlite3.open(staged.path, mode: OpenMode.readOnly);
+      try {
+        return await BackupMerger(liveDb, src, ctx).run();
+      } finally {
+        src.close();
+      }
+    } finally {
+      for (final suffix in ['', '-wal', '-shm', '-journal']) {
+        final f = File('${staged.path}$suffix');
+        if (await f.exists()) await f.delete();
+      }
+    }
+  }
+
+  /// يستبدل القاعدة كلها بنسخة (للتراجع عن دمج).
+  ///
   /// استعادة نسخة إلى ملف القاعدة [liveFile].
   ///
   /// الخطوات: فحص كامل واستخراج بجانب الملف الحالي ← نسخة أمان من القاعدة
@@ -309,6 +355,60 @@ class BackupService {
       rethrow;
     }
 
+    await _swap(liveDb, liveFile, staged);
+    return info;
+  }
+
+  /// يمسح كل بيانات الصيدلية ويبدأ بقاعدة فارغة. تبقى حسابات المستخدمين
+  /// والإعدادات ومعرّف الجهاز وتسلسل الفواتير (فلا يتكرر رقم فاتورة).
+  /// التفعيل محفوظ خارج القاعدة. تُحفظ قبله نسخة before-clear للتراجع.
+  Future<BackupInfo> clear({
+    required AppDatabase liveDb,
+    required File liveFile,
+    required SessionContext ctx,
+  }) async {
+    if (ctx.role != 'owner') {
+      throw const BusinessException('مسح البيانات للمالك فقط');
+    }
+    final staged = File(
+      p.join(liveFile.parent.path, 'clear-${newId()}.sqlite'),
+    );
+    final BackupInfo safety;
+    try {
+      safety = await create(liveDb, label: 'before-clear');
+      final empty = AppDatabase(NativeDatabase(staged));
+      try {
+        for (final u in await liveDb.select(liveDb.appUsers).get()) {
+          await empty.into(empty.appUsers).insert(u);
+        }
+        for (final s in await liveDb.select(liveDb.appSettings).get()) {
+          if (!_clearedSetting(s.key)) await empty.setSetting(s.key, s.value);
+        }
+        await AuditLogger(empty).log(ctx, 'data_clear');
+      } finally {
+        await empty.close();
+      }
+    } catch (_) {
+      if (await staged.exists()) await staged.delete();
+      rethrow;
+    }
+    await _swap(liveDb, liveFile, staged);
+    return safety;
+  }
+
+  /// ما يصف بيانات مُسحت: ملفات استُوردت، دمج سابق، ومواضع المزامنة.
+  static bool _clearedSetting(String key) =>
+      key.startsWith('import.') ||
+      key.startsWith('pull_cursor:') ||
+      key.startsWith('last_') ||
+      const {BackupMerger.stateKey, 'auto_backup_at'}.contains(key);
+
+  /// يضع [staged] مكان القاعدة الحالية، ويُبقي ملفها باسم آخر.
+  static Future<void> _swap(
+    AppDatabase liveDb,
+    File liveFile,
+    File staged,
+  ) async {
     await liveDb.close();
     final stamp = _stamp(DateTime.now());
     final kept = File('${liveFile.path}.replaced-$stamp');
@@ -318,6 +418,5 @@ class BackupService {
       if (await f.exists()) await f.rename('${kept.path}$suffix');
     }
     await staged.rename(liveFile.path);
-    return info;
   }
 }

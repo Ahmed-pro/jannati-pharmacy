@@ -149,11 +149,11 @@ void main() {
         e.db,
       ).inventoryReport()).tables.first.rows;
       final c = rows.firstWhere((r) => r[0] == 'Crestor 10');
-      expect(c[1], '45 حبة');
-      expect(c[4], '75.60');
-      expect(c[5], '82.00'); // علبة 50 + شريط 26 + 3 حبات × 2
+      expect(c[2], '1 علبة + 1 شريط + 3 حبة');
+      expect(c[7], '75.60');
+      expect(c[8], '82.00'); // علبة 50 + شريط 26 + 3 حبات × 2
       final plain = rows.firstWhere((r) => r[0] == 'Plain');
-      expect((plain[1], plain[4], plain[5]), ('5', '30.00', '50.00'));
+      expect((plain[2], plain[7], plain[8]), ('5', '30.00', '50.00'));
     });
 
     test('وحدات مكررة أو بدون وحدة أساسية تُرفض', () async {

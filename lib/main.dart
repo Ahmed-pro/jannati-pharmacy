@@ -18,6 +18,8 @@ import 'core/sfx.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/connection.dart';
 import 'data/db/database.dart';
+import 'license/license.dart';
+import 'license/license_service.dart';
 import 'sync/firestore_remote_store.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_runner.dart';
@@ -67,6 +69,7 @@ class _RootState extends State<_Root> {
     _detach?.call();
     setState(() => _services = null);
     old?.syncRunner?.dispose();
+    old?.license?.dispose();
     try {
       await old?.db.close();
     } catch (_) {
@@ -104,10 +107,17 @@ Future<(AppServices, VoidCallback)> _buildServices({
   SyncRunner? runner;
   String? firebaseError;
   LocalAuthGateway? localGateway;
+  LicenseService? license;
   VoidCallback detach = () {};
   if (localMode) {
     localGateway = LocalAuthGateway(db);
     await localGateway.init();
+    license = LicenseService(
+      file: File(p.join(support.path, 'license.json')),
+      deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
+    );
+    await license.load(existingInstall: await localGateway.hasAccounts());
+    license.watch();
     auth = AuthService(db, localGateway);
     await auth.restoreSession();
   } else {
@@ -164,6 +174,7 @@ Future<(AppServices, VoidCallback)> _buildServices({
       syncRunner: runner,
       firebaseError: firebaseError,
       localGateway: localGateway,
+      license: license,
       backups: backups,
       dbFile: file,
       restart: restart,

@@ -201,6 +201,14 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('PalPay'));
       await settle(tester);
+      // نافذة صغيرة: الاسم ورقم الجوال، وكلاهما اختياري.
+      await tester.enterText(
+        find.widgetWithText(TextField, 'رقم الجوال (اختياري)'),
+        '0599123456',
+      );
+      await tester.tap(find.text('تم'));
+      await settle(tester);
+      expect(find.text('0599123456'), findsOneWidget);
       await tester.tap(find.text('إتمام البيع'));
       await settle(tester);
       expect(find.text('وصلني الإشعار – إتمام الدفع'), findsOneWidget);

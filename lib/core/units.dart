@@ -123,6 +123,22 @@ Money saleValueOf(int qty, List<SaleUnit> units) {
 Money suggestPartPrice(Money box, int parts) =>
     Money((box.agorot + parts * 10 - 1) ~/ (parts * 10) * 10);
 
+/// تكلفة الوحدة الصغيرة بعد أن صارت العلبة [to] وحدات بدل [from].
+Money rescaleCost(Money unitCost, int from, int to) =>
+    Money((unitCost.agorot * from * 2 + to) ~/ (to * 2));
+
+/// كمية [qty] بعد إعادة تقسيم علبة من [from] وحدات إلى [to].
+///
+/// نفس الوحدة (حبة وحبة) تعني أن العدد القديم كان خطأ: كل علبة، ولو كانت
+/// مفتوحة، يزيد أو ينقص فيها الفرق. وحدة مختلفة (شريط صار حبات) تُحوّل
+/// بالنسبة، والكسر يُهمل ويصححه المستخدم.
+int resplitQty(int qty, int from, int to, {required bool sameBase}) {
+  if (!sameBase) return qty * to ~/ from;
+  final boxes = (qty + from - 1) ~/ from;
+  final n = qty + boxes * (to - from);
+  return n < 0 ? 0 : n;
+}
+
 /// يوزع مبلغ كمية على وحداتها الأساسية بدون فقد أي أغورة: يعيد (كمية، سعر)
 /// بسعر واحد إن انقسم المبلغ، وإلا بسعرين الفرق بينهما أغورة.
 List<(int, Money)> splitCost(Money total, int qty) {

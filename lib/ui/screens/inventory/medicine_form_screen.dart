@@ -8,6 +8,7 @@ import '../../../core/units.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/suppliers_repo.dart';
+import '../../widgets/box_split_fields.dart';
 import '../../widgets/common.dart';
 import '../barcode_scanner_screen.dart';
 
@@ -58,7 +59,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late final _min = TextEditingController(
     text: '${widget.existing?.minStock ?? 0}',
   );
-  late String? _unit = widget.existing?.unit;
+
+  /// صنف جديد يُدخل بسعر العلبة غالبًا، فيُسأل كم شريط وحبة فيها.
+  late String? _unit = widget.existing == null ? 'علبة' : widget.existing!.unit;
+  final _box = BoxSplitInput();
+  bool get _asksSplit => widget.existing == null && _unit == 'علبة';
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
   late final List<_PackRow> _packs = [
@@ -75,6 +80,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     for (final p in _packs) {
       p.dispose();
     }
+    _box.dispose();
     super.dispose();
   }
 
@@ -100,13 +106,19 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
+    final cost = Money.parse(_cost.text);
+    final price = Money.parse(_price.text);
+    final split = _asksSplit && _box.splits;
+    final factor = split ? _box.factor : 1;
+    final units = split ? _box.units(price) : const <SaleUnit>[];
     final input = MedicineInput(
       tradeName: _trade.text,
       scientificName: _sci.text,
       barcode: _barcode.text,
       manufacturer: _maker.text,
-      unit: _unit,
+      unit: split ? units.first.name : _unit,
       packs: [
+        ...units.skip(1),
         for (final p in _packs)
           SaleUnit(
             name: p.name,
@@ -115,12 +127,13 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
           ),
       ],
       supplierId: _supplierId,
-      purchasePrice: Money.parse(_cost.text),
-      salePrice: Money.parse(_price.text),
-      minStock: int.parse(_min.text),
+      // السعران للعلبة: يُحفظان للوحدة الأصغر، وسعر العلبة يبقى كما كُتب.
+      purchasePrice: Money((cost.agorot * 2 + factor) ~/ (factor * 2)),
+      salePrice: split ? units.first.price : price,
+      minStock: int.parse(_min.text) * factor,
       allowDiscount: _allowDiscount,
     );
-    if (input.salePrice < input.purchasePrice &&
+    if (price < cost &&
         !await confirmDialog(
           context,
           title: 'سعر البيع أقل من الشراء',
@@ -128,8 +141,29 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         )) {
       return;
     }
-    setState(() => _saving = true);
     if (!mounted) return;
+    final old = widget.existing;
+    if (old != null &&
+        old.splitBoxUnit != null &&
+        (old.unit != input.unit ||
+            input.packs.where((u) => u.name == 'علبة').firstOrNull?.factor !=
+                old.splitBoxUnit!.factor) &&
+        (await s.medicines.stockOf(old.id)).totalQty != 0) {
+      if (!mounted ||
+          !await confirmDialog(
+            context,
+            title: 'الكمية لن تتغير',
+            message:
+                'غيّرت عدد الوحدات في العلبة، والمخزون سيبقى بالعدد القديم. '
+                'ليتحول لحاله ارجع واستعمل زر «إعادة التقسيم» من صفحة الصنف. '
+                'هل تريد الحفظ رغم ذلك؟',
+            confirm: 'حفظ رغم ذلك',
+          )) {
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _saving = true);
     final ok = await runGuarded(context, () async {
       final e = widget.existing;
       if (e == null) {
@@ -144,6 +178,27 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       showSuccess(context, 'تم الحفظ');
       Navigator.pop(context);
     }
+  }
+
+  /// يوزع سعر أكبر وحدة على الشريط والحبة.
+  void _spreadPrice() {
+    final rows = _packs.where((p) => (int.tryParse(p.qty.text) ?? 0) > 1);
+    if (rows.isEmpty) return;
+    final box = rows.reduce(
+      (a, b) => int.parse(b.qty.text) > int.parse(a.qty.text) ? b : a,
+    );
+    final price = Money.tryParse(box.price.text);
+    if (price == null || !price.isPositive) return;
+    final n = int.parse(box.qty.text);
+    setState(() {
+      _price.text = suggestPartPrice(price, n).toPlainString();
+      for (final p in rows.where((p) => p != box)) {
+        final q = int.parse(p.qty.text);
+        if (n % q == 0) {
+          p.price.text = suggestPartPrice(price, n ~/ q).toPlainString();
+        }
+      }
+    });
   }
 
   Widget _packRow(_PackRow p) => Padding(
@@ -233,9 +288,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               key: ValueKey(_unit),
               initialValue: _unit,
               isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'نوع الوحدة (أصغر وحدة تبيعها)',
-                prefixIcon: Icon(Icons.medication_outlined),
+              decoration: InputDecoration(
+                labelText: _asksSplit
+                    ? 'نوع الوحدة'
+                    : 'نوع الوحدة (أصغر وحدة تبيعها)',
+                prefixIcon: const Icon(Icons.medication_outlined),
               ),
               items: [
                 const DropdownMenuItem(value: null, child: Text('—')),
@@ -297,23 +354,50 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
             Row(
               children: [
                 Expanded(
-                  child: MoneyField(controller: _cost, label: 'سعر الشراء *'),
+                  child: MoneyField(
+                    controller: _cost,
+                    label: _asksSplit ? 'شراء العلبة *' : 'سعر الشراء *',
+                    onChanged: (_) => setState(() {}),
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: MoneyField(controller: _price, label: 'سعر البيع *'),
+                  child: MoneyField(
+                    controller: _price,
+                    label: _asksSplit ? 'بيع العلبة *' : 'سعر البيع *',
+                    onChanged: (v) =>
+                        setState(() => _box.recalc(Money.tryParse(v))),
+                  ),
                 ),
               ],
             ),
-            if (_unit != null) ...[
+            if (_asksSplit) ...[
+              const SizedBox(height: 12),
+              BoxSplitFields(
+                input: _box,
+                salePrice: Money.tryParse(_price.text),
+                purchasePrice: Money.tryParse(_cost.text),
+                onChanged: () => setState(() {}),
+              ),
+            ] else if (_unit != null) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  'السعران والكمية والحد الأدنى لكل «$_unit».',
+                  'السعران والكمية والحد الأدنى لكل «$_unit». '
+                  'تغيير سعر البيع هنا يسري على كل الكمية الموجودة.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
               for (final p in _packs) _packRow(p),
+              if (_packs.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    onPressed: _spreadPrice,
+                    icon: const Icon(Icons.calculate_outlined),
+                    label: const Text('احسب الأسعار الأصغر من سعر العلبة'),
+                  ),
+                ),
               Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
@@ -339,8 +423,10 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               controller: _min,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
-                labelText: 'الحد الأدنى للمخزون (للتنبيه)',
+              decoration: InputDecoration(
+                labelText: _asksSplit
+                    ? 'الحد الأدنى للمخزون بالعلبة (للتنبيه)'
+                    : 'الحد الأدنى للمخزون (للتنبيه)',
               ),
               validator: (v) =>
                   int.tryParse(v ?? '') == null ? 'أدخل رقمًا' : null,

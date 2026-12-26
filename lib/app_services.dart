@@ -17,6 +17,7 @@ import 'data/repo/sales_service.dart';
 import 'data/repo/stock_service.dart';
 import 'data/repo/suppliers_repo.dart';
 import 'data/reports/reports_service.dart';
+import 'license/license_service.dart';
 import 'printing/printer_service.dart';
 import 'sync/sync_runner.dart';
 
@@ -28,6 +29,7 @@ class AppServices {
     required this.syncRunner,
     this.firebaseError,
     this.localGateway,
+    this.license,
     this.backups,
     this.dbFile,
     this.restart,
@@ -41,6 +43,9 @@ class AppServices {
 
   /// إعادة تشغيل التطبيق بقاعدة البيانات من جديد (بعد الاستعادة).
   final Future<void> Function()? restart;
+
+  /// تفعيل التطبيق بكود (null = بلا تفعيل: الاختبارات ونسخة Firebase).
+  final LicenseService? license;
 
   /// موجود فقط في النسخة المحلية (بدون Firebase).
   final LocalAuthGateway? localGateway;
@@ -132,5 +137,6 @@ class SessionScope extends InheritedWidget {
   @override
   bool updateShouldNotify(SessionScope oldWidget) =>
       session?.userId != oldWidget.session?.userId ||
-      session?.role != oldWidget.session?.role;
+      session?.role != oldWidget.session?.role ||
+      session?.readOnly != oldWidget.session?.readOnly;
 }
