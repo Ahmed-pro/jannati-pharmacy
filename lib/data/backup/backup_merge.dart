@@ -58,7 +58,7 @@ class BackupMerger {
   final raw.Database src;
   final SessionContext ctx;
 
-  static const _stateKey = 'merge_state';
+  static const stateKey = 'merge_state';
   static const _movementNote = 'دمج نسخة احتياطية: بقيت كمية هذا الجهاز';
   static const _cashNote = 'دمج نسخة احتياطية: بقي رصيد هذا الجهاز';
 
@@ -108,7 +108,7 @@ class BackupMerger {
         'device_id',
         'invoice_seq',
         'auto_backup_at',
-        _stateKey,
+        stateKey,
       }.contains(k) ||
       k.startsWith('local_') ||
       k.startsWith('last_') ||
@@ -203,7 +203,7 @@ class BackupMerger {
 
   Future<void> _loadState() async {
     final there = src.select('SELECT value FROM app_settings WHERE key = ?', [
-      _stateKey,
+      stateKey,
     ]).firstOrNull;
     if (there != null) {
       final m = jsonDecode(there['value'] as String) as Map;
@@ -211,7 +211,7 @@ class BackupMerger {
         _linkedThere[e.value as String] = e.key as String;
       }
     }
-    final j = await db.getSetting(_stateKey);
+    final j = await db.getSetting(stateKey);
     if (j == null) return;
     final m = jsonDecode(j) as Map;
     _ids.addAll((m['ids'] as Map).cast());
@@ -220,7 +220,7 @@ class BackupMerger {
   }
 
   Future<void> _saveState() => db.setSetting(
-    _stateKey,
+    stateKey,
     jsonEncode({
       'ids': _ids,
       'own': _ownQty.toList(),

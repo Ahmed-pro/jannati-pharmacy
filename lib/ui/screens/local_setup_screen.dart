@@ -58,8 +58,8 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
   final _pass2 = TextEditingController();
   bool _busy = false;
 
-  /// النسخة المحلية للتجربة: تبدأ ببيانات تجريبية واضحة (قابلة للإلغاء).
-  bool _demo = true;
+  /// بيانات تجريبية للتعرّف على التطبيق، لمن يختارها فقط.
+  bool _demo = false;
 
   Future<void> _create() async {
     if (!_form.currentState!.validate()) return;
@@ -180,8 +180,8 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                         contentPadding: EdgeInsets.zero,
                         title: const Text('ابدأ ببيانات تجريبية'),
                         subtitle: const Text(
-                          '20 دواء بأسماء إنجليزية مع موردين وزبائن وفواتير '
-                          'وموظفين، للتجربة فقط.',
+                          '20 دواء وفواتير وزبائن للتجربة فقط. '
+                          'تُمسح لاحقًا من الإعدادات.',
                         ),
                       ),
                       const SizedBox(height: 12),

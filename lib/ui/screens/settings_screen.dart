@@ -63,8 +63,8 @@ class SettingsScreen extends StatelessWidget {
       title: 'تحميل بيانات تجريبية',
       message:
           'هذه بيانات للتجربة فقط، وتُسجَّل كأنها عمليات حقيقية '
-          '(مشتريات ومبيعات ودفعات). لا يمكن حذفها لاحقًا إلا بمسح بيانات '
-          'التطبيق من إعدادات الجوال. هل تريد المتابعة؟',
+          '(مشتريات ومبيعات ودفعات). لحذفها لاحقًا استعمل «مسح كل البيانات» '
+          'من هذه الصفحة. هل تريد المتابعة؟',
       confirm: 'تحميل',
     );
     if (!ok || !context.mounted) return;
@@ -72,6 +72,45 @@ class SettingsScreen extends StatelessWidget {
     if (done && context.mounted) {
       showSuccess(context, 'تم تحميل البيانات التجريبية');
     }
+  }
+
+  static const _clearWord = 'مسح';
+
+  Future<void> _clearData(BuildContext context) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    if (!await confirmDialog(
+      context,
+      title: 'مسح كل البيانات',
+      message:
+          'سيُمسح كل شيء: الأدوية والكميات، الفواتير، الزبائن والديون، '
+          'الموردون، الصندوق، المصروفات والموظفون ورواتبهم.\n\n'
+          'يبقى: حسابات الدخول، الإعدادات، والتفعيل.\n\n'
+          'تُحفظ نسخة احتياطية أولًا، وتقدر ترجع لها من «النسخ الاحتياطي».',
+      confirm: 'متابعة',
+      danger: true,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final typed = await askText(
+      context,
+      title: 'للتأكيد اكتب كلمة: $_clearWord',
+      label: _clearWord,
+      confirm: 'مسح نهائي',
+    );
+    if (typed == null || !context.mounted) return;
+    if (typed.trim() != _clearWord) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('لم تُكتب الكلمة صحيحة، ولم يُمسح شيء')),
+      );
+      return;
+    }
+    final done = await runGuarded(
+      context,
+      () => s.backups!.clear(liveDb: s.db, liveFile: s.dbFile!, ctx: ctx),
+    );
+    if (done) await s.restart!();
   }
 
   @override
@@ -211,6 +250,26 @@ class SettingsScreen extends StatelessWidget {
               );
             },
           ),
+        if (s.isLocal &&
+            user.role == 'owner' &&
+            s.backups != null &&
+            s.dbFile != null) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.delete_sweep_outlined,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              title: const Text('مسح كل البيانات'),
+              subtitle: const Text(
+                'لحذف البيانات التجريبية والبدء من جديد. الحسابات والتفعيل تبقى',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => _clearData(context),
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         OutlinedButton.icon(
           onPressed: () => _confirmSignOut(context),

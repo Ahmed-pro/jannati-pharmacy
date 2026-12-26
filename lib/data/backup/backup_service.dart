@@ -12,6 +12,7 @@ import '../../core/ids.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
 import '../db/schema_sql.dart';
+import '../repo/audit.dart';
 import 'backup_merge.dart';
 
 /// ملف النسخة الاحتياطية (.pfbak):
@@ -354,6 +355,60 @@ class BackupService {
       rethrow;
     }
 
+    await _swap(liveDb, liveFile, staged);
+    return info;
+  }
+
+  /// يمسح كل بيانات الصيدلية ويبدأ بقاعدة فارغة. تبقى حسابات المستخدمين
+  /// والإعدادات ومعرّف الجهاز وتسلسل الفواتير (فلا يتكرر رقم فاتورة).
+  /// التفعيل محفوظ خارج القاعدة. تُحفظ قبله نسخة before-clear للتراجع.
+  Future<BackupInfo> clear({
+    required AppDatabase liveDb,
+    required File liveFile,
+    required SessionContext ctx,
+  }) async {
+    if (ctx.role != 'owner') {
+      throw const BusinessException('مسح البيانات للمالك فقط');
+    }
+    final staged = File(
+      p.join(liveFile.parent.path, 'clear-${newId()}.sqlite'),
+    );
+    final BackupInfo safety;
+    try {
+      safety = await create(liveDb, label: 'before-clear');
+      final empty = AppDatabase(NativeDatabase(staged));
+      try {
+        for (final u in await liveDb.select(liveDb.appUsers).get()) {
+          await empty.into(empty.appUsers).insert(u);
+        }
+        for (final s in await liveDb.select(liveDb.appSettings).get()) {
+          if (!_clearedSetting(s.key)) await empty.setSetting(s.key, s.value);
+        }
+        await AuditLogger(empty).log(ctx, 'data_clear');
+      } finally {
+        await empty.close();
+      }
+    } catch (_) {
+      if (await staged.exists()) await staged.delete();
+      rethrow;
+    }
+    await _swap(liveDb, liveFile, staged);
+    return safety;
+  }
+
+  /// ما يصف بيانات مُسحت: ملفات استُوردت، دمج سابق، ومواضع المزامنة.
+  static bool _clearedSetting(String key) =>
+      key.startsWith('import.') ||
+      key.startsWith('pull_cursor:') ||
+      key.startsWith('last_') ||
+      const {BackupMerger.stateKey, 'auto_backup_at'}.contains(key);
+
+  /// يضع [staged] مكان القاعدة الحالية، ويُبقي ملفها باسم آخر.
+  static Future<void> _swap(
+    AppDatabase liveDb,
+    File liveFile,
+    File staged,
+  ) async {
     await liveDb.close();
     final stamp = _stamp(DateTime.now());
     final kept = File('${liveFile.path}.replaced-$stamp');
@@ -363,6 +418,5 @@ class BackupService {
       if (await f.exists()) await f.rename('${kept.path}$suffix');
     }
     await staged.rename(liveFile.path);
-    return info;
   }
 }

@@ -187,7 +187,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: const Text('الرجوع لما قبل التحديث'),
+        title: const Text('الرجوع لنسخة سابقة'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -357,6 +357,8 @@ class _BackupScreenState extends State<BackupScreen> {
     final n = p.basenameWithoutExtension(f.path);
     final kind = n.contains('-auto-')
         ? 'تلقائية'
+        : n.contains('-before-clear-')
+        ? 'قبل مسح البيانات'
         : n.contains('-before-merge-')
         ? 'قبل تحديث'
         : n.contains('-before-restore-')
