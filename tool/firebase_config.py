@@ -1,6 +1,8 @@
 """يستخرج firebase/config.json من ملفي مشروع Firebase.
 
-python3 tool/firebase_config.py google-services.json GoogleService-Info.plist
+python3 tool/firebase_config.py google-services.json [GoogleService-Info.plist]
+
+دون ملف iOS: يعمل ربط الأجهزة في نسخة Android فقط.
 """
 import json
 import pathlib
@@ -9,7 +11,11 @@ import sys
 
 APP_ID = "ps.pharmaflow.pharmaflow"
 android = json.loads(pathlib.Path(sys.argv[1]).read_text())
-ios = plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
+ios = (
+    plistlib.loads(pathlib.Path(sys.argv[2]).read_bytes())
+    if len(sys.argv) > 2
+    else None
+)
 info = android["project_info"]
 client = next(
     (
@@ -19,18 +25,19 @@ client = next(
     ),
     None,
 )
-if client is None or ios["BUNDLE_ID"] != APP_ID:
+if client is None or (ios and ios["BUNDLE_ID"] != APP_ID):
     sys.exit(f"اسم التطبيق في Firebase يجب أن يكون {APP_ID}")
-if ios["PROJECT_ID"] != info["project_id"]:
+if ios and ios["PROJECT_ID"] != info["project_id"]:
     sys.exit("الملفان من مشروعين مختلفين")
 out = {
     "FIREBASE_PROJECT_ID": info["project_id"],
     "FIREBASE_SENDER_ID": info["project_number"],
     "FIREBASE_ANDROID_API_KEY": client["api_key"][0]["current_key"],
     "FIREBASE_ANDROID_APP_ID": client["client_info"]["mobilesdk_app_id"],
-    "FIREBASE_IOS_API_KEY": ios["API_KEY"],
-    "FIREBASE_IOS_APP_ID": ios["GOOGLE_APP_ID"],
 }
+if ios:
+    out["FIREBASE_IOS_API_KEY"] = ios["API_KEY"]
+    out["FIREBASE_IOS_APP_ID"] = ios["GOOGLE_APP_ID"]
 target = pathlib.Path(__file__).parent.parent / "firebase" / "config.json"
 target.write_text(json.dumps(out, indent=2) + "\n")
 print(target)
