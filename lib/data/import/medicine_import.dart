@@ -77,6 +77,7 @@ class ImportRow {
     this.expiry,
     this.qty = 0,
     this.factor = 1,
+    this.split,
     this.fileQty = 0,
     this.fileCost = const Money.zero(),
   });
@@ -94,12 +95,23 @@ class ImportRow {
   /// كم تساوي وحدة الملف من الوحدة الأساسية.
   final int factor;
 
+  /// صنف موجود بالعلبة والملف يقسمها: يُقسم مخزونه الحالي قبل الإضافة.
+  final BoxSplit? split;
+
   /// الكمية وسعر الشراء كما كُتبا في الملف.
   final int fileQty;
   final Money fileCost;
 
   /// سعر الشراء × الكمية، كما يحسبها Excel.
   Money get fileTotal => fileCost.times(fileQty);
+}
+
+class BoxSplit {
+  const BoxSplit({this.pieces, this.piecePrice, this.strips, this.stripPrice});
+  final int? pieces;
+  final Money? piecePrice;
+  final int? strips;
+  final Money? stripPrice;
 }
 
 class ImportPlan {
@@ -115,6 +127,7 @@ class ImportPlan {
   final String fileHash;
 
   int get newCount => rows.where((r) => r.existingId == null).length;
+  int get splitCount => rows.where((r) => r.split != null).length;
   int get existingCount => rows.length - newCount;
   int get totalQty => rows.fold(0, (a, r) => a + r.fileQty);
   Money get totalCost =>
@@ -255,7 +268,10 @@ class MedicineImporter {
       );
       var factor = units.factor;
       final old = byId[existingId];
-      if (old != null && units.unit != null) {
+      BoxSplit? split;
+      if (old != null && old.unit == 'علبة' && old.canSplitBox && factor > 1) {
+        split = units.split;
+      } else if (old != null && units.unit != null) {
         final match = old.saleUnits
             .where((u) => u.name == units.unit)
             .firstOrNull;
@@ -293,6 +309,7 @@ class MedicineImporter {
           expiry: expiry,
           qty: qty! * factor,
           factor: factor,
+          split: split,
           fileQty: qty,
           fileCost: buy,
         ),
@@ -328,6 +345,16 @@ class MedicineImporter {
       }
       for (final r in plan.rows) {
         final id = r.existingId ?? await meds.create(ctx, r.input);
+        if (r.split case final s?) {
+          await stock.splitBox(
+            ctx,
+            medicineId: id,
+            pieces: s.pieces,
+            piecePrice: s.piecePrice,
+            strips: s.strips,
+            stripPrice: s.stripPrice,
+          );
+        }
         if (r.existingId != null && r.input.unit != null && r.factor == 1) {
           await meds.setUnitIfMissing(ctx, id, r.input.unit!);
         }
@@ -356,7 +383,10 @@ class _FileUnits {
     this.base,
     this.packs = const [],
     this.factor = 1,
+    this.split,
   });
+
+  final BoxSplit? split;
 
   /// الوحدة المكتوبة في الملف (علبة مثلًا).
   final String? unit;
@@ -434,6 +464,12 @@ class _FileUnits {
     return _FileUnits(
       unit: name,
       factor: factor,
+      split: BoxSplit(
+        pieces: perPiece == null ? null : pieceCount,
+        piecePrice: perPiece,
+        strips: perStrip == null ? null : stripCount,
+        stripPrice: perStrip,
+      ),
       base: perPiece != null
           ? SaleUnit(name: 'حبة', factor: 1, price: perPiece)
           : SaleUnit(name: 'شريط', factor: 1, price: perStrip!),

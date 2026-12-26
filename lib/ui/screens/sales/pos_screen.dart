@@ -10,6 +10,7 @@ import '../../../data/repo/cart.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/split_box_dialog.dart';
 import '../../widgets/method_picker.dart';
 import 'customer_picker.dart';
 import '../../../printing/print_settings.dart';
@@ -100,7 +101,13 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
     final units = m.medicine.saleUnits;
-    final u = units.length == 1 ? units.single : await _pickUnit(m, units);
+    final canSplit =
+        m.medicine.unit == 'علبة' &&
+        m.medicine.canSplitBox &&
+        can(SessionScope.of(context), Permission.manageInventory);
+    final u = units.length == 1 && !canSplit
+        ? units.single
+        : await _pickUnit(m, units, canSplit: canSplit);
     if (u == null || !mounted) return;
     final ok = cart.add(
       medicineId: m.medicine.id,
@@ -122,39 +129,63 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   /// نافذة: حبة أم شريط أم علبة؟ ما لا تكفيه الكمية يظهر معطّلًا.
-  Future<SaleUnit?> _pickUnit(MedicineStock m, List<SaleUnit> units) =>
-      showModalBottomSheet<SaleUnit>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheet) => ListView(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          children: [
-            ListTile(
-              title: Text(
-                m.medicine.tradeName,
-                style: Theme.of(sheet).textTheme.titleLarge,
-              ),
-              subtitle: Text('المتوفر: ${describeQty(m.sellableQty, units)}'),
-            ),
-            for (final u in units)
-              ListTile(
-                enabled: m.sellableQty >= u.factor,
-                leading: const Icon(Icons.medication_outlined),
-                title: Text(u.name),
-                subtitle: u.factor == 1
-                    ? null
-                    : Text('${u.factor} ${units.first.name}'),
-                trailing: Text(
-                  u.price.format(),
-                  style: Theme.of(sheet).textTheme.titleMedium,
-                ),
-                onTap: () => Navigator.pop(sheet, u),
-              ),
-          ],
+  Future<SaleUnit?> _pickUnit(
+    MedicineStock m,
+    List<SaleUnit> units, {
+    bool canSplit = false,
+  }) => showModalBottomSheet<SaleUnit>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheet) => ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      children: [
+        ListTile(
+          title: Text(
+            m.medicine.tradeName,
+            style: Theme.of(sheet).textTheme.titleLarge,
+          ),
+          subtitle: Text('المتوفر: ${describeQty(m.sellableQty, units)}'),
         ),
-      );
+        for (final u in units)
+          ListTile(
+            enabled: m.sellableQty >= u.factor,
+            leading: const Icon(Icons.medication_outlined),
+            title: Text(u.name),
+            subtitle: u.factor == 1
+                ? null
+                : Text('${u.factor} ${units.first.name}'),
+            trailing: Text(
+              u.price.format(),
+              style: Theme.of(sheet).textTheme.titleMedium,
+            ),
+            onTap: () => Navigator.pop(sheet, u),
+          ),
+        if (canSplit)
+          ListTile(
+            leading: const Icon(Icons.call_split),
+            title: const Text('حبة أو شريط'),
+            subtitle: const Text('حدد العدد والسعر مرة واحدة لهذا الدواء'),
+            onTap: () {
+              Navigator.pop(sheet);
+              _split(m);
+            },
+          ),
+      ],
+    ),
+  );
+
+  /// تقسيم العلبة من صفحة البيع، ثم سؤال الوحدة من جديد.
+  Future<void> _split(MedicineStock m) async {
+    if (cart.lines.any((l) => l.medicineId == m.medicine.id)) {
+      _toast('احذف "${m.medicine.tradeName}" من السلة أولًا ثم قسّم العلبة');
+      return;
+    }
+    if (!await showSplitBoxDialog(context, m) || !mounted) return;
+    final fresh = await AppScope.of(context).medicines.stockOf(m.medicine.id);
+    if (mounted) await _add(fresh);
+  }
 
   void _toast(String msg) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()

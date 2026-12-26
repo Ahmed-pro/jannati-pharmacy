@@ -109,4 +109,14 @@ void main() {
       throwsA(isA<BusinessException>()),
     );
   });
+
+  test('كسور Excel الثنائية تُقرأ كما يعرضها', () {
+    expect(cleanXlsxNumber('9.3000000000000007'), '9.3');
+    expect(cleanXlsxNumber('9.300000000000001'), '9.3');
+    expect(cleanXlsxNumber('12.0'), '12');
+    expect(cleanXlsxNumber('6291100000017'), '6291100000017');
+    expect(cleanXlsxNumber('6.291100000017E12'), '6291100000017');
+    expect(cleanXlsxNumber('7.17'), '7.17');
+    expect(cleanXlsxNumber('BR778'), 'BR778');
+  });
 }

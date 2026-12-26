@@ -83,6 +83,23 @@ void main() {
         unitCost: Money(168),
       );
       med = await repo.get(id);
+      final boxed = await repo.create(
+        ctx,
+        MedicineInput(
+          tradeName: 'Boxed',
+          unit: 'علبة',
+          purchasePrice: Money(2000),
+          salePrice: Money(3000),
+        ),
+      );
+      await StockService(db).addOpeningStock(
+        ctx,
+        medicineId: boxed,
+        batchNo: 'A',
+        expiryInput: '12/2099',
+        qty: 2,
+        unitCost: Money(2000),
+      );
     });
     await tester.pumpWidget(
       PharmaApp(
@@ -109,6 +126,24 @@ void main() {
     }
     expect(find.text('50.00 ₪ × 1 علبة = 50.00 ₪'), findsOneWidget);
     expect(find.text('2.00 ₪ × 1 حبة = 2.00 ₪'), findsOneWidget);
+    // دواء بالعلبة فقط: يظهر خيار حبة/شريط ويُقسم من صفحة البيع نفسها.
+    await tester.enterText(find.byType(TextField).last, 'Boxed');
+    await go(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Boxed').last);
+    await go(tester);
+    await tester.tap(find.text('حبة أو شريط'));
+    await go(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'كم حبة بالعلبة؟'),
+      '20',
+    );
+    await go(tester);
+    expect(find.text('المخزون: 2 علبة = 40 حبة'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await go(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
+    await go(tester);
+    expect(find.text('1.50 ₪ × 1 حبة = 1.50 ₪'), findsOneWidget);
     nav.pop();
     await go(tester);
 
