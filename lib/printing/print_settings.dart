@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../ui/widgets/brand.dart';
 import '../core/errors.dart';
 import '../data/db/database.dart';
 
@@ -26,7 +27,7 @@ enum PrinterKind {
 /// بطابعة مختلفة.
 class PrintSettings {
   const PrintSettings({
-    this.pharmacyName = 'صيدلية جنتي',
+    this.pharmacyName = brandName,
     this.pharmacyPhone = '',
     this.pharmacyAddress = '',
     this.footer = defaultFooter,
@@ -77,7 +78,7 @@ class PrintSettings {
     )..where((t) => t.key.like('print.%') | t.key.like('pharmacy.%'))).get();
     final m = {for (final r in rows) r.key: r.value};
     return PrintSettings(
-      pharmacyName: m[_keys.name] ?? 'صيدلية جنتي',
+      pharmacyName: m[_keys.name] ?? brandName,
       pharmacyPhone: m[_keys.phone] ?? '',
       pharmacyAddress: m[_keys.address] ?? '',
       footer: m[_keys.footer] ?? defaultFooter,

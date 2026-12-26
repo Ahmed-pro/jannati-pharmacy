@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../auth/auth_gateway.dart';
+import '../../core/demo_build.dart';
 import '../widgets/brand.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -17,6 +18,17 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _busy = false;
   bool _obscure = true;
   String? _error;
+
+  bool _filled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_filled || !AppScope.of(context).isDemo) return;
+    _filled = true;
+    _email.text = demoLogin;
+    _password.text = demoPassword;
+  }
 
   @override
   void dispose() {
@@ -70,6 +82,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     children: [
                       const BrandHeader(),
                       const SizedBox(height: 32),
+                      if (AppScope.of(context).isDemo) ...[
+                        const Card(
+                          child: ListTile(
+                            leading: Icon(Icons.science_outlined),
+                            title: Text('نسخة تجريبية ببيانات وهمية'),
+                            subtitle: Text(
+                              'اسم الدخول: $demoLogin\n'
+                              'كلمة المرور: $demoPassword',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       TextField(
                         controller: _email,
                         keyboardType: TextInputType.emailAddress,

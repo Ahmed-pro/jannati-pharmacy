@@ -159,8 +159,11 @@ String licenseStatusText(LicenseService s) => switch (s.state) {
 
 /// شريط تنبيه أعلى التطبيق عند المهلة أو قرب الانتهاء أو بعده.
 class LicenseBanner extends StatelessWidget {
-  const LicenseBanner({super.key, required this.service});
+  const LicenseBanner({super.key, required this.service, this.demo = false});
   final LicenseService service;
+
+  /// نسخة العرض: الأيام الباقية فقط، بلا كود تفعيل.
+  final bool demo;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -182,14 +185,22 @@ class LicenseBanner extends StatelessWidget {
           dense: true,
           leading: Icon(stop ? Icons.lock_outline : Icons.key_outlined),
           title: Text(
-            soon ? 'ينتهي الاشتراك بعد $left يوم' : licenseStatusText(service),
+            demo
+                ? left == 0
+                      ? 'نسخة تجريبية: اليوم آخر يوم'
+                      : 'نسخة تجريبية: الأيام الباقية $left'
+                : soon
+                ? 'ينتهي الاشتراك بعد $left يوم'
+                : licenseStatusText(service),
           ),
-          trailing: const Icon(Icons.chevron_left),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ActivationScreen(service: service),
-            ),
-          ),
+          trailing: demo ? null : const Icon(Icons.chevron_left),
+          onTap: demo
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ActivationScreen(service: service),
+                  ),
+                ),
         ),
       );
     },

@@ -16,10 +16,12 @@ import 'auth/local_auth_gateway.dart';
 import 'cloud/cloud_link.dart';
 import 'cloud/firebase_cloud_backend.dart';
 import 'cloud/firebase_config.dart';
+import 'core/demo_build.dart';
 import 'core/sfx.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/connection.dart';
 import 'data/db/database.dart';
+import 'data/demo/demo_account.dart';
 import 'license/license.dart';
 import 'license/license_service.dart';
 import 'sync/firestore_remote_store.dart';
@@ -108,12 +110,14 @@ Future<AppServices> _buildServices({
     file: File(p.join(support.path, 'license.json')),
     deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
   );
+  final auth = AuthService(db, gateway);
+  if (isDemoBuild) await prepareDemo(db, gateway, auth);
+  // في نسخة العرض: مهلة 14 يومًا من أول فتح، لأن الحساب صار موجودًا.
   await license.load(existingInstall: await gateway.hasAccounts());
   license.watch();
-  final auth = AuthService(db, gateway);
   await auth.restoreSession();
 
-  final cloud = await _buildCloud(db, gateway, auth);
+  final cloud = isDemoBuild ? null : await _buildCloud(db, gateway, auth);
   final runner = cloud == null || !cloud.isLinked
       ? null
       : (_buildRunner(db, cloud)..start());
@@ -128,6 +132,7 @@ Future<AppServices> _buildServices({
     backups: backups,
     dbFile: file,
     restart: restart,
+    isDemo: isDemoBuild,
   );
 }
 

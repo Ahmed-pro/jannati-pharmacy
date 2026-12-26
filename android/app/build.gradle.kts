@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -13,6 +14,12 @@ val keyProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+// نسخة العرض للزبائن (--dart-define=DEMO=true): تطبيق مستقل باسم آخر، يُثبّت
+// بجانب التطبيق الحقيقي دون أن يمسه.
+val isDemo = (findProperty("dart-defines") as String?).orEmpty()
+    .split(",").filter { it.isNotEmpty() }
+    .any { String(Base64.getDecoder().decode(it)) == "DEMO=true" }
+
 android {
     namespace = "ps.pharmaflow.pharmaflow"
     compileSdk = flutter.compileSdkVersion
@@ -24,7 +31,8 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ps.pharmaflow.pharmaflow"
+        applicationId = if (isDemo) "ps.pharmaflow.demo" else "ps.pharmaflow.pharmaflow"
+        manifestPlaceholders["appLabel"] = if (isDemo) "صيدليتي - نسخة تجريبية" else "صيدلية جنتي"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firebase يتطلب Android 6.0 (API 23) على الأقل.
