@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -193,7 +194,22 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Nexium').last);
     await go(tester);
     expect(find.textContaining('سعر الشراء'), findsNWidgets(3));
-    await shot('v18_pick_cashier');
+    expect(find.textContaining('أقرب صلاحية: 2099-12-31'), findsOneWidget);
+    expect(find.textContaining('الربح'), findsNothing);
+    await shot('v19_pick_cashier');
+    await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
+    await go(tester);
+    // الضغط على سطر السلة يعرض نفس التفاصيل، ومن لا يرى الشراء لا يراه هنا.
+    auth.current.value = auth.current.value!.copyWith(
+      permissions: const Value('sell'),
+    );
+    await go(tester);
+    await tester.tap(find.widgetWithText(ListTile, 'Nexium').last);
+    await go(tester);
+    expect(find.textContaining('أقرب صلاحية'), findsOneWidget);
+    expect(find.textContaining('سعر الشراء'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await shot('v19_details');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));

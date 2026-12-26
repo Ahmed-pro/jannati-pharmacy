@@ -99,8 +99,10 @@ class _PosScreenState extends State<PosScreen> {
     _add(await s.medicines.stockOf(m.id));
   }
 
-  Future<void> _add(MedicineStock m) async {
-    if (m.sellableQty <= 0) {
+  /// [details]: ضغط على الدواء نفسه، فتُعرض تفاصيله دائمًا. المسح بالباركود
+  /// يضيف مباشرة ما له وحدة واحدة.
+  Future<void> _add(MedicineStock m, {bool details = false}) async {
+    if (m.sellableQty <= 0 && !details) {
       Sounds.instance.play(Sfx.error);
       _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
       return;
@@ -120,7 +122,7 @@ class _PosScreenState extends State<PosScreen> {
         m.medicine.unit == 'علبة' &&
         m.medicine.canSplitBox &&
         can(SessionScope.of(context), Permission.manageInventory);
-    final u = units.length == 1 && !canSplit
+    final u = units.length == 1 && !canSplit && !details
         ? units.single
         : await _pickUnit(
             m,
@@ -131,10 +133,16 @@ class _PosScreenState extends State<PosScreen> {
               SessionScope.of(context),
               Permission.viewPurchasePrice,
             ),
+            showProfit: can(SessionScope.of(context), Permission.viewCosts),
           );
     if (u == null || !mounted) return;
     await _addUnits(m.medicine.id, u.name, u.factor, 1);
     if (mounted) _clearSearch();
+  }
+
+  Future<void> _details(String medicineId) async {
+    final m = await AppScope.of(context).medicines.stockOf(medicineId);
+    if (mounted) await _add(m, details: true);
   }
 
   /// أسعار الصنف المتوفرة الآن، ودالة تعطي سعر وحدة بعد حساب ما في السلة.
@@ -229,6 +237,7 @@ class _PosScreenState extends State<PosScreen> {
     bool canSplit = false,
     List<PriceTier> tiers = const [],
     bool showCost = false,
+    bool showProfit = false,
   }) => showModalBottomSheet<SaleUnit>(
     context: context,
     isScrollControlled: true,
@@ -244,7 +253,17 @@ class _PosScreenState extends State<PosScreen> {
           ),
           subtitle: Text(
             [
-              'المتوفر: ${describeQty(m.sellableQty, units)}',
+              if (m.medicine.scientificName != null) m.medicine.scientificName!,
+              if (m.medicine.manufacturer != null)
+                'الشركة: ${m.medicine.manufacturer}',
+              if (m.medicine.barcode != null) 'الباركود: ${m.medicine.barcode}',
+              m.isOutOfStock
+                  ? 'غير متوفر'
+                  : 'المتوفر: ${describeQty(m.sellableQty, units)}',
+              if (m.nearestExpiry != null) 'أقرب صلاحية: ${m.nearestExpiry}',
+              if (m.hasExpired)
+                'منتهي الصلاحية: ${describeQty(m.expiredQty, units)}',
+              if (!m.medicine.allowDiscount) 'الخصم غير مسموح',
               if (tiers.length > 1)
                 for (final t in tiers)
                   'بسعر ${t.label}: ${describeQty(t.qty, t.units)}',
@@ -255,7 +274,7 @@ class _PosScreenState extends State<PosScreen> {
           ListTile(
             enabled: m.sellableQty >= u.factor,
             leading: const Icon(Icons.medication_outlined),
-            title: Text(u.name),
+            title: Text(u.name.isEmpty ? 'إضافة للسلة' : u.name),
             subtitle: u.factor == 1 && !showCost
                 ? null
                 : Text(
@@ -263,6 +282,8 @@ class _PosScreenState extends State<PosScreen> {
                       if (u.factor > 1) '${u.factor} ${units.first.name}',
                       if (showCost)
                         'سعر الشراء ${m.medicine.costOf(u.factor).format()}',
+                      if (showProfit)
+                        'الربح ${(u.price - m.medicine.costOf(u.factor)).format()}',
                     ].join(' • '),
                   ),
             trailing: Text(
@@ -591,11 +612,11 @@ class _PosScreenState extends State<PosScreen> {
                           final m = list[i];
                           final out = m.sellableQty <= 0;
                           return ListTile(
-                            enabled: !out,
                             title: Text(
                               m.medicine.tradeName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.bold,
+                                color: out ? t.disabledColor : null,
                               ),
                             ),
                             subtitle: Text(
@@ -610,7 +631,7 @@ class _PosScreenState extends State<PosScreen> {
                                   : Money(m.medicine.salePrice).format(),
                               style: t.textTheme.titleMedium,
                             ),
-                            onTap: () => _add(m),
+                            onTap: () => _add(m, details: true),
                           );
                         },
                       );
@@ -627,6 +648,7 @@ class _PosScreenState extends State<PosScreen> {
                     itemBuilder: (_, i) {
                       final l = cart.lines[i];
                       return ListTile(
+                        onTap: () => _details(l.medicineId),
                         title: Text(
                           l.name,
                           style: const TextStyle(fontWeight: FontWeight.bold),

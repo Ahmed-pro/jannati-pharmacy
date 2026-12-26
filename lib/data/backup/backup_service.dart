@@ -3,13 +3,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../core/errors.dart';
 import '../../core/ids.dart';
+import '../../core/session.dart';
 import '../db/database.dart';
 import '../db/schema_sql.dart';
+import 'backup_merge.dart';
 
 /// ملف النسخة الاحتياطية (.pfbak):
 ///   سطر ثابت يعرّف الصيغة
@@ -267,6 +270,48 @@ class BackupService {
     return info;
   }
 
+  /// يحدّث البيانات الحالية من نسخة: يضيف الناقص ويحدّث الأقدم ولا يحذف
+  /// شيئًا ([BackupMerger]). تُحفظ قبله نسخة باسم before-merge للتراجع، وأي
+  /// فشل يترك البيانات كما كانت.
+  Future<MergeResult> merge({
+    required File backup,
+    required AppDatabase liveDb,
+    required SessionContext ctx,
+  }) async {
+    final staged = File(
+      p.join(Directory.systemTemp.path, 'merge-${newId()}.sqlite'),
+    );
+    try {
+      final info = await inspect(backup, extractTo: staged);
+      if (info.schemaVersion > liveDb.schemaVersion) {
+        throw const BackupException(
+          'النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا',
+        );
+      }
+      // ترقية جداول نسخة قديمة قبل قراءتها.
+      final old = AppDatabase(NativeDatabase(staged));
+      try {
+        await old.deviceId();
+      } finally {
+        await old.close();
+      }
+      await create(liveDb, label: 'before-merge');
+      final src = sqlite3.open(staged.path, mode: OpenMode.readOnly);
+      try {
+        return await BackupMerger(liveDb, src, ctx).run();
+      } finally {
+        src.close();
+      }
+    } finally {
+      for (final suffix in ['', '-wal', '-shm', '-journal']) {
+        final f = File('${staged.path}$suffix');
+        if (await f.exists()) await f.delete();
+      }
+    }
+  }
+
+  /// يستبدل القاعدة كلها بنسخة (للتراجع عن دمج).
+  ///
   /// استعادة نسخة إلى ملف القاعدة [liveFile].
   ///
   /// الخطوات: فحص كامل واستخراج بجانب الملف الحالي ← نسخة أمان من القاعدة

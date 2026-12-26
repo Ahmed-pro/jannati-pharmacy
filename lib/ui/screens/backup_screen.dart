@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../app_services.dart';
 import '../../core/ids.dart';
 import '../../core/permissions.dart';
+import '../../data/backup/backup_merge.dart';
 import '../../data/backup/backup_service.dart';
 import '../widgets/common.dart';
 
@@ -73,9 +74,108 @@ class _BackupScreenState extends State<BackupScreen> {
     );
     await tmp.writeAsBytes(await picked.readAsBytes(), flush: true);
     if (!mounted) return;
-    await _restore(tmp);
+    await _merge(tmp);
   }
 
+  /// يحدّث البيانات من ملف نسخة: يضيف الناقص ويحدّث الأقدم ولا يحذف شيئًا.
+  Future<void> _merge(File f) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    BackupInfo? info;
+    await _run(() async {
+      info = await _backups.inspect(f);
+    });
+    if (info == null || !mounted) return;
+    final i = info!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('تحديث البيانات من نسخة'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InfoRow('تاريخ النسخة', formatDateTime(i.createdAt)),
+              InfoRow('فواتير البيع', '${i.counts['sales_invoices']}'),
+              InfoRow('فواتير الشراء', '${i.counts['purchase_invoices']}'),
+              InfoRow('الأصناف', '${i.counts['medicines']}'),
+              const SizedBox(height: 12),
+              const Text(
+                '• غير الموجود عندك يُضاف.\n'
+                '• الموجود يتحدث إن كان في النسخة أحدث.\n'
+                '• لا يُحذف شيء، ولا تتكرر الكميات.\n'
+                '• تُحفظ نسخة من بياناتك الحالية أولًا، وتقدر ترجع لها.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('تحديث'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    MergeResult? result;
+    await _run(() async {
+      result = await _backups.merge(backup: f, liveDb: s.db, ctx: ctx);
+    });
+    if (result == null || !mounted) return;
+    final r = result!;
+    int n(String t) => r.added[t] ?? 0;
+    await showDialog<void>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: Text(r.nothingNew ? 'لا جديد في النسخة' : 'تم تحديث البيانات'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (r.nothingNew)
+                const Text('كل ما في النسخة موجود عندك.')
+              else ...[
+                InfoRow('أصناف جديدة', '${n('medicines')}'),
+                InfoRow('فواتير بيع جديدة', '${n('sales_invoices')}'),
+                InfoRow('فواتير شراء جديدة', '${n('purchase_invoices')}'),
+                InfoRow('بطاقات تحدّثت', '${r.updated}'),
+              ],
+              if (r.keptQty > 0)
+                Text(
+                  '\n${r.keptQty} صنف مسجل على الجهازين كل واحد لحاله، '
+                  'فبقيت كميته كما هي عندك.',
+                ),
+              if (r.keptCash)
+                const Text('\nرصيد الصندوق بقي كما هو على هذا الجهاز.'),
+              if (r.negativeBatches > 0)
+                Text(
+                  '\n${r.negativeBatches} تشغيلة رصيدها بالسالب، '
+                  'صحّحها بتسوية جرد من صفحة الصنف.',
+                  style: TextStyle(color: Theme.of(dctx).colorScheme.error),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dctx),
+            child: const Text('تم'),
+          ),
+        ],
+      ),
+    );
+    // إعادة فتح التطبيق ليقرأ الحسابات والإعدادات الجديدة.
+    await s.restart?.call();
+  }
+
+  /// يرجع للنسخة بالكامل: للنسخ المحفوظة قبل تحديث أو استعادة فقط.
   Future<void> _restore(File f) async {
     final s = AppScope.of(context);
     BackupInfo? info;
@@ -87,7 +187,7 @@ class _BackupScreenState extends State<BackupScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dctx) => AlertDialog(
-        title: const Text('استعادة نسخة احتياطية'),
+        title: const Text('الرجوع لما قبل التحديث'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -120,7 +220,7 @@ class _BackupScreenState extends State<BackupScreen> {
               backgroundColor: Theme.of(dctx).colorScheme.error,
             ),
             onPressed: () => Navigator.pop(dctx, true),
-            child: const Text('استعادة'),
+            child: const Text('رجوع'),
           ),
         ],
       ),
@@ -178,7 +278,7 @@ class _BackupScreenState extends State<BackupScreen> {
             OutlinedButton.icon(
               onPressed: _busy ? null : _pickAndRestore,
               icon: const Icon(Icons.restore),
-              label: const Text('استعادة من ملف'),
+              label: const Text('تحديث البيانات من ملف نسخة'),
             ),
           ],
           if (_busy)
@@ -227,9 +327,16 @@ class _BackupScreenState extends State<BackupScreen> {
                             ),
                             if (canRestore)
                               IconButton(
-                                tooltip: 'استعادة',
-                                icon: const Icon(Icons.restore),
-                                onPressed: _busy ? null : () => _restore(f),
+                                tooltip: _isUndo(f)
+                                    ? 'الرجوع لهذه النسخة'
+                                    : 'تحديث البيانات منها',
+                                icon: Icon(
+                                  _isUndo(f) ? Icons.undo : Icons.restore,
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () =>
+                                          _isUndo(f) ? _restore(f) : _merge(f),
                               ),
                           ],
                         ),
@@ -244,10 +351,14 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
+  static bool _isUndo(File f) => p.basename(f.path).contains('-before-');
+
   static String _title(File f) {
     final n = p.basenameWithoutExtension(f.path);
     final kind = n.contains('-auto-')
         ? 'تلقائية'
+        : n.contains('-before-merge-')
+        ? 'قبل تحديث'
         : n.contains('-before-restore-')
         ? 'قبل استعادة'
         : 'يدوية';
