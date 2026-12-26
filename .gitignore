@@ -55,3 +55,4 @@ android/app/release.jks
 # ملفات Firebase الأصلية (يكفي firebase/config.json)
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
+/android/.kotlin/
