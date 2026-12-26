@@ -14,6 +14,7 @@ import '../widgets/brand.dart';
 import '../widgets/common.dart';
 import 'activation_screen.dart';
 import 'backup_screen.dart';
+import 'cloud_link_screen.dart';
 import 'printer_settings_screen.dart';
 import 'sync_queue_screen.dart';
 import 'users_screen.dart';
@@ -52,7 +53,7 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await s.auth!.signOut();
+    if (ok == true) await s.auth.signOut();
   }
 
   Future<void> _loadDemo(BuildContext context) async {
@@ -174,6 +175,28 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ],
+        if (s.cloud case final cloud? when user.role == 'owner') ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.devices_outlined),
+              title: const Text('ربط الأجهزة'),
+              subtitle: Text(
+                !cloud.isLinked
+                    ? 'ليرى كل جهاز بيع ومخزون الأجهزة الأخرى'
+                    : cloud.needsSignIn
+                    ? 'انتهى الربط. افتحها لتعيد الربط'
+                    : 'هذا الجهاز مربوط',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const CloudLinkScreen(),
+                ),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Card(
           child: ListTile(
@@ -229,7 +252,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
           ),
-        if (s.isLocal && user.role == 'owner')
+        if (s.isLocal && s.syncRunner == null && user.role == 'owner')
           StreamBuilder<bool>(
             stream: watchHasBusinessData(s.db),
             builder: (context, snap) {
@@ -250,7 +273,9 @@ class SettingsScreen extends StatelessWidget {
               );
             },
           ),
+        // المربوط لا يُمسح: بياناته ترجع من السحابة. يُفصل أولًا.
         if (s.isLocal &&
+            s.syncRunner == null &&
             user.role == 'owner' &&
             s.backups != null &&
             s.dbFile != null) ...[

@@ -17,11 +17,11 @@ class SyncRunner {
   SyncRunner(
     this.engine, {
     required this.connectivityChanges,
-    this.interval = const Duration(minutes: 2),
-    this.pullEvery = const Duration(minutes: 5),
+    this.interval = const Duration(minutes: 1),
+    this.pullEvery = const Duration(minutes: 1),
   });
 
-  /// السحب أقل تكرارًا من الرفع لتوفير قراءات Firestore (خطة Spark).
+  /// السحب بلا جديد يكلّف قراءتين فقط (خطة Spark: 50 ألف قراءة يوميًا).
   final Duration pullEvery;
   DateTime? _lastPull;
 

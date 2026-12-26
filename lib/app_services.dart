@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
+import 'cloud/cloud_link.dart';
 import 'core/session.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/database.dart';
@@ -27,7 +28,7 @@ class AppServices {
     required this.db,
     required this.auth,
     required this.syncRunner,
-    this.firebaseError,
+    this.cloud,
     this.localGateway,
     this.license,
     this.backups,
@@ -44,10 +45,13 @@ class AppServices {
   /// إعادة تشغيل التطبيق بقاعدة البيانات من جديد (بعد الاستعادة).
   final Future<void> Function()? restart;
 
-  /// تفعيل التطبيق بكود (null = بلا تفعيل: الاختبارات ونسخة Firebase).
+  /// ربط أجهزة الصيدلية (null = التطبيق بُني دون بيانات Firebase).
+  final CloudLink? cloud;
+
+  /// تفعيل التطبيق بكود (null = بلا تفعيل: الاختبارات).
   final LicenseService? license;
 
-  /// موجود فقط في النسخة المحلية (بدون Firebase).
+  /// حسابات الدخول على الجهاز (null في بعض الاختبارات).
   final LocalAuthGateway? localGateway;
   bool get isLocal => localGateway != null;
 
@@ -64,10 +68,10 @@ class AppServices {
   late final reports = ReportsService(db);
   late final printer = ReceiptPrinter(db);
 
-  /// null إذا لم يُعدّ Firebase بعد (ملف google-services.json غير موجود).
-  final AuthService? auth;
+  final AuthService auth;
+
+  /// null = الجهاز غير مربوط بأجهزة أخرى.
   final SyncRunner? syncRunner;
-  final String? firebaseError;
 
   /// إحصاءات طابور المزامنة (تتحدث تلقائيًا).
   Stream<SyncCounts> watchSyncCounts() {

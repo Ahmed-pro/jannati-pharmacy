@@ -68,7 +68,7 @@ void main() {
       await settle(tester);
     }
     expect(find.text('أهلًا أحمد'), findsOneWidget);
-    expect(find.textContaining('نسخة محلية للتجربة'), findsOneWidget);
+    expect(find.textContaining('البيانات على هذا الجهاز فقط'), findsOneWidget);
     final n = await tester.runAsync(
       () async => (await db.select(db.medicines).get()).length,
     );

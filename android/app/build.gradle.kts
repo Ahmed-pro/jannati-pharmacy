@@ -6,13 +6,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// إعدادات Firebase: ضع ملف google-services.json (من مشروع Firebase الخاص
-// بالصيدلية) في مجلد android/app. بدونه يُبنى التطبيق لكن تسجيل الدخول
-// والمزامنة يبقيان معطّلين وتظهر شاشة توضح ذلك.
-if (file("google-services.json").exists()) {
-    apply(plugin = "com.google.gms.google-services")
-}
-
 // مفتاح التوقيع: android/key.properties + android/app/release.jks (لا يُرفعان
 // إلى git). احتفظ بنسخة منهما: بدونهما لا يمكن تثبيت تحديث فوق التطبيق.
 val keyProps = Properties().apply {

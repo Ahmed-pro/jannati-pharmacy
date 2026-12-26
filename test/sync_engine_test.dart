@@ -196,6 +196,12 @@ class _OrderTracking extends FakeRemoteStore {
   final List<String> order;
 
   @override
+  Future<bool> createImmutableBatch(List<RemoteWrite> writes) {
+    order.addAll(writes.map((w) => w.collection));
+    return inner.createImmutableBatch(writes);
+  }
+
+  @override
   Future<PushResult> createImmutable({
     required String collection,
     required String id,

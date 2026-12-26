@@ -7,24 +7,21 @@ import 'remote_store.dart';
 
 /// تطبيق RemoteStore على Firestore باستخدام المعاملات (Transactions)،
 /// والتي لا تنجح إلا بعد تأكيد الخادم (لا تعمل من الكاش المحلي).
+///
+/// كل بيانات الصيدلية تحت pharmacies/{pharmacyId}/records، والمعرّف هو UID
+/// حساب الصيدلية: قواعد Firestore لا تسمح لحساب إلا ببياناته.
 class FirestoreRemoteStore implements RemoteStore {
   FirestoreRemoteStore(
     this.firestore, {
-    required this.uploaderUid,
+    required this.pharmacyId,
     this.timeout = const Duration(seconds: 20),
   });
 
   final FirebaseFirestore firestore;
 
-  /// المستخدم المسجّل حاليًا (يُختم على كل رفع كـ _uploaded_by).
-  final String? Function() uploaderUid;
+  /// حساب الصيدلية المسجّل على الجهاز، أو null إن انتهى الدخول.
+  final String? Function() pharmacyId;
   final Duration timeout;
-
-  static const _unavailableCodes = {
-    'unavailable',
-    'deadline-exceeded',
-    'network-request-failed',
-  };
 
   Future<T> _guard<T>(Future<T> Function() op) async {
     try {
@@ -34,24 +31,54 @@ class FirestoreRemoteStore implements RemoteStore {
     } on SocketException catch (e) {
       throw RemoteUnavailableException(e.message);
     } on FirebaseException catch (e) {
-      if (_unavailableCodes.contains(e.code)) {
+      if (remoteUnavailableCodes.contains(e.code)) {
         throw RemoteUnavailableException(e.message ?? e.code);
       }
       rethrow;
     }
   }
 
-  Map<String, Object?> _withMeta(Map<String, Object?> data, String hash) {
-    final uid = uploaderUid();
-    if (uid == null) {
-      throw StateError('لا يوجد مستخدم مسجّل لرفع البيانات');
+  CollectionReference<Map<String, dynamic>> get _records {
+    final id = pharmacyId();
+    if (id == null) {
+      throw const SyncSignedOutException();
     }
-    return {
-      ...data,
-      '_hash': hash,
-      '_uploaded_by': uid,
-      '_serverAt': FieldValue.serverTimestamp(),
-    };
+    return firestore.collection('pharmacies').doc(id).collection('records');
+  }
+
+  DocumentReference<Map<String, dynamic>> _ref(String table, String id) =>
+      _records.doc('$table:$id');
+
+  static Map<String, Object?> _withMeta(
+    String table,
+    Map<String, Object?> data,
+    String hash,
+  ) => {
+    ...data,
+    '_table': table,
+    '_hash': hash,
+    '_serverAt': FieldValue.serverTimestamp(),
+  };
+
+  @override
+  Future<bool> createImmutableBatch(List<RemoteWrite> writes) {
+    final batch = firestore.batch();
+    for (final w in writes) {
+      batch.set(
+        _ref(w.collection, w.id),
+        _withMeta(w.collection, w.data, w.hash),
+      );
+    }
+    return _guard(() async {
+      try {
+        await batch.commit();
+        return true;
+      } on FirebaseException catch (e) {
+        // القواعد تمنع استبدال سجل موجود، فتُرفض الدفعة كلها.
+        if (e.code == 'permission-denied') return false;
+        rethrow;
+      }
+    });
   }
 
   @override
@@ -61,7 +88,7 @@ class FirestoreRemoteStore implements RemoteStore {
     required Map<String, Object?> data,
     required String hash,
   }) {
-    final ref = firestore.collection(collection).doc(id);
+    final ref = _ref(collection, id);
     return _guard(
       () => firestore.runTransaction((tx) async {
         final snap = await tx.get(ref);
@@ -71,7 +98,7 @@ class FirestoreRemoteStore implements RemoteStore {
               ? const PushResult(PushOutcome.alreadyPresent)
               : PushResult(PushOutcome.conflict, remoteData: remote);
         }
-        tx.set(ref, _withMeta(data, hash));
+        tx.set(ref, _withMeta(collection, data, hash));
         return const PushResult(PushOutcome.written);
       }),
     );
@@ -85,7 +112,7 @@ class FirestoreRemoteStore implements RemoteStore {
     required String hash,
     required int baseRev,
   }) {
-    final ref = firestore.collection(collection).doc(id);
+    final ref = _ref(collection, id);
     return _guard(
       () => firestore.runTransaction((tx) async {
         final snap = await tx.get(ref);
@@ -97,28 +124,22 @@ class FirestoreRemoteStore implements RemoteStore {
         if (remoteRev != baseRev) {
           return PushResult(PushOutcome.conflict, remoteData: remote);
         }
-        tx.set(ref, _withMeta(data, hash));
+        tx.set(ref, _withMeta(collection, data, hash));
         return const PushResult(PushOutcome.written);
       }),
     );
   }
 
   @override
-  Future<List<RemoteDoc>> pullChanges({
-    required String collection,
-    PullCursor? after,
-    int limit = 200,
-  }) {
+  Future<List<RemoteDoc>> pullChanges({PullCursor? after, int limit = 200}) {
     return _guard(() async {
-      Query<Map<String, dynamic>> q = firestore
-          .collection(collection)
+      Query<Map<String, dynamic>> q = _records
           .orderBy('_serverAt')
           .orderBy(FieldPath.documentId);
       if (after != null) {
-        q = q.startAfter([
-          Timestamp.fromMicrosecondsSinceEpoch(after.serverMicros),
-          after.id,
-        ]);
+        final at = Timestamp.fromMicrosecondsSinceEpoch(after.serverMicros);
+        // معرّف فارغ = من أول ذلك الوقت (Firestore يرفض معرّفًا فارغًا).
+        q = after.id.isEmpty ? q.startAt([at]) : q.startAfter([at, after.id]);
       }
       // من الخادم فقط (لا كاش)، حتى لا نعتبر بيانات قديمة جديدة.
       final snap = await q
@@ -128,7 +149,8 @@ class FirestoreRemoteStore implements RemoteStore {
         for (final d in snap.docs)
           if (d.data()['_serverAt'] is Timestamp)
             RemoteDoc(
-              id: d.id,
+              collection: d.data()['_table'] as String,
+              id: d.id.substring(d.id.indexOf(':') + 1),
               data: _plain(d.data()),
               cursor: PullCursor(
                 (d.data()['_serverAt'] as Timestamp).microsecondsSinceEpoch,

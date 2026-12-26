@@ -9,11 +9,6 @@ import '../core/permissions.dart';
 import '../data/db/database.dart';
 import 'auth_gateway.dart';
 
-/// وضع التشغيل المحلي: يُفعَّل عند البناء بـ --dart-define=PHARMAFLOW_LOCAL=true.
-/// للتجربة على جهاز واحد دون Firebase: الحسابات محفوظة على الجهاز،
-/// والمزامنة بين الأجهزة معطلة (العمليات تبقى في طابور المزامنة ولا تضيع).
-const localMode = bool.fromEnvironment('PHARMAFLOW_LOCAL');
-
 const _accountsKey = 'local_accounts';
 const _sessionKey = 'local_session_uid';
 const _iterations = 20000;
@@ -21,6 +16,8 @@ const _iterations = 20000;
 /// نسخة قائمة الصلاحيات المحفوظة مع الحساب. 2 = فيها «عرض سعر الشراء».
 const _permsVersion = 2;
 
+/// حسابات الدخول محفوظة على الجهاز وتعمل دون إنترنت. عند ربط الأجهزة
+/// (CloudLink) تتوحد بينها.
 class LocalAuthGateway implements AuthGateway {
   LocalAuthGateway(this.db);
 
@@ -98,6 +95,7 @@ class LocalAuthGateway implements AuthGateway {
             'name': name.trim(),
             'role': 'owner',
             'active': true,
+            'v': _nowMs(),
             'salt': salt,
             'hash': _hash(salt, password),
           },
@@ -176,6 +174,7 @@ class LocalAuthGateway implements AuthGateway {
         'active': true,
         'perms': permissions,
         'permsV': _permsVersion,
+        'v': _nowMs(),
         'salt': salt,
         'hash': _hash(salt, password),
       };
@@ -216,6 +215,7 @@ class LocalAuthGateway implements AuthGateway {
         a['permsV'] = _permsVersion;
       }
       if (active != null) a['active'] = active;
+      a['v'] = _nowMs();
       accs[_find(accs, uid).key] = a;
       await _save(accs);
     });
@@ -243,10 +243,61 @@ class LocalAuthGateway implements AuthGateway {
       final salt = newId();
       a['salt'] = salt;
       a['hash'] = _hash(salt, password);
+      a['v'] = _nowMs();
       accs[entry.key] = a;
       await _save(accs);
     });
   }
+
+  // ------------------------------------------------ توحيد الحسابات بين الأجهزة
+
+  static int _nowMs() => DateTime.now().toUtc().millisecondsSinceEpoch;
+
+  /// نص ثابت لنفس الحسابات (مرتّب بالاسم) كي لا يُكتب على الخادم بلا تغيير.
+  static String _encode(Map<String, dynamic> accs) =>
+      jsonEncode({for (final k in accs.keys.toList()..sort()) k: accs[k]});
+
+  Future<String> exportAccounts() async => _encode(await _accounts());
+
+  /// لكل اسم دخول: النسخة الأحدث تعديلًا (v)، وعند التساوي نسخة الخادم.
+  static String mergeAccounts(String mine, String? remote) {
+    if (remote == null) return mine;
+    final out = jsonDecode(remote) as Map<String, dynamic>;
+    var changed = false;
+    int v(Object? a) => ((a as Map?)?['v'] as int?) ?? -1;
+    for (final e in (jsonDecode(mine) as Map<String, dynamic>).entries) {
+      if (out.containsKey(e.key) && v(e.value) <= v(out[e.key])) continue;
+      out[e.key] = e.value;
+      changed = true;
+    }
+    return changed ? _encode(out) : remote;
+  }
+
+  /// يعتمد الحسابات الموحّدة على هذا الجهاز، ويعيد true إن تغيّر شيء.
+  /// تعديل محلي حصل أثناء الاتصال لا يضيع. أسماء أصحاب الحسابات تُحفظ أيضًا
+  /// لتظهر على عمليات الأجهزة الأخرى.
+  Future<bool> applyAccounts(String merged) => db.transaction(() async {
+    final before = await exportAccounts();
+    final next = mergeAccounts(before, merged);
+    if (next == before) return false;
+    await db.setSetting(_accountsKey, next);
+    for (final m in await listMembers()) {
+      await db
+          .into(db.appUsers)
+          .insertOnConflictUpdate(
+            AppUsersCompanion.insert(
+              id: m.uid,
+              email: m.email,
+              displayName: m.displayName,
+              role: m.role,
+              active: m.active,
+              cachedAt: _nowMs(),
+              permissions: Value(m.permissions),
+            ),
+          );
+    }
+    return true;
+  });
 
   @override
   String? get currentUid => _uid;

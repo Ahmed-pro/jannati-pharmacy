@@ -19,7 +19,12 @@ class FakeRemoteStore implements RemoteStore {
 
   void _write(String key, Map<String, Object?> data, String hash) {
     serverClock += 1000;
-    docs[key] = {...data, '_hash': hash, '_serverAt': serverClock};
+    docs[key] = {
+      ...data,
+      '_table': key.split('/').first,
+      '_hash': hash,
+      '_serverAt': serverClock,
+    };
     writes++;
     if (dropAckAfterWrite) {
       dropAckAfterWrite = false;
@@ -68,11 +73,35 @@ class FakeRemoteStore implements RemoteStore {
     return const PushResult(PushOutcome.written);
   }
 
+  int batches = 0;
+
+  @override
+  Future<bool> createImmutableBatch(List<RemoteWrite> writes) async {
+    _check();
+    if (writes.any((w) => docs.containsKey('${w.collection}/${w.id}'))) {
+      return false;
+    }
+    batches++;
+    // مثل Firestore: وقت الخادم واحد لكل الدفعة.
+    final at = serverClock += 1000;
+    for (final w in writes) {
+      final drop = dropAckAfterWrite;
+      dropAckAfterWrite = false;
+      _write('${w.collection}/${w.id}', w.data, w.hash);
+      docs['${w.collection}/${w.id}']!['_serverAt'] = at;
+      dropAckAfterWrite = drop;
+    }
+    if (dropAckAfterWrite) {
+      dropAckAfterWrite = false;
+      throw RemoteUnavailableException('انقطع الاتصال قبل التأكيد');
+    }
+    return true;
+  }
+
   int pulls = 0;
 
   @override
   Future<List<RemoteDoc>> pullChanges({
-    required String collection,
     PullCursor? after,
     int limit = 200,
   }) async {
@@ -80,12 +109,13 @@ class FakeRemoteStore implements RemoteStore {
     pulls++;
     final list = <RemoteDoc>[];
     for (final e in docs.entries) {
-      if (!e.key.startsWith('$collection/')) continue;
-      final id = e.key.substring(collection.length + 1);
+      final [collection, id] = e.key.split('/');
       final c = PullCursor(e.value['_serverAt']! as int, id);
       if (after != null && !c.isAfter(after)) continue;
       final data = Map<String, Object?>.from(e.value)..remove('_serverAt');
-      list.add(RemoteDoc(id: id, data: data, cursor: c));
+      list.add(
+        RemoteDoc(collection: collection, id: id, data: data, cursor: c),
+      );
     }
     list.sort((a, b) => a.cursor.isAfter(b.cursor) ? 1 : -1);
     return list.take(limit).toList();

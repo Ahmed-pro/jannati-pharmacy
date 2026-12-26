@@ -48,11 +48,15 @@ class SyncEngine {
   bool _running = false;
   late final puller = SyncPuller(db, remote, clock: clock);
 
+  /// يُستدعى بعد كل رفع ناجح وقبل السحب (مزامنة حسابات الدخول).
+  Future<void> Function()? beforePull;
+
   /// رفع الطابور ثم سحب عمليات الأجهزة الأخرى.
   Future<SyncRunResult> syncAll({bool pull = true}) async {
     final up = await pushPending();
     if (up.status != SyncRunStatus.completed || !pull) return up;
     try {
+      await beforePull?.call();
       final down = await puller.pullAll();
       return SyncRunResult(
         SyncRunStatus.completed,
@@ -97,14 +101,32 @@ class SyncEngine {
                 .get();
         if (entries.isEmpty) break;
 
-        for (final e in entries) {
-          // قد يكون عولج ضمن نسخة أحدث لنفس السجل الأساسي.
-          final fresh = await (db.select(
-            db.syncOutbox,
-          )..where((t) => t.seq.equals(e.seq))).getSingle();
-          if (fresh.status != 'pending') continue;
-
+        // البيانات الأساسية أولًا (الأصل قبل ما يرتبط به)، ثم السجلات الثابتة
+        // التي لم تُجرَّب بعد دفعة واحدة (أول ربط فيه آلاف السجلات)، ثم ما
+        // رفضه الخادم منها واحدًا واحدًا.
+        final firstTry = [
+          for (final e in entries)
+            if (e.attempts == 0 && immutableTables.contains(e.entityTable)) e,
+        ];
+        final batch = firstTry.length > 1 ? firstTry : const <SyncOutboxData>[];
+        final masters = entries.where(
+          (e) => !immutableTables.contains(e.entityTable),
+        );
+        final rest = entries.where(
+          (e) => immutableTables.contains(e.entityTable),
+        );
+        for (final e in [...masters, null, ...rest]) {
           try {
+            if (e == null) {
+              if (batch.isNotEmpty) pushed += await _pushBatch(batch);
+              continue;
+            }
+            // قد يكون عولج ضمن نسخة أحدث لنفس السجل الأساسي.
+            final fresh = await (db.select(
+              db.syncOutbox,
+            )..where((t) => t.seq.equals(e.seq))).getSingle();
+            if (fresh.status != 'pending') continue;
+
             final outcome = await _pushOne(e);
             if (outcome == PushOutcome.conflict) {
               conflicts++;
@@ -112,7 +134,7 @@ class SyncEngine {
               pushed++;
             }
           } on RemoteUnavailableException catch (err) {
-            await _recordFailure(e, 'غير متصل: ${err.message}');
+            await _recordFailure(e ?? batch.first, 'غير متصل: ${err.message}');
             return SyncRunResult(
               SyncRunStatus.offline,
               pushed: pushed,
@@ -120,7 +142,7 @@ class SyncEngine {
               error: err.message,
             );
           } catch (err) {
-            await _recordFailure(e, err.toString());
+            await _recordFailure(e ?? batch.first, err.toString());
             return SyncRunResult(
               SyncRunStatus.failed,
               pushed: pushed,
@@ -139,6 +161,29 @@ class SyncEngine {
     } finally {
       _running = false;
     }
+  }
+
+  Future<int> _pushBatch(List<SyncOutboxData> entries) async {
+    final writes = <RemoteWrite>[];
+    for (final e in entries) {
+      final row = await readRow(db, e.entityTable, e.entityId);
+      if (row == null) return 0; // الرفع المفرد يسجل الخطأ.
+      writes.add(
+        RemoteWrite(
+          collection: e.entityTable,
+          id: e.entityId,
+          data: row,
+          hash: payloadHash(row),
+        ),
+      );
+    }
+    if (!await remote.createImmutableBatch(writes)) return 0;
+    await db.transaction(() async {
+      for (final e in entries) {
+        await _markSynced(e.entityTable, e.entityId, revUpTo: e.rev);
+      }
+    });
+    return entries.length;
   }
 
   Future<PushOutcome> _pushOne(SyncOutboxData e) async {

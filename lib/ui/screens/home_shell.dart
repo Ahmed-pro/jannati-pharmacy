@@ -270,7 +270,7 @@ class SignedInGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final auth = AppScope.of(context).auth!;
+    final auth = AppScope.of(context).auth;
     return ValueListenableBuilder<AppUser?>(
       valueListenable: auth.current,
       builder: (context, user, _) => user == null

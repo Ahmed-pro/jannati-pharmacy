@@ -9,6 +9,10 @@ abstract class RemoteStore {
     required String hash,
   });
 
+  /// إنشاء مجموعة سجلات ثابتة دفعة واحدة (كلها أو لا شيء).
+  /// يعيد false إن رفضها الخادم لأن بعضها موجود: تُرفع عندها واحدًا واحدًا.
+  Future<bool> createImmutableBatch(List<RemoteWrite> writes);
+
   /// رفع نسخة من سجل أساسي. يُكتب فقط إذا كانت نسخة الخادم = [baseRev]
   /// (أي لم يعدّله جهاز آخر منذ آخر مزامنة)، وإلا يُعاد تعارض.
   Future<PushResult> pushMaster({
@@ -19,13 +23,10 @@ abstract class RemoteStore {
     required int baseRev,
   });
 
-  /// صفحة من مستندات [collection] التي حُفظت على الخادم بعد [after]،
-  /// مرتبة بوقت الحفظ على الخادم ثم بالمعرّف.
-  Future<List<RemoteDoc>> pullChanges({
-    required String collection,
-    PullCursor? after,
-    int limit = 200,
-  });
+  /// صفحة من كل ما حُفظ على الخادم بعد [after] من كل الجداول معًا، مرتبة
+  /// بوقت الحفظ على الخادم ثم بالمعرّف. استعلام واحد لكل الجداول: السحب بلا
+  /// جديد يكلّف قراءة واحدة (خطة Spark محدودة القراءات).
+  Future<List<RemoteDoc>> pullChanges({PullCursor? after, int limit = 200});
 }
 
 /// موضع في ترتيب الخادم: وقت الحفظ (ميكروثانية) + المعرّف.
@@ -49,8 +50,29 @@ class PullCursor {
       (serverMicros == o.serverMicros && id.compareTo(o.id) > 0);
 }
 
+class RemoteWrite {
+  const RemoteWrite({
+    required this.collection,
+    required this.id,
+    required this.data,
+    required this.hash,
+  });
+  final String collection;
+  final String id;
+  final Map<String, Object?> data;
+  final String hash;
+}
+
 class RemoteDoc {
-  const RemoteDoc({required this.id, required this.data, required this.cursor});
+  const RemoteDoc({
+    required this.collection,
+    required this.id,
+    required this.data,
+    required this.cursor,
+  });
+
+  /// اسم الجدول.
+  final String collection;
   final String id;
 
   /// البيانات كما رُفعت (أعمدة SQLite) مع الحقول الإضافية (_hash...).
@@ -83,3 +105,20 @@ class RemoteUnavailableException implements Exception {
   @override
   String toString() => message;
 }
+
+/// انتهى دخول حساب الصيدلية على هذا الجهاز (كلمة مرور تغيّرت أو حساب أُوقف).
+class SyncSignedOutException implements Exception {
+  const SyncSignedOutException();
+  @override
+  String toString() =>
+      'انتهى ربط هذا الجهاز. أعد الربط من الإعدادات ← ربط الأجهزة';
+}
+
+/// أخطاء مؤقتة: العملية تبقى في الطابور وتُعاد لاحقًا.
+const remoteUnavailableCodes = {
+  'unavailable',
+  'deadline-exceeded',
+  'network-request-failed',
+  // انتهت حصة اليوم المجانية؛ تتجدد كل يوم.
+  'resource-exhausted',
+};
