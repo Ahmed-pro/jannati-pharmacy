@@ -26,7 +26,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
-    final auth = AppScope.of(context).auth!;
+    final auth = AppScope.of(context).auth;
     setState(() {
       _busy = true;
       _error = null;
@@ -125,8 +125,10 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        AppScope.of(context).isLocal
-                            ? 'نسخة محلية للتجربة: الحسابات والبيانات على هذا الجهاز فقط.'
+                        AppScope.of(context).syncRunner != null
+                            ? 'هذا الجهاز مربوط بأجهزة الصيدلية.'
+                            : AppScope.of(context).isLocal
+                            ? 'الحسابات والبيانات على هذا الجهاز فقط.'
                             : 'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
                                   'التطبيق بالكامل دون إنترنت.',
                         textAlign: TextAlign.center,

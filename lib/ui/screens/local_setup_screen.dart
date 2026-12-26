@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../widgets/common.dart';
+import 'cloud_link_screen.dart';
 import 'login_screen.dart';
 import '../../core/session.dart';
 import '../../data/demo/demo_data.dart';
@@ -71,7 +72,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
         email: _email.text,
         password: _pass.text,
       );
-      final u = await s.auth!.signIn(
+      final u = await s.auth.signIn(
         _email.text.trim().toLowerCase(),
         _pass.text,
       );
@@ -129,8 +130,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'نسخة محلية للتجربة: البيانات محفوظة على هذا الجهاز فقط، '
-                        'والمزامنة بين الأجهزة معطلة. أنشئ حساب المالك.',
+                        'أنشئ حساب المالك. بياناتك تُحفظ على هذا الجهاز.',
                         textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: 24),
@@ -189,6 +189,20 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                         onPressed: _busy ? null : _create,
                         child: const Text('إنشاء الحساب والدخول'),
                       ),
+                      if (AppScope.of(context).cloud != null) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const CloudLinkScreen(),
+                                  ),
+                                ),
+                          icon: const Icon(Icons.link),
+                          label: const Text('الصيدلية موجودة على جهاز آخر'),
+                        ),
+                      ],
                     ],
                   ),
                 ),

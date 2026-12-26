@@ -21,13 +21,7 @@ jobs:
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter analyze
       - run: flutter test
-      # ملف Firebase يُخزن كـ Secret باسم GOOGLE_SERVICES_JSON (اختياري).
-      - name: إعداد Firebase
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-        if: env.GOOGLE_SERVICES_JSON != ''
-        run: echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-      - run: flutter build apk --debug
+      - run: flutter build apk --debug --dart-define-from-file=firebase/config.json
       - uses: actions/upload-artifact@v4
         with:
           name: pharmaflow-debug-apk

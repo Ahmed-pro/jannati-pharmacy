@@ -66,40 +66,56 @@ class SyncPuller {
   final Clock clock;
   final _columns = <String, Set<String>>{};
 
-  Future<PullResult> pullAll({int pageSize = 200}) async {
+  static const cursorKey = 'pull_cursor:all';
+
+  Future<PullResult> pullAll({int pageSize = 300}) async {
     var applied = 0;
     var conflicts = 0;
-    for (final table in pullOrder) {
-      final key = 'pull_cursor:$table';
-      var cursor = PullCursor.decode(await db.getSetting(key));
-      var after = cursor == null
-          ? null
-          : PullCursor(cursor.serverMicros - pullOverlapMicros, '');
-      while (true) {
-        final page = await remote.pullChanges(
-          collection: table,
-          after: after,
-          limit: pageSize,
-        );
-        for (final doc in page) {
-          final outcome = await apply(table, doc.data);
-          switch (outcome) {
-            case ApplyOutcome.inserted || ApplyOutcome.updated:
-              applied++;
-            case ApplyOutcome.conflict:
-              conflicts++;
-            case ApplyOutcome.waitingParent || ApplyOutcome.unchanged:
-              break;
-          }
-          if (cursor == null || doc.cursor.isAfter(cursor)) cursor = doc.cursor;
+    var cursor = PullCursor.decode(await db.getSetting(cursorKey));
+    var after = cursor == null
+        ? null
+        : PullCursor(cursor.serverMicros - pullOverlapMicros, '');
+    while (true) {
+      final page = await remote.pullChanges(after: after, limit: pageSize);
+      // داخل الصفحة: الأب قبل الابن. ما يصل قبل أبيه من صفحة لاحقة ينتظر.
+      final sorted = [...page]
+        ..sort((a, b) {
+          final t = pullOrder
+              .indexOf(a.collection)
+              .compareTo(pullOrder.indexOf(b.collection));
+          if (t != 0) return t;
+          return a.cursor.isAfter(b.cursor) ? 1 : -1;
+        });
+      for (final doc in sorted) {
+        // جدول من إصدار أحدث من التطبيق.
+        if (!syncedTables.contains(doc.collection)) continue;
+        final outcome = await apply(doc.collection, doc.data);
+        switch (outcome) {
+          case ApplyOutcome.inserted || ApplyOutcome.updated:
+            applied++;
+          case ApplyOutcome.conflict:
+            conflicts++;
+          case ApplyOutcome.waitingParent || ApplyOutcome.unchanged:
+            break;
         }
-        if (cursor != null) await db.setSetting(key, cursor.encode());
-        if (page.length < pageSize) break;
-        after = page.last.cursor;
       }
+      if (page.isNotEmpty) {
+        final last = page.last.cursor;
+        if (cursor == null || last.isAfter(cursor)) {
+          cursor = last;
+          await db.setSetting(cursorKey, cursor.encode());
+        }
+      }
+      if (page.length < pageSize) break;
+      after = page.last.cursor;
     }
-    // ما كان ينتظر سجلًا مرتبطًا يُعاد بعد وصول الجداول الأب.
-    applied += await _retryWaiting();
+    // ما كان ينتظر سجلًا مرتبطًا يُعاد بعد وصول أبيه، حتى لا يبقى جديد
+    // (قد يكون الأب نفسه منتظرًا).
+    while (true) {
+      final n = await _retryWaiting();
+      applied += n;
+      if (n == 0) break;
+    }
     await db.setSetting('last_pull_ok_at', clock.nowMs().toString());
     final waiting = await _waitingCount();
     return PullResult(applied: applied, conflicts: conflicts, waiting: waiting);
@@ -192,6 +208,10 @@ class SyncPuller {
     Map<String, Object?> row,
     Map<String, Object?> remoteData,
   ) async {
+    if (await _missingParent(table, row)) {
+      await _conflict(table, id, waitingParentMarker, remoteData);
+      return ApplyOutcome.waitingParent;
+    }
     final cols = row.keys.toList();
     try {
       await db.customInsert(
@@ -214,6 +234,24 @@ class SyncPuller {
       await _conflict(table, id, '"__rejected__: ${_msg(e)}"', remoteData);
       return ApplyOutcome.conflict;
     }
+  }
+
+  /// أصول تفحصها مُشغّلات SQLite قبل قيود العلاقات: وصول السجل قبلها يظهر
+  /// كرفض (REVERSAL_MISMATCH مثلًا) لا كأصل ناقص، فنفحصها قبل الحفظ.
+  static const _triggerParents = {
+    'stock_movements': {
+      'batch_id': 'batches',
+      'reverses_id': 'stock_movements',
+    },
+    'payments': {'reverses_id': 'payments'},
+  };
+
+  Future<bool> _missingParent(String table, Map<String, Object?> row) async {
+    for (final p in (_triggerParents[table] ?? const {}).entries) {
+      final ref = row[p.key] as String?;
+      if (ref != null && await readRow(db, p.value, ref) == null) return true;
+    }
+    return false;
   }
 
   static int? _code(Object e) {

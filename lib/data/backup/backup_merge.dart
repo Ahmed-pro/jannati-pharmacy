@@ -112,6 +112,7 @@ class BackupMerger {
       }.contains(k) ||
       k.startsWith('local_') ||
       k.startsWith('last_') ||
+      k.startsWith('cloud_') ||
       k.startsWith('pull');
 
   /// معرّف في النسخة ← معرّفه هنا.

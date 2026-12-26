@@ -17,7 +17,7 @@ jobs:
           flutter-version: 3.50.3
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --dart-define=PHARMAFLOW_LOCAL=true
+      - run: flutter build ios --release --no-codesign --dart-define-from-file=firebase/config.json
       - name: Package IPA
         run: |
           mkdir -p Payload

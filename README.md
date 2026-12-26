@@ -15,17 +15,16 @@ flutter test                                               # كل الاختبا
 flutter build apk --debug
 ```
 
-## إعداد Firebase (مرة واحدة)
+## إعداد Firebase (مرة واحدة، لكل الصيدليات)
 
-1. أنشئ مشروعًا في Firebase Console (خطة Spark).
-2. أضف تطبيق Android بالمعرّف `ps.pharmaflow.pharmaflow`، ونزّل `google-services.json` إلى `android/app/`.
-3. فعّل Authentication ← Email/Password، وأنشئ حساب المالك.
-4. أنشئ قاعدة Firestore، وانشر القواعد من `firebase/firestore.rules`.
-5. أنشئ يدويًا المستند `members/{UID المالك}` بالحقول:
-   `email` (نص)، `display_name` (نص)، `role` = `"owner"`، `active` = `true`.
-   (لا توجد Cloud Functions، لذلك يُنشأ أول مالك يدويًا؛ بعدها يضيف المالك باقي الموظفين.)
+1. أنشئ مشروعًا في Firebase Console (خطة Spark)، وفعّل Authentication ← Email/Password، وأنشئ قاعدة Firestore (Production mode).
+2. انشر القواعد من `firebase/firestore.rules` (Firestore ← Rules ← Publish).
+3. أضف تطبيق Android وتطبيق iOS بالمعرّف `ps.pharmaflow.pharmaflow`، ثم:
+   `python3 tool/firebase_config.py google-services.json GoogleService-Info.plist`
+4. ابنِ التطبيق مع `--dart-define-from-file=firebase/config.json`.
+5. لكل صيدلية: Authentication ← Users ← Add user (بريد وكلمة مرور). بهذا الحساب تُربط أجهزتها من الإعدادات ← ربط الأجهزة. إيقاف الحساب يوقف مزامنة أجهزتها.
 
-بدون `google-services.json` يُبنى التطبيق ويفتح شاشة تشرح أن Firebase غير مُعدّ.
+بدون `config.json` يعمل التطبيق كاملًا على الجهاز نفسه ولا يظهر «ربط الأجهزة».
 
 ## هيكل المشروع
 

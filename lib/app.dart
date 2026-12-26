@@ -5,7 +5,6 @@ import 'core/session.dart';
 import 'core/permissions.dart';
 import 'license/license_service.dart';
 import 'ui/screens/activation_screen.dart';
-import 'ui/screens/firebase_setup_screen.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/screens/local_setup_screen.dart';
 import 'ui/screens/login_screen.dart';
@@ -33,20 +32,16 @@ class PharmaApp extends StatelessWidget {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           builder: (context, child) => Directionality(
             textDirection: TextDirection.rtl,
-            child: services.auth == null
-                ? child!
-                : _SessionHost(services: services, child: child!),
+            child: _SessionHost(services: services, child: child!),
           ),
-          home: services.auth == null
-              ? FirebaseSetupScreen(error: services.firebaseError)
-              : _LicenseGate(
-                  license: services.license,
-                  child: SignedInGate(
-                    signedOut: services.isLocal
-                        ? const LocalSignedOutGate()
-                        : const LoginScreen(),
-                  ),
-                ),
+          home: _LicenseGate(
+            license: services.license,
+            child: SignedInGate(
+              signedOut: services.isLocal
+                  ? const LocalSignedOutGate()
+                  : const LoginScreen(),
+            ),
+          ),
         ),
       ),
     );
@@ -94,7 +89,7 @@ class _SessionHostState extends State<_SessionHost> {
 
   @override
   Widget build(BuildContext context) {
-    final auth = widget.services.auth!;
+    final auth = widget.services.auth;
     final license = widget.services.license;
     return ListenableBuilder(
       listenable: Listenable.merge([auth.current, license]),

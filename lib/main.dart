@@ -12,8 +12,10 @@ import 'package:path_provider/path_provider.dart';
 import 'app.dart';
 import 'app_services.dart';
 import 'auth/auth_service.dart';
-import 'auth/firebase_auth_gateway.dart';
 import 'auth/local_auth_gateway.dart';
+import 'cloud/cloud_link.dart';
+import 'cloud/firebase_cloud_backend.dart';
+import 'cloud/firebase_config.dart';
 import 'core/sfx.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/connection.dart';
@@ -40,7 +42,6 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   AppServices? _services;
-  VoidCallback? _detach;
 
   @override
   void initState() {
@@ -49,12 +50,11 @@ class _RootState extends State<_Root> {
   }
 
   Future<void> _load() async {
-    final (services, detach) = await _buildServices(restart: _restart);
+    final services = await _buildServices(restart: _restart);
     await ThemeController.instance.load(services.db);
     if (!mounted) return;
     setState(() {
       _services = services;
-      _detach = detach;
     });
     // نسخة احتياطية تلقائية يومية على الجهاز (في الخلفية).
     unawaited(
@@ -66,7 +66,6 @@ class _RootState extends State<_Root> {
 
   Future<void> _restart() async {
     final old = _services;
-    _detach?.call();
     setState(() => _services = null);
     old?.syncRunner?.dispose();
     old?.license?.dispose();
@@ -91,7 +90,7 @@ class _RootState extends State<_Root> {
   }
 }
 
-Future<(AppServices, VoidCallback)> _buildServices({
+Future<AppServices> _buildServices({
   required Future<void> Function() restart,
 }) async {
   // قاعدة البيانات المحلية أولًا: هي مصدر الحقيقة ولا تحتاج إنترنت.
@@ -103,82 +102,72 @@ Future<(AppServices, VoidCallback)> _buildServices({
     backupsDir: Directory(p.join(support.path, 'backups')),
   );
 
-  AuthService? auth;
-  SyncRunner? runner;
-  String? firebaseError;
-  LocalAuthGateway? localGateway;
-  LicenseService? license;
-  VoidCallback detach = () {};
-  if (localMode) {
-    localGateway = LocalAuthGateway(db);
-    await localGateway.init();
-    license = LicenseService(
-      file: File(p.join(support.path, 'license.json')),
-      deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
-    );
-    await license.load(existingInstall: await localGateway.hasAccounts());
-    license.watch();
-    auth = AuthService(db, localGateway);
-    await auth.restoreSession();
-  } else {
-    try {
-      if (Firebase.apps.isEmpty) await Firebase.initializeApp();
-      final firestore = FirebaseFirestore.instance;
-      // لا نعتمد على كاش Firestore؛ القاعدة المحلية (SQLite) هي المرجع.
-      firestore.settings = const Settings(persistenceEnabled: false);
-      auth = AuthService(
-        db,
-        FirebaseAuthGateway(FirebaseAuth.instance, firestore),
-      );
-      final online = Connectivity().onConnectivityChanged.map(
-        (r) => r.any((x) => x != ConnectivityResult.none),
-      );
-      runner = SyncRunner(
-        SyncEngine(
-          db,
-          FirestoreRemoteStore(
-            firestore,
-            uploaderUid: () => FirebaseAuth.instance.currentUser?.uid,
-          ),
-        ),
-        connectivityChanges: online,
-      );
-    } catch (e) {
-      firebaseError = e.toString();
-    }
-  }
+  final gateway = LocalAuthGateway(db);
+  await gateway.init();
+  final license = LicenseService(
+    file: File(p.join(support.path, 'license.json')),
+    deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
+  );
+  await license.load(existingInstall: await gateway.hasAccounts());
+  license.watch();
+  final auth = AuthService(db, gateway);
+  await auth.restoreSession();
 
-  if (auth != null && runner != null) {
-    await auth.restoreSession();
-    // المزامنة تعمل فقط والمستخدم مسجّل (قواعد Firestore تتطلب ذلك).
-    var started = false;
-    final a = auth;
-    final r = runner;
-    void onUser() {
-      if (a.current.value != null && !started) {
-        started = true;
-        r.start();
-        unawaited(a.refreshMembership());
-      }
-    }
+  final cloud = await _buildCloud(db, gateway, auth);
+  final runner = cloud == null || !cloud.isLinked
+      ? null
+      : (_buildRunner(db, cloud)..start());
 
-    a.current.addListener(onUser);
-    detach = () => a.current.removeListener(onUser);
-    onUser();
-  }
-
-  return (
-    AppServices(
-      db: db,
-      auth: auth,
-      syncRunner: runner,
-      firebaseError: firebaseError,
-      localGateway: localGateway,
-      license: license,
-      backups: backups,
-      dbFile: file,
-      restart: restart,
-    ),
-    detach,
+  return AppServices(
+    db: db,
+    auth: auth,
+    syncRunner: runner,
+    cloud: cloud,
+    localGateway: gateway,
+    license: license,
+    backups: backups,
+    dbFile: file,
+    restart: restart,
   );
 }
+
+/// null إن بُني التطبيق دون بيانات Firebase، أو تعذر تشغيله على هذا الجهاز:
+/// التطبيق يعمل كاملًا على الجهاز نفسه.
+Future<CloudLink?> _buildCloud(
+  AppDatabase db,
+  LocalAuthGateway gateway,
+  AuthService auth,
+) async {
+  final options = firebaseOptions;
+  if (options == null) return null;
+  try {
+    if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: options);
+    final firestore = FirebaseFirestore.instance;
+    // لا نعتمد على كاش Firestore؛ القاعدة المحلية (SQLite) هي المرجع.
+    firestore.settings = const Settings(persistenceEnabled: false);
+    final link = CloudLink(
+      db: db,
+      backend: FirebaseCloudBackend(FirebaseAuth.instance, firestore),
+      gateway: gateway,
+      auth: auth,
+    );
+    await link.init();
+    return link;
+  } catch (e) {
+    debugPrint('Firebase: $e');
+    return null;
+  }
+}
+
+SyncRunner _buildRunner(AppDatabase db, CloudLink cloud) => SyncRunner(
+  SyncEngine(
+    db,
+    FirestoreRemoteStore(
+      FirebaseFirestore.instance,
+      pharmacyId: () => cloud.activeId,
+    ),
+  )..beforePull = cloud.syncAccounts,
+  connectivityChanges: Connectivity().onConnectivityChanged.map(
+    (r) => r.any((x) => x != ConnectivityResult.none),
+  ),
+);

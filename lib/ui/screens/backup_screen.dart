@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../app_services.dart';
+import '../../core/errors.dart';
 import '../../core/ids.dart';
 import '../../core/permissions.dart';
 import '../../data/backup/backup_merge.dart';
@@ -158,6 +159,16 @@ class _BackupScreenState extends State<BackupScreen> {
 
   Future<void> _replace(File f) async {
     final s = AppScope.of(context);
+    if (s.syncRunner != null) {
+      await showErrorDialog(
+        context,
+        const BusinessException(
+          'هذا الجهاز مربوط بأجهزة أخرى، والاستبدال يفصل بياناته عنها. اختر '
+          '«تحديث بياناتي»، أو افصل الجهاز أولًا من الإعدادات ← ربط الأجهزة',
+        ),
+      );
+      return;
+    }
     var done = false;
     await _run(() async {
       await _backups.restore(backup: f, liveDb: s.db, liveFile: s.dbFile!);
@@ -288,6 +299,8 @@ class _BackupScreenState extends State<BackupScreen> {
         ? 'تلقائية'
         : n.contains('-before-clear-')
         ? 'قبل مسح البيانات'
+        : n.contains('-before-link-')
+        ? 'قبل ربط الأجهزة'
         : n.contains('-before-merge-')
         ? 'قبل تحديث'
         : n.contains('-before-restore-')

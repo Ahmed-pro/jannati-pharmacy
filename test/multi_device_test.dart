@@ -292,9 +292,28 @@ void main() {
     expect(await b.count('sales_invoices'), 5);
     expect(await b.stock(med), 5);
     final cursor = PullCursor.decode(
-      await b.env.db.getSetting('pull_cursor:sales_invoices'),
+      await b.env.db.getSetting('pull_cursor:all'),
     );
     expect(cursor, isNotNull);
     expect(pullOrder.toSet(), hasLength(pullOrder.length));
+  });
+
+  test('وصول كل سجل قبل أصله: ينتظر ثم يُطبّق ولا يُرفض', () async {
+    final med = await seed();
+    final e = a.env;
+    final inv = newId();
+    await e.sales.post(e.ctx, e.sale(inv, [(med, 4, '10')]));
+    await e.sales.voidInvoice(e.ctx, inv, 'خطأ');
+    await a.sync();
+    // أسوأ ترتيب: عكس الرفع تمامًا.
+    final keys = remote.docs.keys.toList().reversed.toList();
+    for (final (i, k) in keys.indexed) {
+      remote.docs[k]!['_serverAt'] = 1000 + i;
+    }
+    final r = await b.engine.puller.pullAll(pageSize: 2);
+    expect((r.conflicts, r.waiting), (0, 0));
+    expect(await b.stock(med), 10);
+    expect(await b.count('stock_movements'), await a.count('stock_movements'));
+    expect(await b.count('payments'), await a.count('payments'));
   });
 }

@@ -343,7 +343,8 @@ class BackupService {
         ]);
         d.execute(
           "DELETE FROM app_settings WHERE key IN "
-          "('invoice_seq', 'local_session_uid', 'auto_backup_at')",
+          "('invoice_seq', 'local_session_uid', 'auto_backup_at') "
+          "OR key LIKE 'cloud_%'",
         );
         d.execute('PRAGMA journal_mode = DELETE');
       } finally {
@@ -396,10 +397,42 @@ class BackupService {
     return safety;
   }
 
+  /// يضع قاعدة جديدة (معرّف جهاز جديد) مكان الحالية، ويملؤها [fill].
+  /// تبقى إعدادات الجهاز. تُحفظ قبله نسخة before-link للرجوع.
+  Future<void> replaceWithEmpty({
+    required AppDatabase liveDb,
+    required File liveFile,
+    required Future<void> Function(AppDatabase empty) fill,
+  }) async {
+    final staged = File(p.join(liveFile.parent.path, 'link-${newId()}.sqlite'));
+    try {
+      await create(liveDb, label: 'before-link');
+      final empty = AppDatabase(NativeDatabase(staged));
+      try {
+        for (final s in await liveDb.select(liveDb.appSettings).get()) {
+          if (_clearedSetting(s.key) ||
+              s.key.startsWith('local_') ||
+              const {'device_id', 'invoice_seq'}.contains(s.key)) {
+            continue;
+          }
+          await empty.setSetting(s.key, s.value);
+        }
+        await fill(empty);
+      } finally {
+        await empty.close();
+      }
+    } catch (_) {
+      if (await staged.exists()) await staged.delete();
+      rethrow;
+    }
+    await _swap(liveDb, liveFile, staged);
+  }
+
   /// ما يصف بيانات مُسحت: ملفات استُوردت، دمج سابق، ومواضع المزامنة.
   static bool _clearedSetting(String key) =>
       key.startsWith('import.') ||
       key.startsWith('pull_cursor:') ||
+      key.startsWith('cloud_') ||
       key.startsWith('last_') ||
       const {BackupMerger.stateKey, 'auto_backup_at'}.contains(key);
 

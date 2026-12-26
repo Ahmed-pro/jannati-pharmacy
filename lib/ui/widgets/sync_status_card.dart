@@ -101,19 +101,15 @@ class SyncStatusCard extends StatelessWidget {
     bool isLocal,
   ) {
     final cs = Theme.of(context).colorScheme;
-    if (isLocal) {
+    if (isLocal && runner == null) {
       return (
         Icons.phone_android,
         cs.outline,
-        'نسخة محلية للتجربة: البيانات على هذا الجهاز، والمزامنة معطلة',
+        'البيانات على هذا الجهاز فقط (غير مربوط بأجهزة أخرى)',
       );
     }
     if (runner == null) {
-      return (
-        Icons.cloud_off,
-        cs.outline,
-        'المزامنة غير مفعلة (Firebase غير مُعدّ)',
-      );
+      return (Icons.cloud_off, cs.outline, 'المزامنة غير مفعلة');
     }
     if (c.conflicts > 0) {
       return (Icons.warning_amber_rounded, cs.error, 'يوجد تعارض في المزامنة');
