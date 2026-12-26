@@ -52,7 +52,6 @@ android/key.properties
 android/app/release.jks
 *.jks
 
-# بيانات مشروع Firebase (تُعطى عند البناء)
-firebase/config.json
+# ملفات Firebase الأصلية (يكفي firebase/config.json)
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
