@@ -23,6 +23,9 @@ Future<Money> cashBalance(AppDatabase db) async {
   return Money(r.read<int>('b'));
 }
 
+/// سبب إلغاء النسخة القديمة من فاتورة بيع عند تعديلها.
+const saleEditReason = 'تعديل الفاتورة (نسخة جديدة)';
+
 /// يُستدعى داخل معاملة أي صرف نقدي: يرفض الصرف إذا كان أكبر من رصيد
 /// الصندوق المسجل على هذا الجهاز.
 Future<void> ensureCashAvailable(AppDatabase db, Money amount) async {
@@ -254,22 +257,25 @@ class CashboxService {
     // الفواتير تُحسب بتاريخ إنشائها، والإلغاء يُطرح بتاريخ الإلغاء،
     // فلا تتغير تقارير الأيام السابقة بأثر رجعي.
     const salesCols =
-        'COUNT(*) AS n, COALESCE(SUM(i.subtotal), 0) AS sub, '
+        // النسخة قبل التعديل لا تُعد: تُضاف وتُطرح في نفس اللحظة.
+        'COALESCE(SUM(NOT EXISTS (SELECT 1 FROM sales_invoice_voids e '
+        'WHERE e.invoice_id = i.id AND e.reason = ?3)), 0) AS n, '
+        'COALESCE(SUM(i.subtotal), 0) AS sub, '
         'COALESCE(SUM(i.discount), 0) AS disc, COALESCE(SUM(i.total), 0) AS tot, '
         "COALESCE(SUM(CASE WHEN i.payment_method = 'credit' THEN i.total END), 0) AS credit";
     final created = await db
         .customSelect(
           'SELECT $salesCols FROM sales_invoices i '
-          'WHERE i.created_at >= ? AND i.created_at < ?',
-          variables: range,
+          'WHERE i.created_at >= ?1 AND i.created_at < ?2',
+          variables: [...range, Variable.withString(saleEditReason)],
         )
         .getSingle();
     final voided = await db
         .customSelect(
           'SELECT $salesCols FROM sales_invoice_voids v '
           'JOIN sales_invoices i ON i.id = v.invoice_id '
-          'WHERE v.created_at >= ? AND v.created_at < ?',
-          variables: range,
+          'WHERE v.created_at >= ?1 AND v.created_at < ?2',
+          variables: [...range, Variable.withString(saleEditReason)],
         )
         .getSingle();
     Money diff(String col) =>

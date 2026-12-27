@@ -26,7 +26,13 @@ import '../barcode_scanner_screen.dart';
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
 class PosScreen extends StatefulWidget {
-  const PosScreen({super.key, required this.cart});
+  const PosScreen({super.key, required this.cart, this.editing, this.onSaved});
+
+  /// الفاتورة التي تُعدّل، أو null لبيع جديد.
+  final SalesInvoice? editing;
+
+  /// يُستدعى بعد الحفظ بدل البدء ببيع جديد في نفس الشاشة.
+  final void Function(SaleResult result)? onSaved;
 
   /// السلة محفوظة خارج الشاشة فلا تضيع عند التنقل بين الأقسام.
   final Cart cart;
@@ -35,11 +41,37 @@ class PosScreen extends StatefulWidget {
   State<PosScreen> createState() => _PosScreenState();
 }
 
+/// شاشة البيع كصفحة مستقلة: تعديل فاتورة، أو تسجيل فاتورة ليوم سابق.
+/// تعيد [SaleResult] بعد الحفظ.
+class SaleEntryScreen extends StatelessWidget {
+  const SaleEntryScreen({
+    super.key,
+    required this.title,
+    required this.cart,
+    this.editing,
+  });
+  final String title;
+  final Cart cart;
+  final SalesInvoice? editing;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: PosScreen(
+      cart: cart,
+      editing: editing,
+      onSaved: (r) => Navigator.pop(context, r),
+    ),
+  );
+}
+
 class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _focus = FocusNode();
-  String _method = 'cash';
-  PayerInfo? _payer;
+  late String _method = widget.editing?.paymentMethod ?? 'cash';
+  late PayerInfo? _payer = widget.editing?.note == null
+      ? null
+      : PayerInfo(name: widget.editing!.note!);
   bool _saving = false;
   Future<List<MedicineStock>>? _results;
 
@@ -144,7 +176,8 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
 
   /// [details]: ضغط على الدواء نفسه، فتُعرض تفاصيله دائمًا. المسح بالباركود
   /// يضيف مباشرة ما له وحدة واحدة.
-  Future<void> _add(MedicineStock m, {bool details = false}) async {
+  Future<void> _add(MedicineStock found, {bool details = false}) async {
+    final m = _withFreed(found);
     if (m.sellableQty <= 0 && !details) {
       Sounds.instance.play(Sfx.error);
       _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
@@ -183,6 +216,21 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     if (mounted) _closeSearch();
   }
 
+  /// عند تعديل فاتورة: ما فيها أصلًا متاح لها من جديد.
+  MedicineStock _withFreed(MedicineStock m) {
+    final freed = cart.freed[m.medicine.id];
+    if (freed == null) return m;
+    return MedicineStock(
+      medicine: m.medicine,
+      totalQty: m.totalQty,
+      sellableQty: m.sellableQty + freed.values.fold(0, (s, q) => s + q),
+      expiredQty: m.expiredQty,
+      nearExpiryQty: m.nearExpiryQty,
+      nearestExpiry: m.nearestExpiry,
+      hasPriceTiers: m.hasPriceTiers,
+    );
+  }
+
   Future<void> _details(String medicineId) async {
     final m = await AppScope.of(context).medicines.stockOf(medicineId);
     if (mounted) await _add(m, details: true);
@@ -194,10 +242,12 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     final s = AppScope.of(context);
     final policy = await PricePolicy.load(s.db);
     final today = todayLocal();
-    final batches = await s.medicines.batches(m.id, onlyAvailable: true);
+    final freed = cart.freed[m.id] ?? const {};
+    final batches = await s.medicines.batches(m.id);
     final tiers = priceTiers(m, [
       for (final b in batches)
-        if (b.expiryDate.compareTo(today) >= 0) b,
+        if (b.expiryDate.compareTo(today) >= 0)
+          b.withQty(b.qty + (freed[b.batchId] ?? 0)),
     ], policy);
     return (
       tiers,
@@ -219,7 +269,17 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     int factor,
     int count,
   ) async {
-    final m = await AppScope.of(context).medicines.stockOf(medicineId);
+    if (cart.addToOriginal(
+      medicineId,
+      unit.isEmpty ? null : unit,
+      factor,
+      count,
+    )) {
+      return;
+    }
+    final m = _withFreed(
+      await AppScope.of(context).medicines.stockOf(medicineId),
+    );
     if (!mounted) return;
     final med = m.medicine;
     final (tiers, quote) = await _prices(med);
@@ -496,8 +556,16 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
       cart.setCustomer(c.$1, c.$2);
     }
     if (!mounted) return;
-    var confirmed = false;
-    if (electronicMethods.contains(_method)) {
+    final was = widget.editing;
+    // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
+    var confirmed =
+        was != null &&
+        was.paymentMethod == _method &&
+        was.total == cart.total.agorot &&
+        was.customerId == cart.customerId;
+    if (confirmed) {
+      // لا سؤال.
+    } else if (electronicMethods.contains(_method)) {
       confirmed = await _confirmElectronic();
       if (!confirmed) return;
     } else if (_method == 'credit') {
@@ -516,34 +584,39 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     setState(() => _saving = true);
     SaleResult? result;
     final ok = await runGuarded(context, () async {
-      result = await s.sales.post(
-        ctx,
-        SaleRequest(
-          id: cart.id,
-          lines: [
-            for (final l in cart.lines)
-              SaleLineRequest(
-                medicineId: l.medicineId,
-                qty: l.qty,
-                unitPrice: l.unitPrice,
-                saleUnit: l.unit,
-                factor: l.factor,
-                priceKey: l.priceKey,
-              ),
-          ],
-          method: _method,
-          discount: cart.discount,
-          extra: cart.extra,
-          customerId: cart.customerId,
-          electronicConfirmed: confirmed,
-          note: _payer?.text,
-        ),
+      final request = SaleRequest(
+        id: cart.id,
+        lines: [
+          for (final l in cart.lines)
+            SaleLineRequest(
+              medicineId: l.medicineId,
+              qty: l.qty,
+              unitPrice: l.unitPrice,
+              saleUnit: l.unit,
+              factor: l.factor,
+              priceKey: l.priceKey,
+            ),
+        ],
+        method: _method,
+        discount: cart.discount,
+        extra: cart.extra,
+        customerId: cart.customerId,
+        electronicConfirmed: confirmed,
+        note: _payer?.text,
+        soldAt: _soldAt,
       );
+      result = was == null
+          ? await s.sales.post(ctx, request)
+          : await s.sales.edit(ctx, was.id, request);
     });
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
       Sounds.instance.play(Sfx.sale);
+      if (widget.onSaved != null) {
+        widget.onSaved!(result!);
+        return;
+      }
       cart.reset();
       setState(() {
         _method = 'cash';
@@ -602,6 +675,46 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
       );
   }
 
+  /// اليوم المعروض: المختار، أو يوم الفاتورة التي تُعدّل، أو اليوم.
+  String get _day =>
+      cart.soldOn ??
+      (widget.editing == null
+          ? todayLocal()
+          : formatDate(
+              DateTime.fromMillisecondsSinceEpoch(widget.editing!.createdAt),
+            ));
+
+  /// اليوم المختار مع ساعة الفاتورة الأصلية، أو الساعة الآن.
+  int? get _soldAt {
+    if (cart.soldOn == null) return null;
+    final d = DateTime.parse(cart.soldOn!);
+    final t = widget.editing == null
+        ? DateTime.now()
+        : DateTime.fromMillisecondsSinceEpoch(widget.editing!.createdAt);
+    return DateTime(
+      d.year,
+      d.month,
+      d.day,
+      t.hour,
+      t.minute,
+      t.second,
+    ).millisecondsSinceEpoch;
+  }
+
+  Future<void> _pickDay() async {
+    final now = DateTime.now();
+    final d = await showDatePicker(
+      context: context,
+      helpText: 'تاريخ البيع',
+      initialDate: DateTime.parse(_day),
+      firstDate: DateTime(2020),
+      lastDate: now,
+    );
+    if (d == null) return;
+    final day = formatDate(d);
+    cart.soldOn = widget.editing == null && day == todayLocal() ? null : day;
+  }
+
   Widget _compactBar(ThemeData t) => cart.isEmpty
       ? const SizedBox.shrink()
       : Material(
@@ -638,6 +751,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final ctx = SessionScope.of(context);
     final canDiscount = can(ctx, Permission.giveDiscount);
+    final canDate = can(ctx, Permission.voidInvoices);
     final t = Theme.of(context);
     return ListenableBuilder(
       listenable: cart,
@@ -792,6 +906,24 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
+                      // تاريخ قديم يبقى ظاهرًا كي لا تُسجل فاتورة اليوم فيه.
+                      if (_day != todayLocal())
+                        Material(
+                          color: t.colorScheme.tertiaryContainer,
+                          borderRadius: BorderRadius.circular(8),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.event_outlined),
+                            title: Text('تاريخ البيع: $_day'),
+                            onTap: canDate ? _pickDay : null,
+                            trailing: widget.onSaved != null
+                                ? const Icon(Icons.edit_outlined, size: 18)
+                                : TextButton(
+                                    onPressed: () => cart.soldOn = null,
+                                    child: const Text('رجوع لليوم'),
+                                  ),
+                          ),
+                        ),
                       Row(
                         children: [
                           Expanded(
@@ -801,6 +933,12 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
                               '${cart.extra.isZero ? '' : '  • زيادة: ${cart.extra.format()}'}',
                             ),
                           ),
+                          if (canDate && _day == todayLocal())
+                            TextButton.icon(
+                              onPressed: _pickDay,
+                              icon: const Icon(Icons.event_outlined, size: 18),
+                              label: const Text('اليوم'),
+                            ),
                           if (canDiscount && !cart.isEmpty)
                             TextButton.icon(
                               onPressed: _editDiscount,
@@ -876,7 +1014,11 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
                                 ),
                               )
                             : const Icon(Icons.check_circle_outline),
-                        label: const Text('إتمام البيع'),
+                        label: Text(
+                          widget.editing == null
+                              ? 'إتمام البيع'
+                              : 'حفظ التعديل',
+                        ),
                       ),
                     ],
                   ),

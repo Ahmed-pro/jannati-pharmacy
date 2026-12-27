@@ -3,6 +3,7 @@ import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/purchases_service.dart';
+import 'package:pharmaflow/data/repo/sales_service.dart';
 import 'package:pharmaflow/data/repo/suppliers_repo.dart';
 import 'package:pharmaflow/sync/remote_store.dart';
 import 'package:pharmaflow/sync/sync_engine.dart';
@@ -125,6 +126,70 @@ void main() {
       expect(await d.env.db.integrityProblems(), isEmpty);
     }
   });
+
+  test(
+    'تعديل فاتورة بيع على جهاز يصل للثاني، وتعديلها من الجهازين معًا',
+    () async {
+      final med = await seed();
+      await b.sync();
+      final id = newId();
+      await a.env.sales.post(a.env.ctx, a.env.sale(id, [(med, 4, '10')]));
+      await a.sync();
+      await b.sync();
+
+      Future<SaleResult> edit(dynamic d, String from, int qty) async {
+        final c = await (d.env.sales as SalesService).editCart(from);
+        c.setQty(c.lines.single.key, qty);
+        final l = c.lines.single;
+        return (d.env.sales as SalesService).edit(
+          d.env.ctx,
+          from,
+          SaleRequest(
+            id: c.id,
+            lines: [
+              SaleLineRequest(
+                medicineId: med,
+                qty: qty,
+                unitPrice: l.unitPrice,
+                saleUnit: l.unit,
+                factor: l.factor,
+                priceKey: l.priceKey,
+              ),
+            ],
+            method: 'cash',
+          ),
+        );
+      }
+
+      // B يعدّل فاتورة سجّلها A.
+      final r = await edit(b, id, 1);
+      await b.sync();
+      await a.sync();
+      for (final d in [a, b]) {
+        expect(await d.stock(med), 9);
+        expect(await d.env.cashBalance(), Money.parse('10'));
+        final (f, t) = dayRangeMs(DateTime.now());
+        final list = await d.env.sales.watchBetween(f, t).first;
+        expect(list.single.invoice.id, r.invoiceId);
+        expect(await d.count('sync_conflicts WHERE resolved_at IS NULL'), 0);
+        expect(await d.env.db.integrityProblems(), isEmpty);
+      }
+
+      // الجهازان عدّلا نفس الفاتورة قبل المزامنة: رقمان مختلفان، ولا يتوقف
+      // أي جهاز عن المزامنة.
+      final ra = await edit(a, r.invoiceId, 2);
+      final rb = await edit(b, r.invoiceId, 3);
+      expect(ra.invoiceNo, isNot(rb.invoiceNo));
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      for (final d in [a, b]) {
+        expect(await d.count('sales_invoices'), 4);
+        expect(await d.count("sync_outbox WHERE status = 'pending'"), 0);
+      }
+      expect(await a.stock(med), await b.stock(med));
+    },
+  );
 
   test(
     'بيع على جهازين دون إنترنت: كل العمليات تصل للجهازين بلا تكرار',

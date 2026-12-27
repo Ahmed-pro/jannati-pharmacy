@@ -3,10 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/payment_methods.dart';
+import '../../../core/permissions.dart';
+import '../../../data/repo/cart.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/method_picker.dart';
 import 'invoice_detail_screen.dart';
+import 'pos_screen.dart';
 
 class SalesHistoryScreen extends StatefulWidget {
   const SalesHistoryScreen({super.key});
@@ -22,6 +25,29 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   /// طريقة الدفع المعروضة، أو null للكل.
   String? _method;
 
+  Future<void> _pickDay() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) setState(() => _day = d);
+  }
+
+  /// تسجيل فاتورة لليوم المعروض.
+  Future<void> _addOld() async {
+    final cart = Cart()..soldOn = formatDate(_day);
+    final saved = await Navigator.of(context).push<SaleResult>(
+      MaterialPageRoute(
+        builder: (_) => SaleEntryScreen(title: 'فاتورة قديمة', cart: cart),
+      ),
+    );
+    cart.dispose();
+    if (saved == null || !mounted) return;
+    showSuccess(context, 'تم التسجيل – فاتورة رقم ${saved.invoiceNo}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
@@ -29,6 +55,16 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
     final isToday = formatDate(_day) == todayLocal();
     return Scaffold(
       appBar: AppBar(title: const Text('فواتير البيع')),
+      floatingActionButton:
+          !isToday &&
+              can(SessionScope.of(context), Permission.sell) &&
+              can(SessionScope.of(context), Permission.voidInvoices)
+          ? FloatingActionButton.extended(
+              onPressed: _addOld,
+              icon: const Icon(Icons.add),
+              label: const Text('فاتورة بهذا التاريخ'),
+            )
+          : null,
       body: Column(
         children: [
           Padding(
@@ -43,8 +79,10 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                   ),
                 ),
                 Expanded(
-                  child: Center(
-                    child: Text(
+                  child: TextButton.icon(
+                    onPressed: _pickDay,
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(
                       isToday
                           ? 'اليوم – ${formatDate(_day)}'
                           : formatDate(_day),

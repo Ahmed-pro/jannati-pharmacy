@@ -5,11 +5,13 @@ import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
+import '../../../data/repo/cart.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/print_actions.dart';
+import 'pos_screen.dart';
 
 class InvoiceDetailScreen extends StatelessWidget {
   const InvoiceDetailScreen({super.key, required this.invoiceId});
@@ -57,9 +59,14 @@ class InvoiceDetailScreen extends StatelessWidget {
                     color: Theme.of(context).colorScheme.errorContainer,
                     child: ListTile(
                       leading: const Icon(Icons.block),
-                      title: const Text('هذه الفاتورة ملغاة'),
+                      title: Text(
+                        inv.edited ? 'نسخة قبل التعديل' : 'هذه الفاتورة ملغاة',
+                      ),
                       subtitle: Text(
-                        v.data == null
+                        inv.edited
+                            ? 'حلّت محلها النسخة المعدّلة\n'
+                                  'عدّلها: ${inv.voidedByName ?? unknownUser}'
+                            : v.data == null
                             ? ''
                             : 'السبب: ${v.data!.reason}\n'
                                   'ألغاها: ${inv.voidedByName ?? unknownUser}'
@@ -68,6 +75,29 @@ class InvoiceDetailScreen extends StatelessWidget {
                     ),
                   ),
                 ),
+              FutureBuilder<InvoiceEdit?>(
+                future: s.sales.editOf(invoiceId),
+                builder: (context, e) => e.data == null
+                    ? const SizedBox.shrink()
+                    : Card(
+                        child: ListTile(
+                          leading: const Icon(Icons.edit_note),
+                          title: const Text('فاتورة معدّلة'),
+                          subtitle: Text(
+                            'عدّلها: ${e.data!.byName ?? unknownUser}'
+                            ' • ${formatDateTime(e.data!.at)}',
+                          ),
+                          trailing: const Text('قبل التعديل'),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => InvoiceDetailScreen(
+                                invoiceId: e.data!.fromId,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -132,6 +162,14 @@ class InvoiceDetailScreen extends StatelessWidget {
               ),
               if (!inv.voided && can(ctx, Permission.voidInvoices)) ...[
                 const SizedBox(height: 16),
+                if (can(ctx, Permission.sell)) ...[
+                  FilledButton.icon(
+                    onPressed: () => _edit(context, i),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('تعديل الفاتورة'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Theme.of(context).colorScheme.error,
@@ -145,6 +183,35 @@ class InvoiceDetailScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _edit(BuildContext context, SalesInvoice inv) async {
+    final s = AppScope.of(context);
+    Cart? cart;
+    if (!await runGuarded(
+          context,
+          () async => cart = await s.sales.editCart(inv.id),
+        ) ||
+        !context.mounted) {
+      return;
+    }
+    final saved = await Navigator.of(context).push<SaleResult>(
+      MaterialPageRoute(
+        builder: (_) => SaleEntryScreen(
+          title: 'تعديل ${inv.invoiceNo}',
+          cart: cart!,
+          editing: inv,
+        ),
+      ),
+    );
+    cart!.dispose();
+    if (saved == null || !context.mounted) return;
+    showSuccess(context, 'تم حفظ التعديل – فاتورة رقم ${saved.invoiceNo}');
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => InvoiceDetailScreen(invoiceId: saved.invoiceId),
+      ),
     );
   }
 

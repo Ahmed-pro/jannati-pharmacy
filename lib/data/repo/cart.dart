@@ -56,7 +56,52 @@ class CartLine {
 /// سلة البيع. لها معرّف فاتورة محجوز من لحظة إنشائها، فإتمام البيع مرتين
 /// لنفس السلة لا يُنشئ فاتورتين.
 class Cart extends ChangeNotifier {
-  Cart() : _id = newId();
+  Cart() : _id = newId(), freed = const {};
+
+  /// سلة لتعديل فاتورة محفوظة. [freed] ما صُرف لها من كل تشغيلة لكل صنف،
+  /// فهو متاح لها من جديد.
+  Cart.ofInvoice(
+    List<CartLine> lines, {
+    required this.freed,
+    required this._discount,
+    required this._extra,
+    this.customerId,
+    this.customerName,
+  }) : _id = newId() {
+    _lines.addAll(lines);
+    _original.addAll(lines);
+  }
+
+  final Map<String, Map<String, int>> freed;
+
+  /// أسطر الفاتورة كما كانت، ليرجع الصنف المحذوف بسعره إن أُضيف من جديد.
+  final List<CartLine> _original = [];
+
+  /// يوم البيع لفاتورة قديمة (YYYY-MM-DD)، null = اليوم أو يوم الفاتورة.
+  String? _soldOn;
+  String? get soldOn => _soldOn;
+  set soldOn(String? v) {
+    _soldOn = v;
+    notifyListeners();
+  }
+
+  /// يزيد سطرًا جاء من الفاتورة، أو يعيده إن حُذف. false إن لم يكن منها.
+  bool addToOriginal(String medicineId, String? unit, int factor, int qty) {
+    for (final l in _original) {
+      if (l.medicineId != medicineId || l.factor != factor || l.unit != unit) {
+        continue;
+      }
+      final gone = !_lines.contains(l);
+      final next = (gone ? 0 : l.qty) + qty;
+      if (next > maxQty(l)) continue;
+      l.qty = next;
+      if (gone) _lines.add(l);
+      _clampDiscount();
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
 
   String _id;
   String get id => _id;
@@ -224,6 +269,7 @@ class Cart extends ChangeNotifier {
     _extra = const Money.zero();
     customerId = null;
     customerName = null;
+    _soldOn = null;
     notifyListeners();
   }
 }
