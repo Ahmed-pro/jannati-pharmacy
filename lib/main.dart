@@ -102,6 +102,7 @@ Future<AppServices> _buildServices({
   final support = await getApplicationSupportDirectory();
   final backups = BackupService(
     backupsDir: Directory(p.join(support.path, 'backups')),
+    allowImport: !isDemoBuild,
   );
 
   final gateway = LocalAuthGateway(db);

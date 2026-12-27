@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
 import 'package:pharmaflow/app_services.dart';
+import 'package:pharmaflow/core/session.dart';
+import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
 import 'package:pharmaflow/auth/local_auth_gateway.dart';
 import 'package:pharmaflow/data/db/database.dart';
@@ -22,6 +24,19 @@ void main() {
   tearDown(() async {
     await db.close();
     await dir.delete(recursive: true);
+  });
+
+  test('النسخة التجريبية تصدّر ولا تستعيد ولا تدمج', () async {
+    final svc = BackupService(backupsDir: dir, allowImport: false);
+    final ctx = SessionContext(userId: 'u', deviceId: 'd', role: 'owner');
+    await expectLater(
+      svc.restore(backup: File('x'), liveDb: db, liveFile: File('y')),
+      throwsA(isA<BackupException>()),
+    );
+    await expectLater(
+      svc.merge(backup: File('x'), liveDb: db, ctx: ctx),
+      throwsA(isA<BackupException>()),
+    );
   });
 
   test('التجهيز مرة واحدة، ولا يعيد البيانات بعد مسحها', () async {
