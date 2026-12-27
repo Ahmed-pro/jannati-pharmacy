@@ -34,7 +34,11 @@ class AppServices {
     this.backups,
     this.dbFile,
     this.restart,
+    this.isDemo = false,
   });
+
+  /// نسخة عرض للزبائن: حساب جاهز ومدة محددة بلا كود تفعيل.
+  final bool isDemo;
 
   /// النسخ الاحتياطي (null في الاختبارات).
   final BackupService? backups;

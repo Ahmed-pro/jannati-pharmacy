@@ -14,6 +14,7 @@ class SyncStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    if (s.isDemo) return const SizedBox.shrink();
     final runner = s.syncRunner;
     return StreamBuilder<SyncCounts>(
       stream: s.watchSyncCounts(),

@@ -12,6 +12,8 @@ class SyncBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    // نسخة العرض لا ترتبط بأجهزة أخرى.
+    if (s.isDemo) return const SizedBox.shrink();
     return StreamBuilder<SyncCounts>(
       stream: s.watchSyncCounts(),
       builder: (context, snap) {

@@ -143,7 +143,7 @@ class SettingsScreen extends StatelessWidget {
             ],
           ),
         ),
-        if (s.license case final l?) ...[
+        if (s.license case final l? when !s.isDemo) ...[
           const SizedBox(height: 12),
           Card(
             child: ListenableBuilder(
@@ -197,17 +197,19 @@ class SettingsScreen extends StatelessWidget {
             ),
           ),
         ],
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.sync),
-            title: const Text('حالة المزامنة وسجل الأخطاء'),
-            trailing: const Icon(Icons.chevron_left),
-            onTap: () => Navigator.of(
-              context,
-            ).push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
+        if (!s.isDemo) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.sync),
+              title: const Text('حالة المزامنة وسجل الأخطاء'),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SyncQueueScreen()),
+              ),
+            ),
           ),
-        ),
+        ],
         const SizedBox(height: 12),
         Card(
           child: ListTile(

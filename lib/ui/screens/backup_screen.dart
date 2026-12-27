@@ -11,6 +11,7 @@ import '../../core/ids.dart';
 import '../../core/permissions.dart';
 import '../../data/backup/backup_merge.dart';
 import '../../data/backup/backup_service.dart';
+import '../widgets/brand.dart';
 import '../widgets/common.dart';
 
 /// النسخ الاحتياطي والاستعادة.
@@ -60,7 +61,7 @@ class _BackupScreenState extends State<BackupScreen> {
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(f.path)],
-        subject: 'نسخة احتياطية – صيدلية جنتي',
+        subject: 'نسخة احتياطية – $brandName',
         text: 'احفظ هذا الملف في مكان آمن خارج الجوال.',
       ),
     );
@@ -194,7 +195,8 @@ class _BackupScreenState extends State<BackupScreen> {
         ),
       );
     }
-    final canRestore = can(ctx, Permission.restoreData);
+    // النسخة التجريبية: تصدير فقط.
+    final canRestore = !s.isDemo && can(ctx, Permission.restoreData);
     return Scaffold(
       appBar: AppBar(title: const Text('النسخ الاحتياطي')),
       body: ListView(

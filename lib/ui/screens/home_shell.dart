@@ -123,7 +123,7 @@ class _HomeShellState extends State<HomeShell> {
         body: Column(
           children: [
             if (AppScope.of(context).license case final l?)
-              LicenseBanner(service: l),
+              LicenseBanner(service: l, demo: AppScope.of(context).isDemo),
             Expanded(child: _body()),
           ],
         ),

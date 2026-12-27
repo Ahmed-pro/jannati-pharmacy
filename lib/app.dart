@@ -5,10 +5,12 @@ import 'core/session.dart';
 import 'core/permissions.dart';
 import 'license/license_service.dart';
 import 'ui/screens/activation_screen.dart';
+import 'ui/screens/demo_ended_screen.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/screens/local_setup_screen.dart';
 import 'ui/screens/login_screen.dart';
 import 'ui/theme.dart';
+import 'ui/widgets/brand.dart';
 
 class PharmaApp extends StatelessWidget {
   const PharmaApp({super.key, required this.services});
@@ -22,7 +24,7 @@ class PharmaApp extends StatelessWidget {
       child: ValueListenableBuilder<ThemeMode>(
         valueListenable: ThemeController.instance,
         builder: (context, mode, _) => MaterialApp(
-          title: 'صيدلية جنتي',
+          title: brandName,
           debugShowCheckedModeBanner: false,
           theme: buildTheme(),
           darkTheme: buildTheme(Brightness.dark),
@@ -94,6 +96,10 @@ class _SessionHostState extends State<_SessionHost> {
     return ListenableBuilder(
       listenable: Listenable.merge([auth.current, license]),
       builder: (context, _) {
+        // نسخة العرض تُقفل كاملة، حتى فوق شاشة مفتوحة.
+        if (widget.services.isDemo && (license?.isReadOnly ?? false)) {
+          return const DemoEndedScreen();
+        }
         final user = auth.current.value;
         return SessionScope(
           session: user == null || _deviceId == null

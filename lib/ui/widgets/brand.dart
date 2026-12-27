@@ -1,9 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/demo_build.dart';
 import '../theme.dart';
 
 /// اسم الصيدلية الظاهر في التطبيق.
-const brandName = 'صيدلية جنتي';
+const brandName = isDemoBuild ? 'صيدليتي' : 'صيدلية جنتي';
 
 /// رمز الشعار بلا كتابة، للأحجام الصغيرة والتقارير.
 const brandEmblemAsset = 'assets/brand/jannati_emblem.png';
@@ -38,7 +39,8 @@ class BrandLogo extends StatelessWidget {
         ],
       ),
       child: Image.asset(
-        full ? brandLogoAsset : brandEmblemAsset,
+        // نسخة العرض بلا اسم صيدلية حقيقية.
+        full && !isDemoBuild ? brandLogoAsset : brandEmblemAsset,
         filterQuality: FilterQuality.medium,
         semanticLabel: 'شعار $brandName',
       ),
