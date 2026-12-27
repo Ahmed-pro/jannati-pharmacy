@@ -49,28 +49,82 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late final _cost = TextEditingController(
     text: widget.existing == null
         ? ''
-        : Money(widget.existing!.purchasePrice).toPlainString(),
+        : widget.existing!.costOf(_from).toPlainString(),
   );
   late final _price = TextEditingController(
     text: widget.existing == null
         ? ''
-        : Money(widget.existing!.salePrice).toPlainString(),
+        : (_resplit
+                  ? widget.existing!.splitBoxUnit!.price
+                  : Money(widget.existing!.salePrice))
+              .toPlainString(),
   );
   late final _min = TextEditingController(
-    text: '${widget.existing?.minStock ?? 0}',
+    text: '${(widget.existing?.minStock ?? 0) ~/ (_minInBoxes ? _from : 1)}',
   );
 
+  /// صنف مقسّم من علبة: يُعدل بنفس خانات الصنف الجديد (سعر العلبة، كم
+  /// شريط، كم حبة) بدل أرقام الوحدة الصغيرة.
+  late final bool _resplit = widget.existing?.canResplitBox ?? false;
+
+  /// كم وحدة صغيرة في العلبة قبل التعديل.
+  late final int _from = _resplit ? widget.existing!.splitBoxUnit!.factor : 1;
+  late final bool _minInBoxes = (widget.existing?.minStock ?? 0) % _from == 0;
+
   /// صنف جديد يُدخل بسعر العلبة غالبًا، فيُسأل كم شريط وحبة فيها.
-  late String? _unit = widget.existing == null ? 'علبة' : widget.existing!.unit;
+  late String? _unit = widget.existing == null || _resplit
+      ? 'علبة'
+      : widget.existing!.unit;
   final _box = BoxSplitInput();
-  bool get _asksSplit => widget.existing == null && _unit == 'علبة';
+  bool get _asksSplit =>
+      _unit == 'علبة' &&
+      (widget.existing == null || _resplit || widget.existing!.canSplitBox);
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
   late final List<_PackRow> _packs = [
-    for (final p in decodePackUnits(widget.existing?.packUnits))
-      _PackRow(p.name, '${p.factor}', p.price.toPlainString()),
+    if (!_resplit)
+      for (final p in decodePackUnits(widget.existing?.packUnits))
+        _PackRow(p.name, '${p.factor}', p.price.toPlainString()),
   ];
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_resplit) return;
+    _box
+      ..pieceName = widget.existing!.pieceName
+      ..load(widget.existing!.saleUnits, _from);
+  }
+
+  /// تغيّر عدد الشرائط أو الحبات، فالمخزون يتحول معه. يعرض النتيجة أولًا.
+  Future<bool> _confirmConversion(Medicine old, List<SaleUnit> units) async {
+    final factor = units.last.factor;
+    final batches = await AppScope.of(context).medicines.batches(old.id);
+    if (!mounted) return false;
+    var before = 0;
+    var after = 0;
+    for (final b in batches.where((b) => b.qty > 0)) {
+      before += b.qty;
+      after += resplitQty(
+        b.qty,
+        _from,
+        factor,
+        sameBase: _resplit && units.first.name == old.unit,
+      );
+    }
+    if (before == 0) return true;
+    return confirmDialog(
+      context,
+      title: 'تحويل الكمية',
+      message:
+          'الموجود ${describeQty(before, old.saleUnits)} '
+          'يصير ${describeQty(after, units)} (${units.last.name} = '
+          '$factor ${units.first.name}).\n'
+          'إن كان على الرف غير هيك، صححه بعدها من زر «تعديل الكمية».',
+      confirm: 'حفظ',
+    );
+  }
 
   @override
   void dispose() {
@@ -111,6 +165,17 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     final split = _asksSplit && _box.splits;
     final factor = split ? _box.factor : 1;
     final units = split ? _box.units(price) : const <SaleUnit>[];
+    final old = widget.existing;
+    if (_resplit && !split) {
+      await showErrorDialog(context, 'اكتب كم شريط بالعلبة أو كم حبة بالشريط');
+      return;
+    }
+    // هل تغيّر العدد أو نوع الوحدات، لا الأسعار فقط؟
+    String shape(List<SaleUnit> l) =>
+        l.map((u) => '${u.name}${u.factor}').join('|');
+    final converts =
+        split && old != null && shape(units) != shape(old.saleUnits);
+    final min = int.parse(_min.text);
     final input = MedicineInput(
       tradeName: _trade.text,
       scientificName: _sci.text,
@@ -128,9 +193,13 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       ],
       supplierId: _supplierId,
       // السعران للعلبة: يُحفظان للوحدة الأصغر، وسعر العلبة يبقى كما كُتب.
-      purchasePrice: Money((cost.agorot * 2 + factor) ~/ (factor * 2)),
+      purchasePrice: old != null && !converts && cost == old.costOf(factor)
+          ? Money(old.purchasePrice)
+          : Money((cost.agorot * 2 + factor) ~/ (factor * 2)),
       salePrice: split ? units.first.price : price,
-      minStock: int.parse(_min.text) * factor,
+      minStock: _minInBoxes
+          ? min * factor
+          : (min * factor * 2 + _from) ~/ (_from * 2),
       allowDiscount: _allowDiscount,
     );
     if (price < cost &&
@@ -142,8 +211,10 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
       return;
     }
     if (!mounted) return;
-    final old = widget.existing;
+    if (converts && !await _confirmConversion(old, units)) return;
+    if (!mounted) return;
     if (old != null &&
+        !_resplit &&
         old.splitBoxUnit != null &&
         (old.unit != input.unit ||
             input.packs.where((u) => u.name == 'علبة').firstOrNull?.factor !=
@@ -165,11 +236,18 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     if (!mounted) return;
     setState(() => _saving = true);
     final ok = await runGuarded(context, () async {
-      final e = widget.existing;
-      if (e == null) {
+      if (old == null) {
         await s.medicines.create(ctx, input);
+      } else if (converts) {
+        await s.stock.updateWithSplit(
+          ctx,
+          old,
+          input,
+          pieces: _box.pieceCount,
+          strips: _box.stripCount,
+        );
       } else {
-        await s.medicines.update(ctx, e.id, e.rev, input);
+        await s.medicines.update(ctx, old.id, old.rev, input);
       }
     });
     if (!mounted) return;
@@ -303,23 +381,26 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                   child: Text('نوع آخر… (اكتبه)'),
                 ),
               ],
-              onChanged: (v) async {
-                if (v != _otherUnit) {
-                  setState(() => _unit = v);
-                  return;
-                }
-                final typed = (await askText(
-                  context,
-                  title: 'نوع الوحدة',
-                  label: 'مثال: علبة 3 أمبولات',
-                  confirm: 'موافق',
-                ))?.trim();
-                if (!mounted) return;
-                setState(
-                  () =>
-                      _unit = (typed == null || typed.isEmpty) ? _unit : typed,
-                );
-              },
+              onChanged: _resplit
+                  ? null
+                  : (v) async {
+                      if (v != _otherUnit) {
+                        setState(() => _unit = v);
+                        return;
+                      }
+                      final typed = (await askText(
+                        context,
+                        title: 'نوع الوحدة',
+                        label: 'مثال: علبة 3 أمبولات',
+                        confirm: 'موافق',
+                      ))?.trim();
+                      if (!mounted) return;
+                      setState(
+                        () => _unit = (typed == null || typed.isEmpty)
+                            ? _unit
+                            : typed,
+                      );
+                    },
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -379,6 +460,15 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 purchasePrice: Money.tryParse(_cost.text),
                 onChanged: () => setState(() {}),
               ),
+              if (widget.existing != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    'كل الأسعار من سعر العلبة، وتغيير سعر البيع هنا يسري على '
+                    'كل الكمية الموجودة.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
             ] else if (_unit != null) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 6),
@@ -425,7 +515,8 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
                 labelText: _asksSplit
-                    ? 'الحد الأدنى للمخزون بالعلبة (للتنبيه)'
+                    ? 'الحد الأدنى للمخزون '
+                          '${_minInBoxes ? 'بالعلبة' : 'بال${widget.existing!.unit}'} (للتنبيه)'
                     : 'الحد الأدنى للمخزون (للتنبيه)',
               ),
               validator: (v) =>

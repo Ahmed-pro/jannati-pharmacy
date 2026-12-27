@@ -394,6 +394,15 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
+  void _step({required bool up}) {
+    if (cart.stepTotal(up: up)) return;
+    _toast(
+      cart.total <= Money.shekels(1)
+          ? 'لا يمكن إنقاص المبلغ أكثر'
+          : 'الخصم أكبر من المسموح (${cart.discountable.format()})',
+    );
+  }
+
   Future<bool> _confirmElectronic() async {
     final ok = await showDialog<bool>(
       context: context,
@@ -481,6 +490,7 @@ class _PosScreenState extends State<PosScreen> {
           ],
           method: _method,
           discount: cart.discount,
+          extra: cart.extra,
           customerId: cart.customerId,
           electronicConfirmed: confirmed,
           note: _payer?.text,
@@ -709,7 +719,8 @@ class _PosScreenState extends State<PosScreen> {
                         Expanded(
                           child: Text(
                             'المجموع: ${cart.subtotal.format()}'
-                            '${cart.discount.isZero ? '' : '  • خصم: ${cart.discount.format()}'}',
+                            '${cart.discount.isZero ? '' : '  • خصم: ${cart.discount.format()}'}'
+                            '${cart.extra.isZero ? '' : '  • زيادة: ${cart.extra.format()}'}',
                           ),
                         ),
                         if (canDiscount && !cart.isEmpty)
@@ -724,12 +735,27 @@ class _PosScreenState extends State<PosScreen> {
                       children: [
                         Text('الإجمالي', style: t.textTheme.titleMedium),
                         const Spacer(),
-                        Text(
-                          cart.total.format(),
-                          style: t.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
+                        if (canDiscount && !cart.isEmpty)
+                          IconButton.filledTonal(
+                            tooltip: 'إنقاص لعدد صحيح',
+                            icon: const Icon(Icons.remove),
+                            onPressed: () => _step(up: false),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            cart.total.format(),
+                            style: t.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
+                        if (canDiscount && !cart.isEmpty)
+                          IconButton.filledTonal(
+                            tooltip: 'زيادة لعدد صحيح',
+                            icon: const Icon(Icons.add),
+                            onPressed: () => _step(up: true),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 8),

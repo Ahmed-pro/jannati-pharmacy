@@ -7,6 +7,7 @@ import '../../../core/permissions.dart';
 import '../../../data/repo/purchases_service.dart';
 import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
+import 'purchase_form_screen.dart';
 
 class PurchaseDetailScreen extends StatelessWidget {
   const PurchaseDetailScreen({super.key, required this.invoiceId});
@@ -35,10 +36,15 @@ class PurchaseDetailScreen extends StatelessWidget {
                   color: Theme.of(context).colorScheme.errorContainer,
                   child: ListTile(
                     leading: const Icon(Icons.block),
-                    title: const Text('هذه الفاتورة ملغاة'),
+                    title: Text(
+                      p.edited ? 'نسخة قبل التعديل' : 'هذه الفاتورة ملغاة',
+                    ),
                     subtitle: Text(
-                      'أُعيدت الكميات وعُكست الدفعات بقيود موثقة'
-                      '${p.voidedByName == null ? '' : '\nألغاها: ${p.voidedByName}'}',
+                      p.edited
+                          ? 'حلّت محلها النسخة المعدّلة'
+                                '${p.voidedByName == null ? '' : '\nعدّلها: ${p.voidedByName}'}'
+                          : 'أُعيدت الكميات وعُكست الدفعات بقيود موثقة'
+                                '${p.voidedByName == null ? '' : '\nألغاها: ${p.voidedByName}'}',
                     ),
                   ),
                 ),
@@ -90,6 +96,14 @@ class PurchaseDetailScreen extends StatelessWidget {
               ),
               if (!p.voided && can(ctx, Permission.voidInvoices)) ...[
                 const SizedBox(height: 16),
+                if (can(ctx, Permission.managePurchases)) ...[
+                  FilledButton.icon(
+                    onPressed: () => _edit(context, p),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('تعديل الفاتورة'),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Theme.of(context).colorScheme.error,
@@ -103,6 +117,31 @@ class PurchaseDetailScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  /// بعد الحفظ تُفتح النسخة المعدّلة مكان هذه الشاشة.
+  Future<void> _edit(BuildContext context, PurchaseSummary p) async {
+    final s = AppScope.of(context);
+    late PurchaseEdit edit;
+    if (!await runGuarded(context, () async {
+      edit = PurchaseEdit(
+        summary: p,
+        lines: await s.purchases.editLines(invoiceId),
+        payment: await s.purchases.paymentOf(invoiceId),
+      );
+    })) {
+      return;
+    }
+    if (!context.mounted) return;
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => PurchaseFormScreen(edit: edit)),
+    );
+    if (id == null || !context.mounted) return;
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => PurchaseDetailScreen(invoiceId: id),
+      ),
     );
   }
 

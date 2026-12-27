@@ -8,6 +8,7 @@ import '../../../data/db/database.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
+import '../../widgets/method_picker.dart';
 import '../../widgets/print_actions.dart';
 
 class InvoiceDetailScreen extends StatelessWidget {
@@ -74,9 +75,19 @@ class InvoiceDetailScreen extends StatelessWidget {
                     children: [
                       InfoRow('التاريخ', formatDateTime(i.createdAt)),
                       InfoRow('البائع', inv.sellerName ?? unknownUser),
-                      InfoRow(
-                        'طريقة الدفع',
-                        paymentMethodLabels[i.paymentMethod]!,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'طريقة الدفع',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            MethodBadge(i.paymentMethod),
+                          ],
+                        ),
                       ),
                       if (i.note != null) InfoRow('صاحب الدفعة', i.note!),
                       if (inv.customerName != null)

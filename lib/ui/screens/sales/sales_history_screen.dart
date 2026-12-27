@@ -5,6 +5,7 @@ import '../../../core/dates.dart';
 import '../../../core/payment_methods.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/method_picker.dart';
 import 'invoice_detail_screen.dart';
 
 class SalesHistoryScreen extends StatefulWidget {
@@ -17,6 +18,9 @@ class SalesHistoryScreen extends StatefulWidget {
 class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   DateTime _day = DateTime.now();
   final _q = TextEditingController();
+
+  /// طريقة الدفع المعروضة، أو null للكل.
+  String? _method;
 
   @override
   Widget build(BuildContext context) {
@@ -99,11 +103,34 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
               ),
             ),
           ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: [
+                for (final m in [null, ...saleMethods])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      label: Text(m == null ? 'الكل' : paymentMethodLabels[m]!),
+                      selected: _method == m,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _method = m),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: StreamBuilder<List<InvoiceSummary>>(
               stream: s.sales.watchBetween(from, to, query: _q.text),
               builder: (context, snap) {
-                final list = snap.data;
+                final list = snap.data
+                    ?.where(
+                      (x) =>
+                          _method == null || x.invoice.paymentMethod == _method,
+                    )
+                    .toList();
                 if (list == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -130,14 +157,22 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         textDirection: TextDirection.ltr,
                         textAlign: TextAlign.start,
                       ),
-                      subtitle: Text(
-                        [
-                          formatDateTime(inv.invoice.createdAt).substring(11),
-                          paymentMethodLabels[inv.invoice.paymentMethod]!,
-                          if (inv.customerName != null) inv.customerName!,
-                          if (inv.sellerName != null)
-                            'البائع: ${inv.sellerName}',
-                        ].join(' • '),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            [
+                              formatDateTime(inv.invoice.createdAt)
+                                  .substring(11),
+                              if (inv.customerName != null) inv.customerName!,
+                              if (inv.invoice.note != null) inv.invoice.note!,
+                              if (inv.sellerName != null)
+                                'البائع: ${inv.sellerName}',
+                            ].join(' • '),
+                          ),
+                          const SizedBox(height: 4),
+                          MethodBadge(inv.invoice.paymentMethod),
+                        ],
                       ),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,

@@ -33,6 +33,7 @@ class StockService {
     required String expiryDate,
     required Money unitCost,
     String? saleUnits,
+    int? createdAt,
   }) async {
     final id = newId();
     await db
@@ -40,7 +41,7 @@ class StockService {
         .insert(
           BatchesCompanion.insert(
             id: id,
-            createdAt: clock.nowMs(),
+            createdAt: createdAt ?? clock.nowMs(),
             createdBy: ctx.userId,
             deviceId: ctx.deviceId,
             medicineId: medicineId,
@@ -143,21 +144,31 @@ class StockService {
     return made == null ? moves.isEmpty : !made.contains(mv.batchId);
   }
 
-  /// عكس حركة مخزون (يُستخدم عند إلغاء الفواتير).
+  /// هل قُسمت علبة الصنف بعد هذه الحركة، فصارت كميتها بوحدة قديمة؟
+  Future<bool> splitSince(StockMovement mv) async {
+    final m = await (db.select(
+      db.medicines,
+    )..where((t) => t.id.equals(mv.medicineId))).getSingle();
+    return m.packUnits != null && await _countedBeforeSplit(mv);
+  }
+
+  /// عكس حركة مخزون (يُستخدم عند إلغاء الفواتير وتعديلها).
+  /// [sameQtyBack] الكمية نفسها دخلت من جديد لنفس التشغيلة، فلا يهم التقسيم.
   Future<String> reverseMovement(
     SessionContext ctx,
     StockMovement original,
-    String note,
-  ) async {
+    String note, {
+    bool sameQtyBack = false,
+  }) async {
     // فاتورة سُجلت بالعلب قبل التقسيم: عكسها يعيد علبًا إلى مخزون يُعد
     // بالحبات، فتُمنع بدل أن تُفسد الكمية.
-    final m = await (db.select(
-      db.medicines,
-    )..where((t) => t.id.equals(original.medicineId))).getSingle();
-    if (m.packUnits != null && await _countedBeforeSplit(original)) {
+    if (!sameQtyBack && await splitSince(original)) {
+      final m = await (db.select(
+        db.medicines,
+      )..where((t) => t.id.equals(original.medicineId))).getSingle();
       throw BusinessException(
-        '"${m.tradeName}" قُسمت علبته بعد هذه الفاتورة، فلا يمكن إلغاؤها. '
-        'صحّح الكمية بتسوية جرد من شاشة الصنف',
+        '"${m.tradeName}" قُسمت علبته بعد هذه الفاتورة، فلا يمكن إلغاؤها '
+        'أو تعديل هذا الصنف فيها. صحّح الكمية من شاشة الصنف',
       );
     }
     return insertMovement(
@@ -349,6 +360,33 @@ class StockService {
     counted: counted,
     again: true,
   );
+
+  /// يحفظ بطاقة صنف تغيّر تقسيم علبته، ويحوّل المخزون للتقسيم الجديد معها
+  /// في معاملة واحدة. [i] بوحدات التقسيم الجديد.
+  Future<void> updateWithSplit(
+    SessionContext ctx,
+    Medicine old,
+    MedicineInput i, {
+    required int? pieces,
+    required int? strips,
+  }) => db.transaction(() async {
+    final meds = MedicinesRepo(db, clock: clock);
+    if ((await meds.get(old.id)).rev != old.rev) throw staleEdit;
+    await _split(
+      ctx,
+      medicineId: old.id,
+      pieces: pieces,
+      piecePrice: pieces == null ? null : i.salePrice,
+      strips: strips,
+      stripPrice: strips == null
+          ? null
+          : pieces == null
+          ? i.salePrice
+          : i.packs.firstWhere((u) => u.name == 'شريط').price,
+      again: old.canResplitBox,
+    );
+    await meds.update(ctx, old.id, (await meds.get(old.id)).rev, i);
+  });
 
   Future<void> _split(
     SessionContext ctx, {

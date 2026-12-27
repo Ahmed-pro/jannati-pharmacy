@@ -299,7 +299,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
     await settle(tester);
-    expect(find.text('تشغيلة A1'), findsOneWidget);
+    expect(find.textContaining('تشغيلة A1'), findsOneWidget);
 
     Future<void> go() async {
       await tester.pump();

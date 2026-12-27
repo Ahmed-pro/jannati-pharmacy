@@ -12,6 +12,7 @@ import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/split_box_dialog.dart';
+import '../../widgets/stock_qty_dialog.dart';
 import 'medicine_form_screen.dart';
 import 'opening_stock_screen.dart';
 
@@ -142,6 +143,14 @@ class MedicineDetailScreen extends StatelessWidget {
                         baseQtyLabel(m.minStock, m.unit, m.packUnits),
                       ),
                       InfoRow('الخصم', m.allowDiscount ? 'مسموح' : 'غير مسموح'),
+                      if (manage) ...[
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
+                          onPressed: () => _editQty(context, m),
+                          icon: const Icon(Icons.edit_outlined),
+                          label: const Text('تعديل الكمية'),
+                        ),
+                      ],
                       if (manage && m.canResplitBox) ...[
                         const SizedBox(height: 8),
                         OutlinedButton.icon(
@@ -176,9 +185,15 @@ class MedicineDetailScreen extends StatelessWidget {
                       children: [
                         for (final b in list)
                           ListTile(
-                            title: Text('تشغيلة ${b.batchNo}'),
+                            onTap: manage ? () => _count(context, b, m) : null,
+                            title: Text(
+                              describeQty(b.qty, m.saleUnits),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                             subtitle: Text(
-                              'الصلاحية: ${b.expiryDate}'
+                              'تشغيلة ${b.batchNo} • الصلاحية: ${b.expiryDate}'
                               '${showCost ? ' • التكلفة: ${b.unitCost.format()}' : ''}'
                               '${st.hasPriceTiers ? '\nسعر البيع: ${PriceTier(key: null, units: unitsOfBatch(m, b), batches: const []).label}' : ''}',
                               style: TextStyle(
@@ -190,15 +205,9 @@ class MedicineDetailScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  baseQtyLabel(b.qty, m.unit, m.packUnits),
-                                  style: Theme.of(context).textTheme.titleLarge,
-                                ),
-                                if (manage)
-                                  PopupMenuButton<String>(
+                            trailing: !manage
+                                ? null
+                                : PopupMenuButton<String>(
                                     onSelected: (v) => v == 'damage'
                                         ? _damage(context, b, m)
                                         : _count(context, b, m),
@@ -209,12 +218,10 @@ class MedicineDetailScreen extends StatelessWidget {
                                       ),
                                       PopupMenuItem(
                                         value: 'count',
-                                        child: Text('تسوية جرد'),
+                                        child: Text('تعديل الكمية'),
                                       ),
                                     ],
                                   ),
-                              ],
-                            ),
                           ),
                       ],
                     ),
@@ -304,50 +311,90 @@ class MedicineDetailScreen extends StatelessWidget {
   Future<void> _damage(BuildContext context, BatchStock b, Medicine m) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final qty = await askInt(
+    final r = await askStockQty(
       context,
-      title: 'تسجيل تلف – تشغيلة ${b.batchNo}',
-      label:
-          'الكمية التالفة (المتوفر ${baseQtyLabel(b.qty, m.unit, m.packUnits)})',
+      title: 'تسجيل تلف – صلاحية ${b.expiryDate}',
+      units: m.saleUnits,
+      reasons: const ['تالف', 'منتهي الصلاحية', 'مكسور'],
+      current: b.qty,
+      prefill: false,
       min: 1,
+      max: b.qty,
     );
-    if (qty == null || !context.mounted) return;
-    final reason = await askText(context, title: 'سبب التلف', label: 'السبب');
-    if (reason == null || !context.mounted) return;
+    if (r == null || !context.mounted) return;
     final ok = await runGuarded(
       context,
       () => s.stock.recordDamage(
         ctx,
         batchId: b.batchId,
-        qty: qty,
-        reason: reason,
+        qty: r.qty,
+        reason: r.reason,
       ),
     );
     if (ok && context.mounted) showSuccess(context, 'تم تسجيل التلف');
   }
 
+  /// زر «تعديل الكمية»: يفتح الكمية مباشرة، ويسأل أي صلاحية إن تعددت.
+  Future<void> _editQty(BuildContext context, Medicine m) async {
+    final list = [
+      for (final b in await AppScope.of(context).medicines.batches(m.id))
+        if (b.qty != 0) b,
+    ];
+    if (!context.mounted) return;
+    if (list.isEmpty) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => OpeningStockScreen(medicine: m),
+        ),
+      );
+      return;
+    }
+    final b = list.length == 1
+        ? list.single
+        : await showModalBottomSheet<BatchStock>(
+            context: context,
+            isScrollControlled: true,
+            useSafeArea: true,
+            builder: (sheet) => ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              children: [
+                const ListTile(title: Text('أي كمية تريد تعديلها؟')),
+                for (final b in list)
+                  ListTile(
+                    leading: const Icon(Icons.inventory_2_outlined),
+                    title: Text(describeQty(b.qty, m.saleUnits)),
+                    subtitle: Text(
+                      'الصلاحية: ${b.expiryDate} • تشغيلة ${b.batchNo}',
+                    ),
+                    onTap: () => Navigator.pop(sheet, b),
+                  ),
+              ],
+            ),
+          );
+    if (b != null && context.mounted) await _count(context, b, m);
+  }
+
   Future<void> _count(BuildContext context, BatchStock b, Medicine m) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final qty = await askInt(
+    final r = await askStockQty(
       context,
-      title: 'تسوية جرد – تشغيلة ${b.batchNo}',
-      label:
-          'الكمية الفعلية المعدودة (في النظام ${baseQtyLabel(b.qty, m.unit, m.packUnits)})',
-      initial: b.qty,
+      title: 'الكمية الموجودة – صلاحية ${b.expiryDate}',
+      units: m.saleUnits,
+      reasons: const ['جرد', 'تصحيح إدخال'],
+      current: b.qty,
     );
-    if (qty == null || !context.mounted) return;
-    final reason = await askText(context, title: 'سبب التسوية', label: 'السبب');
-    if (reason == null || !context.mounted) return;
+    if (r == null || r.qty == b.qty || !context.mounted) return;
     final ok = await runGuarded(
       context,
       () => s.stock.recordCount(
         ctx,
         batchId: b.batchId,
-        countedQty: qty,
-        reason: reason,
+        countedQty: r.qty,
+        reason: r.reason,
       ),
     );
-    if (ok && context.mounted) showSuccess(context, 'تم تسجيل التسوية');
+    if (ok && context.mounted) showSuccess(context, 'تم تعديل الكمية');
   }
 }

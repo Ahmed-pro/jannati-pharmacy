@@ -170,7 +170,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
     await go(tester);
     expect(find.text('إعادة تقسيم علبة Nexium'), findsNothing);
-    expect(find.text('4 علبة'), findsOneWidget);
+    expect(find.text('4 علبة'), findsNWidgets(2)); // المجموع والتشغيلة
     await tester.pump(const Duration(seconds: 5));
     nav.pop();
     await go(tester);

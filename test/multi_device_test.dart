@@ -84,6 +84,48 @@ void main() {
     return med;
   }
 
+  test('تعديل فاتورة شراء على جهاز يصل للثاني بنفس الكميات والديون', () async {
+    final med = await seed();
+    await b.sync();
+    // بيع على B وصل إلى A قبل التعديل، وبيع آخر بعده دون إنترنت.
+    await b.env.sales.post(b.env.ctx, b.env.sale(newId(), [(med, 2, '10')]));
+    await b.sync();
+    await a.sync();
+    await b.env.sales.post(b.env.ctx, b.env.sale(newId(), [(med, 1, '10')]));
+    final p = a.env.purchases;
+    final old = (await p.watchAll().first).single.invoice;
+    final line = (await p.editLines(old.id)).single;
+    expect(line.used, 2);
+    await p.edit(
+      a.env.ctx,
+      old.id,
+      PurchaseDraft(
+        supplierId: old.supplierId,
+        invoiceDate: old.invoiceDate,
+        lines: [
+          PurchaseLineInput(
+            medicineId: med,
+            batchNo: 'L1',
+            expiryInput: '12/2099',
+            qty: 12,
+            unitCost: Money.parse('5'),
+            batchId: line.batch.batchId,
+          ),
+        ],
+      ),
+    );
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(await d.stock(med), 9);
+      expect(await d.env.suppliers.balance(old.supplierId), Money.parse('60'));
+      expect(await d.env.purchases.watchAll().first, hasLength(1));
+      expect(await d.count('sync_conflicts WHERE resolved_at IS NULL'), 0);
+      expect(await d.env.db.integrityProblems(), isEmpty);
+    }
+  });
+
   test(
     'بيع على جهازين دون إنترنت: كل العمليات تصل للجهازين بلا تكرار',
     () async {

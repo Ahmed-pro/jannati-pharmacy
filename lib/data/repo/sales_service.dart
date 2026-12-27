@@ -51,6 +51,7 @@ class SaleRequest {
     required this.lines,
     required this.method,
     this.discount = const Money.zero(),
+    this.extra = const Money.zero(),
     this.customerId,
     this.electronicConfirmed = false,
     this.note,
@@ -61,6 +62,10 @@ class SaleRequest {
   final List<SaleLineRequest> lines;
   final String method;
   final Money discount;
+
+  /// زيادة لتدوير الإجمالي. تدخل في سعر أكبر سطر، فيبقى مجموع الأسطر
+  /// والأرباح والتقارير مطابقة لما دفعه الزبون.
+  final Money extra;
   final String? customerId;
 
   /// true فقط بعد ضغط "وصلني الإشعار – إتمام الدفع".
@@ -213,7 +218,10 @@ class SalesService {
       );
     }
     if (r.discount.isNegative) throw const BusinessException('الخصم غير صحيح');
-    if (r.discount.isPositive) requirePermission(ctx, Permission.giveDiscount);
+    if (r.extra.isNegative) throw const BusinessException('الزيادة غير صحيحة');
+    if (r.discount.isPositive || r.extra.isPositive) {
+      requirePermission(ctx, Permission.giveDiscount);
+    }
 
     // دمج الأسطر المكررة لنفس الصنف ونفس الوحدة.
     final merged = <(String, String?, int, String?), SaleLineRequest>{};
@@ -329,7 +337,14 @@ class SalesService {
           'الخصم أكبر من المسموح (${discountable.format()})',
         );
       }
+      subtotal += r.extra;
       final total = subtotal - r.discount;
+      var biggest = 0;
+      for (var i = 1; i < plan.length; i++) {
+        final (_, a, _) = plan[i];
+        final (_, b, _) = plan[biggest];
+        if (a.unitPrice.times(a.qty) > b.unitPrice.times(b.qty)) biggest = i;
+      }
 
       if (r.method == 'credit') {
         final c = await customers.get(r.customerId!);
@@ -364,10 +379,12 @@ class SalesService {
             ),
           );
       var lineNo = 0;
-      for (final (med, l, alloc) in plan) {
+      for (final (i, (med, l, alloc)) in plan.indexed) {
         // سعر العلبة قد لا ينقسم على حباتها: يُحفظ سعر الحبة مقرّبًا لأعلى
         // والفرق في خصم السطر، فيبقى مجموع الأسطر مساويًا للسعر بالضبط.
-        final lineTotal = l.unitPrice.times(l.qty).agorot;
+        final lineTotal =
+            l.unitPrice.times(l.qty).agorot +
+            (i == biggest ? r.extra.agorot : 0);
         final basePrice = (lineTotal + l.baseQty - 1) ~/ l.baseQty;
         var doneQty = 0;
         var doneTotal = 0;
@@ -441,6 +458,7 @@ class SalesService {
           'total': total.agorot,
           'method': r.method,
           if (r.discount.isPositive) 'discount': r.discount.agorot,
+          if (r.extra.isPositive) 'extra': r.extra.agorot,
         },
       );
       final notices = [

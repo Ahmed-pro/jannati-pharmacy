@@ -65,7 +65,7 @@ class BoxSplitInput {
   /// الوحدات من الأصغر للأكبر بعد تعبئة الأسعار.
   List<SaleUnit> units(Money box) => [
     if (pieceCount != null)
-      SaleUnit(name: 'حبة', factor: 1, price: Money.parse(piecePrice.text)),
+      SaleUnit(name: pieceName, factor: 1, price: Money.parse(piecePrice.text)),
     if (stripCount != null)
       SaleUnit(
         name: 'شريط',
