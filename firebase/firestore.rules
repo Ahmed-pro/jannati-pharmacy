@@ -62,5 +62,11 @@ service cloud.firestore {
           && request.resource.data.device_id == resource.data.device_id;
       }
     }
+
+    // الأجهزة الموقوفة من المطوّر: يقرأ المستند الواحد التطبيق دون تسجيل دخول.
+    // لا قائمة، ولا كتابة من التطبيق. المطوّر يضيف المستند من الكونسول.
+    match /revoked_devices/{deviceId} {
+      allow get: if true;
+    }
   }
 }

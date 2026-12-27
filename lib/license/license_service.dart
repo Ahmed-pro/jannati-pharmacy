@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../core/dates.dart';
 import 'license.dart';
+import 'revocation.dart';
 
 enum LicenseState {
   /// تثبيت جديد بلا كود: لا يفتح التطبيق.
@@ -45,12 +46,17 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
   LicenseState get state => _state;
   bool get isReadOnly => _state == LicenseState.readOnly;
 
+  /// الجهاز موقوف من المطوّر. يُعرف عند الاتصال، ويبقى محفوظًا دون شبكة.
+  bool get revoked => _revoked;
+
   License? _license;
   License? get license => _license;
   int? _graceUntil;
   int _lastSeen = 0;
   String? _code;
   Timer? _timer;
+  bool _revoked = false;
+  RevocationSource? _revocation;
 
   /// معرّف ثابت من نظام الجهاز. [fallback] إن لم يوفره النظام.
   static Future<String> hardwareId(Future<String> Function() fallback) async {
@@ -72,6 +78,7 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
       _code = j['code'] as String?;
       _graceUntil = j['grace_until'] as int?;
       _lastSeen = j['last_seen'] as int? ?? 0;
+      _revoked = j['revoked'] == true;
     } on FileSystemException {
       // أول تشغيل.
     } catch (_) {
@@ -93,15 +100,24 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
     await refresh();
   }
 
+  /// يربط مصدر قائمة الإيقاف (نسخة Firebase فقط).
+  void attachRevocation(RevocationSource source) => _revocation = source;
+
   /// متابعة الانتهاء والتطبيق مفتوح.
   void watch() {
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(const Duration(hours: 1), (_) => refresh());
+    _timer = Timer.periodic(const Duration(hours: 1), (_) {
+      refresh();
+      checkRevocation();
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) refresh();
+    if (state == AppLifecycleState.resumed) {
+      refresh();
+      checkRevocation();
+    }
   }
 
   @override
@@ -143,7 +159,7 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> refresh() async {
     final now = _effectiveNow;
     if (now > _lastSeen) _lastSeen = now;
-    final LicenseState next;
+    LicenseState next;
     if (_license case final l?) {
       final today = formatDate(DateTime.fromMillisecondsSinceEpoch(now));
       next = l.expiry == null || today.compareTo(l.expiry!) <= 0
@@ -154,6 +170,7 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
     } else {
       next = LicenseState.none;
     }
+    if (_revoked && next != LicenseState.none) next = LicenseState.readOnly;
     final changed = next != _state;
     _state = next;
     if (next != LicenseState.none) await _save();
@@ -167,14 +184,35 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
         'code': _code,
         'grace_until': _graceUntil,
         'last_seen': _lastSeen,
+        'revoked': _revoked,
       }),
       flush: true,
     );
     await tmp.rename(file.path);
   }
 
+  /// يسأل السيرفر إن كان هذا الجهاز موقوفًا. بلا شبكة، أو بلا قواعد منشورة،
+  /// لا يتغير شيء: التطبيق لا يتوقف بسبب الشبكة.
+  Future<void> checkRevocation() async {
+    final s = _revocation;
+    if (s == null) return;
+    bool? r;
+    try {
+      r = await s.isRevoked(deviceCode);
+    } catch (_) {
+      return;
+    }
+    if (r == null || r == _revoked) return;
+    _revoked = r;
+    await refresh();
+    await _save();
+  }
+
   /// يفعّل هذا الجهاز بالكود، أو يرمي [LicenseException] برسالة واضحة.
   Future<License> activate(String text) async {
+    if (_revoked) {
+      throw const LicenseException('هذا الجهاز موقوف من المطوّر. تواصل معه');
+    }
     final code = extractCode(text);
     if (code == null) {
       throw const LicenseException(

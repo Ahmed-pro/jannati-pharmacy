@@ -24,6 +24,7 @@ import 'data/db/database.dart';
 import 'data/demo/demo_account.dart';
 import 'license/license.dart';
 import 'license/license_service.dart';
+import 'license/revocation.dart';
 import 'sync/firestore_remote_store.dart';
 import 'sync/sync_engine.dart';
 import 'sync/sync_runner.dart';
@@ -119,6 +120,12 @@ Future<AppServices> _buildServices({
   await auth.restoreSession();
 
   final cloud = isDemoBuild ? null : await _buildCloud(db, gateway, auth);
+  if (cloud != null) {
+    license.attachRevocation(
+      FirestoreRevocationSource(FirebaseFirestore.instance),
+    );
+    unawaited(license.checkRevocation());
+  }
   final runner = cloud == null || !cloud.isLinked
       ? null
       : (_buildRunner(db, cloud)..start());
