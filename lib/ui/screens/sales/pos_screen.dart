@@ -35,7 +35,7 @@ class PosScreen extends StatefulWidget {
   State<PosScreen> createState() => _PosScreenState();
 }
 
-class _PosScreenState extends State<PosScreen> {
+class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _focus = FocusNode();
   String _method = 'cash';
@@ -45,8 +45,40 @@ class _PosScreenState extends State<PosScreen> {
 
   Cart get cart => widget.cart;
 
+  /// لوحة مفاتيح الشاشة ظاهرة الآن، وهل ظهرت من قبل. قارئ الباركود
+  /// الخارجي لا يظهرها، فيبقى البحث جاهزًا له دائمًا.
+  bool _keyboard = false;
+  bool _touchTyping = false;
+
+  /// وقت الكتابة والبحث ينطوي قسم الدفع لسطر واحد، فتبقى الشاشة للنتائج.
+  bool get _searching => _results != null || (_keyboard && _focus.hasFocus);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _focus.addListener(_refresh);
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (open == _keyboard) return;
+    setState(() {
+      _keyboard = open;
+      _touchTyping |= open;
+    });
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _focus.removeListener(_refresh);
     _search.dispose();
     _focus.dispose();
     super.dispose();
@@ -65,6 +97,17 @@ class _PosScreenState extends State<PosScreen> {
     _search.clear();
     setState(() => _results = null);
     _focus.requestFocus();
+  }
+
+  /// ينهي البحث ويعرض السلة والدفع.
+  void _closeSearch() {
+    _search.clear();
+    if (_touchTyping) {
+      _focus.unfocus();
+    } else {
+      _focus.requestFocus();
+    }
+    setState(() => _results = null);
   }
 
   Future<void> _onSubmitted(String q) async {
@@ -137,7 +180,7 @@ class _PosScreenState extends State<PosScreen> {
           );
     if (u == null || !mounted) return;
     await _addUnits(m.medicine.id, u.name, u.factor, 1);
-    if (mounted) _clearSearch();
+    if (mounted) _closeSearch();
   }
 
   Future<void> _details(String medicineId) async {
@@ -506,7 +549,7 @@ class _PosScreenState extends State<PosScreen> {
         _method = 'cash';
         _payer = null;
       });
-      _focus.requestFocus();
+      if (!_touchTyping) _focus.requestFocus();
       await _afterSale(result!);
       if (mounted && result!.priceNotices.isNotEmpty) {
         await _showPriceNotices(result!.priceNotices);
@@ -558,6 +601,38 @@ class _PosScreenState extends State<PosScreen> {
         ),
       );
   }
+
+  Widget _compactBar(ThemeData t) => cart.isEmpty
+      ? const SizedBox.shrink()
+      : Material(
+          elevation: 8,
+          color: t.colorScheme.surface,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'السلة (${cart.lines.length}): ${cart.total.format()}',
+                      style: t.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(100, 40),
+                    ),
+                    onPressed: _closeSearch,
+                    child: const Text('السلة والدفع'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -704,105 +779,110 @@ class _PosScreenState extends State<PosScreen> {
                     },
                   ),
           ),
-          Material(
-            elevation: 8,
-            color: t.colorScheme.surface,
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'المجموع: ${cart.subtotal.format()}'
-                            '${cart.discount.isZero ? '' : '  • خصم: ${cart.discount.format()}'}'
-                            '${cart.extra.isZero ? '' : '  • زيادة: ${cart.extra.format()}'}',
-                          ),
-                        ),
-                        if (canDiscount && !cart.isEmpty)
-                          TextButton.icon(
-                            onPressed: _editDiscount,
-                            icon: const Icon(Icons.sell_outlined, size: 18),
-                            label: const Text('خصم ₪'),
-                          ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        Text('الإجمالي', style: t.textTheme.titleMedium),
-                        const Spacer(),
-                        if (canDiscount && !cart.isEmpty)
-                          IconButton.filledTonal(
-                            tooltip: 'إنقاص لعدد صحيح',
-                            icon: const Icon(Icons.remove),
-                            onPressed: () => _step(up: false),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            cart.total.format(),
-                            style: t.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+          if (_searching)
+            _compactBar(t)
+          else
+            Material(
+              elevation: 8,
+              color: t.colorScheme.surface,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'المجموع: ${cart.subtotal.format()}'
+                              '${cart.discount.isZero ? '' : '  • خصم: ${cart.discount.format()}'}'
+                              '${cart.extra.isZero ? '' : '  • زيادة: ${cart.extra.format()}'}',
                             ),
                           ),
-                        ),
-                        if (canDiscount && !cart.isEmpty)
-                          IconButton.filledTonal(
-                            tooltip: 'زيادة لعدد صحيح',
-                            icon: const Icon(Icons.add),
-                            onPressed: () => _step(up: true),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      child: MethodPicker(
-                        methods: saleMethods,
-                        selected: _method,
-                        onChanged: (m) => setState(() => _method = m),
-                        payer: _payer,
-                        onPayer: (p) => setState(() => _payer = p),
+                          if (canDiscount && !cart.isEmpty)
+                            TextButton.icon(
+                              onPressed: _editDiscount,
+                              icon: const Icon(Icons.sell_outlined, size: 18),
+                              label: const Text('خصم ₪'),
+                            ),
+                        ],
                       ),
-                    ),
-                    if (_method == 'credit' || cart.customerId != null)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        leading: const Icon(Icons.person_outline),
-                        title: Text(cart.customerName ?? 'اختر الزبون'),
-                        trailing: cart.customerId == null
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.clear),
-                                onPressed: () => cart.setCustomer(null, null),
+                      Row(
+                        children: [
+                          Text('الإجمالي', style: t.textTheme.titleMedium),
+                          const Spacer(),
+                          if (canDiscount && !cart.isEmpty)
+                            IconButton.filledTonal(
+                              tooltip: 'إنقاص لعدد صحيح',
+                              icon: const Icon(Icons.remove),
+                              onPressed: () => _step(up: false),
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Text(
+                              cart.total.format(),
+                              style: t.textTheme.headlineSmall?.copyWith(
+                                fontWeight: FontWeight.bold,
                               ),
-                        onTap: () async {
-                          final c = await pickCustomer(context);
-                          if (c != null) cart.setCustomer(c.$1, c.$2);
-                        },
+                            ),
+                          ),
+                          if (canDiscount && !cart.isEmpty)
+                            IconButton.filledTonal(
+                              tooltip: 'زيادة لعدد صحيح',
+                              icon: const Icon(Icons.add),
+                              onPressed: () => _step(up: true),
+                            ),
+                        ],
                       ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: cart.isEmpty || _saving ? null : _checkout,
-                      icon: _saving
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.check_circle_outline),
-                      label: const Text('إتمام البيع'),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: MethodPicker(
+                          methods: saleMethods,
+                          selected: _method,
+                          onChanged: (m) => setState(() => _method = m),
+                          payer: _payer,
+                          onPayer: (p) => setState(() => _payer = p),
+                        ),
+                      ),
+                      if (_method == 'credit' || cart.customerId != null)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          leading: const Icon(Icons.person_outline),
+                          title: Text(cart.customerName ?? 'اختر الزبون'),
+                          trailing: cart.customerId == null
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear),
+                                  onPressed: () => cart.setCustomer(null, null),
+                                ),
+                          onTap: () async {
+                            final c = await pickCustomer(context);
+                            if (c != null) cart.setCustomer(c.$1, c.$2);
+                          },
+                        ),
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        onPressed: cart.isEmpty || _saving ? null : _checkout,
+                        icon: _saving
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.check_circle_outline),
+                        label: const Text('إتمام البيع'),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -149,6 +149,24 @@ void main() {
     await go(tester);
     await tap(find.widgetWithText(ListTile, 'Nexium').last);
     await tap(find.widgetWithText(ListTile, 'حبة').last);
+    // لوحة المفاتيح مفتوحة: الدفع ينطوي، والنتائج ظاهرة وتُضغط.
+    await tester.tap(find.byType(TextField).last);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 1050);
+    await go(tester);
+    expect(find.text('إتمام البيع'), findsNothing);
+    await tester.enterText(find.byType(TextField).last, 'nex');
+    await go(tester);
+    expect(find.text('السلة (1): 1.70 ₪'), findsOneWidget);
+    expect(
+      find.widgetWithText(ListTile, 'Nexium').hitTestable(),
+      findsOneWidget,
+    );
+    await shot('0_typing');
+    await tap(find.text('السلة والدفع'));
+    expect(tester.testTextInput.isVisible, isFalse);
+    tester.view.resetViewInsets();
+    await go(tester);
+    expect(find.text('إتمام البيع'), findsOneWidget);
     await tap(find.byTooltip('زيادة لعدد صحيح'));
     expect(find.text('2.00 ₪'), findsOneWidget);
     expect(find.textContaining('زيادة: 0.30'), findsOneWidget);
