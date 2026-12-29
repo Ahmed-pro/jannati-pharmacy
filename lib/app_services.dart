@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
 import 'cloud/cloud_link.dart';
+import 'data/repo/record_marks.dart';
 import 'core/session.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/database.dart';
@@ -84,7 +85,10 @@ class AppServices {
     return db
         .customSelect(
           "SELECT "
-          "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, "
+          // عدة تعديلات على نفس الصنف تُرفع مرة واحدة، فتُعد مرة.
+          "COUNT(DISTINCT CASE WHEN status = 'pending' "
+          "AND NOT ${localOnlySql('sync_outbox')} "
+          "THEN entity_table || ':' || entity_id END) AS pending, "
           "SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts, "
           "SUM(CASE WHEN status = 'pending' AND attempts > 0 THEN 1 ELSE 0 END) AS failing, "
           "(SELECT message FROM sync_errors ORDER BY id DESC LIMIT 1) AS last_error "

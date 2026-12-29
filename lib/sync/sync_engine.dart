@@ -6,6 +6,7 @@ import '../core/clock.dart';
 import '../core/ids.dart';
 import '../data/db/database.dart';
 import '../data/db/schema_sql.dart';
+import '../data/repo/record_marks.dart';
 import 'payload.dart';
 import 'remote_store.dart';
 import 'sync_pull.dart';
@@ -92,6 +93,7 @@ class SyncEngine {
     var pushed = 0;
     var conflicts = 0;
     try {
+      await _skipLocalOnly();
       while (true) {
         final entries =
             await (db.select(db.syncOutbox)
@@ -162,6 +164,13 @@ class SyncEngine {
       _running = false;
     }
   }
+
+  /// سجلات الاطلاع تخرج من الطابور دون رفع، وتبقى على هذا الجهاز.
+  Future<void> _skipLocalOnly() => db.customUpdate(
+    "UPDATE sync_outbox SET status = 'synced', last_error = NULL "
+    "WHERE status = 'pending' AND ${localOnlySql('sync_outbox')}",
+    updates: {db.syncOutbox},
+  );
 
   Future<int> _pushBatch(List<SyncOutboxData> entries) async {
     final writes = <RemoteWrite>[];

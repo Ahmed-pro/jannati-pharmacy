@@ -41,3 +41,21 @@ String saleHiddenSql(String id) =>
 String medicineDeletedSql(String id) =>
     '(EXISTS (SELECT 1 FROM audit_log h WHERE h.entity_id = $id '
     "AND h.action = '$medicineDelete'))";
+
+/// سجلات للاطلاع فقط: لا يقرؤها التطبيق ولا تغيّر رصيدًا ولا سعرًا، فتبقى على
+/// جهازها ولا تُرفع. أي سجل غير مذكور هنا يُرفع، لأن بعضها بيانات (كالتصحيح
+/// والحذف والتقسيم).
+const localOnlyActions = {
+  'login',
+  'logout',
+  'medicine_create',
+  'medicine_update',
+  'medicine_price_change',
+  'stock_opening',
+};
+
+/// سطر طابور [o] يخص سجلًا للاطلاع فقط.
+String localOnlySql(String o) =>
+    "($o.entity_table = 'audit_log' AND EXISTS (SELECT 1 FROM audit_log g "
+    'WHERE g.id = $o.entity_id AND g.action IN '
+    "(${localOnlyActions.map((a) => "'$a'").join(', ')})))";

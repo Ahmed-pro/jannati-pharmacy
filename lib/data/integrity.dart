@@ -1,4 +1,5 @@
 import 'db/database.dart';
+import 'repo/record_marks.dart';
 
 /// نتيجة فحص سلامة البيانات المحلية.
 class IntegrityReport {
@@ -73,7 +74,9 @@ Future<IntegrityReport> checkIntegrity(AppDatabase db) async {
 
   final counts = await db
       .customSelect(
-        "SELECT (SELECT COUNT(*) FROM sync_outbox WHERE status = 'pending') AS p, "
+        "SELECT (SELECT COUNT(DISTINCT entity_table || ':' || entity_id) "
+        "FROM sync_outbox WHERE status = 'pending' "
+        "AND NOT ${localOnlySql('sync_outbox')}) AS p, "
         '(SELECT COUNT(*) FROM sync_conflicts WHERE resolved_at IS NULL) AS c, '
         '(SELECT COUNT(*) FROM v_batch_stock WHERE qty < 0) AS n',
       )

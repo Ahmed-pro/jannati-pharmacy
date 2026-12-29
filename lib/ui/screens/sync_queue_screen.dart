@@ -7,6 +7,7 @@ import '../../app_services.dart';
 import '../../core/permissions.dart';
 import '../../data/db/database.dart';
 import '../../data/db/schema_sql.dart';
+import '../../data/repo/record_marks.dart';
 import '../../sync/sync_pull.dart';
 import '../widgets/common.dart';
 
@@ -69,25 +70,43 @@ class SyncQueueScreen extends StatelessWidget {
         ),
         body: TabBarView(
           children: [
-            _list<SyncOutboxData>(
-              (db.select(db.syncOutbox)
-                    ..where((t) => t.status.equals('pending'))
-                    ..orderBy([(t) => OrderingTerm.asc(t.seq)])
-                    ..limit(500))
-                  .watch(),
-              empty: 'لا توجد عمليات معلّقة',
-              tile: (e) => ListTile(
-                leading: const Icon(Icons.schedule),
-                title: Text(tableLabels[e.entityTable] ?? e.entityTable),
-                subtitle: Text(
-                  [
-                    _time(e.createdAt),
-                    if (e.attempts > 0) 'محاولات: ${e.attempts}',
-                    if (e.lastError != null) e.lastError!,
-                  ].join(' • '),
+            if (s.syncRunner == null)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'هذا الجهاز غير مربوط بأجهزة أخرى، فلا شيء بانتظار الرفع. '
+                    'عند ربطه تُرفع بياناته مرة واحدة.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              )
+            else
+              _list<SyncOutboxData>(
+                (db.select(db.syncOutbox)
+                      ..where(
+                        (t) =>
+                            t.status.equals('pending') &
+                            CustomExpression<bool>(
+                              'NOT ${localOnlySql('sync_outbox')}',
+                            ),
+                      )
+                      ..orderBy([(t) => OrderingTerm.asc(t.seq)])
+                      ..limit(500))
+                    .watch(),
+                empty: 'لا توجد عمليات معلّقة',
+                tile: (e) => ListTile(
+                  leading: const Icon(Icons.schedule),
+                  title: Text(tableLabels[e.entityTable] ?? e.entityTable),
+                  subtitle: Text(
+                    [
+                      _time(e.createdAt),
+                      if (e.attempts > 0) 'محاولات: ${e.attempts}',
+                      if (e.lastError != null) e.lastError!,
+                    ].join(' • '),
+                  ),
                 ),
               ),
-            ),
             _list<SyncConflict>(
               (db.select(db.syncConflicts)
                     ..where((t) => t.resolvedAt.isNull())

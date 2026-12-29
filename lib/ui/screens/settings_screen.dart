@@ -337,7 +337,8 @@ Future<void> _runIntegrityCheck(BuildContext context) async {
           if (rep.ok)
             const Text('الملف سليم، والفواتير تطابق بنودها ودفعاتها.'),
           const SizedBox(height: 8),
-          Text('عمليات بانتظار المزامنة: ${rep.pendingSync}'),
+          if (AppScope.of(context).syncRunner != null)
+            Text('عمليات بانتظار المزامنة: ${rep.pendingSync}'),
           Text('تعارضات بانتظار المراجعة: ${rep.openConflicts}'),
           if (rep.negativeBatches > 0)
             Text(
