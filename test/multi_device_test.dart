@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/money.dart';
+import 'package:pharmaflow/core/units.dart';
+import 'package:pharmaflow/data/integrity.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/purchases_service.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
@@ -263,6 +265,57 @@ void main() {
       }
     },
   );
+
+  test('تقسيم وتصحيح تكلفة وحذف على جهاز يصل للثاني كما هو', () async {
+    final med = await seed();
+    final keep = await a.env.sales.post(
+      a.env.ctx,
+      a.env.sale(newId(), [(med, 1, '10')]),
+    );
+    final gone = await a.env.sales.post(
+      a.env.ctx,
+      a.env.sale(newId(), [(med, 2, '10')]),
+    );
+    await a.sync();
+    await b.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 4));
+    await a.env.stock.saveCard(
+      a.env.ctx,
+      await a.env.meds.get(med),
+      MedicineInput(
+        tradeName: 'Panadol',
+        unit: 'حبة',
+        packs: [SaleUnit(name: 'علبة', factor: 10, price: Money.parse('10'))],
+        purchasePrice: Money.parse('0.4'),
+        salePrice: Money.parse('1'),
+      ),
+      applyCost: true,
+    );
+    await a.sync();
+    await b.sync();
+    expect(await b.stock(med), 70);
+    // الحذف على B لفاتورة قبل التقسيم، ثم يصل إلى A.
+    await b.env.sales.deleteInvoice(b.env.ctx, gone.invoiceId);
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(await d.stock(med), 90);
+      expect(
+        (await d.env.meds.batches(med)).map((x) => x.unitCost).toSet(),
+        contains(Money.parse('0.4')),
+      );
+      final (from, to) = dayRangeMs(DateTime.now());
+      final list = await d.env.sales.watchBetween(from, to).first;
+      expect(list.single.invoice.id, keep.invoiceId);
+      expect((await checkIntegrity(d.env.db)).ok, isTrue);
+    }
+    // وحذف الصنف كذلك.
+    await a.env.stock.deleteMedicine(a.env.ctx, med);
+    await a.sync();
+    await b.sync();
+    expect(await b.env.meds.searchStock('Panadol'), isEmpty);
+    expect(await b.stock(med), 0);
+  });
 
   test('إلغاء نفس الفاتورة على الجهازين: لا يرجع المخزون مرتين', () async {
     final med = await seed();

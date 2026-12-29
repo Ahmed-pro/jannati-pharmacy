@@ -17,15 +17,18 @@ class BoxSplitInput {
   /// اسم أصغر وحدة عند التقسيم لحبات.
   String pieceName = 'حبة';
 
+  /// أكبر وحدة: علبة (فيها شرائط وحبات) أو شريط (فيه حبات فقط).
+  String top = 'علبة';
+
   /// يعبّئ التقسيم الحالي لصنف مقسّم.
   void load(List<SaleUnit> units, int box) {
     final strip = units.where((u) => u.name == 'شريط').firstOrNull;
     final base = units.firstWhere((u) => u.factor == 1);
-    if (strip != null && box % strip.factor == 0) {
+    if (top != 'شريط' && strip != null && box % strip.factor == 0) {
       strips.text = '${box ~/ strip.factor}';
       stripPrice.text = strip.price.toPlainString();
     }
-    if (strip != base) {
+    if (base.name != 'شريط' && base.name != top) {
       perStrip.text = '${box ~/ (stripCount ?? 1)}';
       piecePrice.text = base.price.toPlainString();
     }
@@ -33,6 +36,7 @@ class BoxSplitInput {
 
   /// عدد الشرائط، أو null لعلبة من شريط واحد أو بدون شرائط.
   int? get stripCount {
+    if (top == 'شريط') return null;
     final n = int.tryParse(strips.text) ?? 0;
     return n > 1 ? n : null;
   }
@@ -65,15 +69,18 @@ class BoxSplitInput {
   /// الوحدات من الأصغر للأكبر بعد تعبئة الأسعار.
   List<SaleUnit> units(Money box) => [
     if (pieceCount != null)
-      SaleUnit(name: pieceName, factor: 1, price: Money.parse(piecePrice.text)),
+      SaleUnit(name: pieceName, factor: 1, price: _price(piecePrice)),
     if (stripCount != null)
       SaleUnit(
         name: 'شريط',
         factor: factor ~/ stripCount!,
-        price: Money.parse(stripPrice.text),
+        price: _price(stripPrice),
       ),
-    SaleUnit(name: 'علبة', factor: factor, price: box),
+    SaleUnit(name: top, factor: factor, price: box),
   ];
+
+  Money _price(TextEditingController c) =>
+      Money.tryParse(c.text) ?? const Money.zero();
 
   void dispose() {
     for (final c in [strips, perStrip, stripPrice, piecePrice]) {
@@ -122,8 +129,10 @@ class BoxSplitFields extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: _count(input.strips, 'كم شريط بالعلبة؟')),
-            const SizedBox(width: 8),
+            if (input.top != 'شريط') ...[
+              Expanded(child: _count(input.strips, 'كم شريط بالعلبة؟')),
+              const SizedBox(width: 8),
+            ],
             Expanded(child: _count(input.perStrip, 'كم حبة بالشريط؟')),
           ],
         ),
@@ -158,12 +167,12 @@ class BoxSplitFields extends StatelessWidget {
             child: Text(
               [
                 if (input.pieceCount != null)
-                  'العلبة = ${input.pieceCount} ${input.pieceName}',
+                  'ال${input.top} = ${input.pieceCount} ${input.pieceName}',
                 if (cost != null && input.stripCount != null)
                   'شراء الشريط ${part(input.stripCount!)}',
                 if (cost != null && input.pieceCount != null)
                   'شراء الحبة ${part(input.pieceCount!)}',
-                'الأسعار محسوبة من العلبة وتقدر تعدلها',
+                'الأسعار محسوبة من سعر ال${input.top} وتقدر تعدلها',
               ].join(' • '),
               style: Theme.of(context).textTheme.bodySmall,
             ),

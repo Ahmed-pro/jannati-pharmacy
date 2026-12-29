@@ -32,6 +32,7 @@ class InvoiceDetailScreen extends StatelessWidget {
           );
         }
         final i = inv.invoice;
+        if (inv.edited) return _OpenLatest(invoiceId);
         return Scaffold(
           appBar: AppBar(
             title: Text('فاتورة ${i.invoiceNo}'),
@@ -60,13 +61,12 @@ class InvoiceDetailScreen extends StatelessWidget {
                     child: ListTile(
                       leading: const Icon(Icons.block),
                       title: Text(
-                        inv.edited ? 'نسخة قبل التعديل' : 'هذه الفاتورة ملغاة',
+                        inv.deleted
+                            ? 'هذه الفاتورة محذوفة'
+                            : 'هذه الفاتورة ملغاة',
                       ),
                       subtitle: Text(
-                        inv.edited
-                            ? 'حلّت محلها النسخة المعدّلة\n'
-                                  'عدّلها: ${inv.voidedByName ?? unknownUser}'
-                            : v.data == null
+                        v.data == null || inv.deleted
                             ? ''
                             : 'السبب: ${v.data!.reason}\n'
                                   'ألغاها: ${inv.voidedByName ?? unknownUser}'
@@ -75,29 +75,6 @@ class InvoiceDetailScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-              FutureBuilder<InvoiceEdit?>(
-                future: s.sales.editOf(invoiceId),
-                builder: (context, e) => e.data == null
-                    ? const SizedBox.shrink()
-                    : Card(
-                        child: ListTile(
-                          leading: const Icon(Icons.edit_note),
-                          title: const Text('فاتورة معدّلة'),
-                          subtitle: Text(
-                            'عدّلها: ${e.data!.byName ?? unknownUser}'
-                            ' • ${formatDateTime(e.data!.at)}',
-                          ),
-                          trailing: const Text('قبل التعديل'),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => InvoiceDetailScreen(
-                                invoiceId: e.data!.fromId,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-              ),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -105,6 +82,16 @@ class InvoiceDetailScreen extends StatelessWidget {
                     children: [
                       InfoRow('التاريخ', formatDateTime(i.createdAt)),
                       InfoRow('البائع', inv.sellerName ?? unknownUser),
+                      FutureBuilder<InvoiceEdit?>(
+                        future: s.sales.editOf(invoiceId),
+                        builder: (context, e) => e.data == null
+                            ? const SizedBox.shrink()
+                            : InfoRow(
+                                'آخر تعديل',
+                                '${e.data!.byName ?? unknownUser}'
+                                    ' • ${formatDateTime(e.data!.at)}',
+                              ),
+                      ),
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 3),
                         child: Row(
@@ -179,6 +166,17 @@ class InvoiceDetailScreen extends StatelessWidget {
                   label: const Text('إلغاء الفاتورة'),
                 ),
               ],
+              if (!inv.deleted && can(ctx, Permission.voidInvoices)) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: () => _delete(context, inv),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف الفاتورة نهائيًا'),
+                ),
+              ],
             ],
           ),
         );
@@ -244,4 +242,78 @@ class InvoiceDetailScreen extends StatelessWidget {
     );
     if (ok && context.mounted) showSuccess(context, 'تم إلغاء الفاتورة');
   }
+
+  Future<void> _delete(BuildContext context, InvoiceSummary inv) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final back = inv.voided
+        ? ''
+        : 'ستُعاد الكميات للمخزون. '
+              '${inv.invoice.paymentMethod == 'credit' ? 'ويُشطب الدين من حساب الزبون. ' : 'ويُخصم ${inv.paid.format()} (${paymentMethodLabels[inv.invoice.paymentMethod]}). '}';
+    if (!await confirmDialog(
+      context,
+      title: 'حذف الفاتورة',
+      message:
+          '$backلن تظهر الفاتورة في القوائم ولا التقارير، ولا يمكن استرجاعها.',
+      confirm: 'حذف',
+      danger: true,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final ok = await runGuarded(
+      context,
+      () => s.sales.deleteInvoice(ctx, invoiceId),
+    );
+    if (!ok || !context.mounted) return;
+    showSuccess(context, 'تم حذف الفاتورة');
+    Navigator.pop(context);
+  }
+}
+
+/// فاتورة عُدّلت: تُفتح آخر نسخة منها مباشرة بدل القديمة.
+class _OpenLatest extends StatefulWidget {
+  const _OpenLatest(this.invoiceId);
+  final String invoiceId;
+
+  @override
+  State<_OpenLatest> createState() => _OpenLatestState();
+}
+
+class _OpenLatestState extends State<_OpenLatest> {
+  bool _missing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final id = await AppScope.of(context).sales
+          .latestVersion(widget.invoiceId);
+      if (!mounted) return;
+      if (id == widget.invoiceId) {
+        setState(() => _missing = true);
+        return;
+      }
+      // قد تكون شاشة التعديل مفتوحة فوقها، وهي تفتح النسخة الجديدة بنفسها.
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => InvoiceDetailScreen(invoiceId: id),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: _missing
+        ? const EmptyState(
+            icon: Icons.sync,
+            text:
+                'عُدّلت هذه الفاتورة على جهاز آخر، والنسخة الجديدة لم تصل بعد',
+          )
+        : const Center(child: CircularProgressIndicator()),
+  );
 }

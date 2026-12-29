@@ -375,34 +375,16 @@ void main() {
       salePrice: m('1.5'),
     );
     final old = await e.meds.get(id);
-    await e.stock.updateWithSplit(
-      e.ctx,
-      old,
-      input(20, '22'),
-      pieces: 20,
-      strips: 2,
-    );
+    await e.stock.saveCard(e.ctx, old, input(20, '22'));
     var st = await e.meds.stockOf(id);
     expect(st.totalQty, 60);
     expect(st.medicine.tradeName, 'س٢');
     expect(st.medicine.splitBoxUnit!.price, m('22'));
-    await e.stock.updateWithSplit(
-      e.ctx,
-      st.medicine,
-      input(10, '22'),
-      pieces: 10,
-      strips: 2,
-    );
+    await e.stock.saveCard(e.ctx, st.medicine, input(10, '22'));
     st = await e.meds.stockOf(id);
     expect(st.totalQty, 30);
     await expectLater(
-      e.stock.updateWithSplit(
-        e.ctx,
-        old,
-        input(20, '22'),
-        pieces: 20,
-        strips: 2,
-      ),
+      e.stock.saveCard(e.ctx, old, input(20, '22')),
       throwsA(isA<BusinessException>()),
     );
   });

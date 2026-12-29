@@ -781,18 +781,23 @@ class PurchasesService {
           variables: [Variable.withString(invoiceId)],
         )
         .get();
-    return rows
-        .map(
-          (r) => PurchaseLineView(
-            db.purchaseInvoiceLines.map(r.data),
-            r.read<String>('trade_name'),
-            r.read<String>('batch_no'),
-            r.read<String>('expiry_date'),
-            unit: r.readNullable<String>('unit'),
-            packUnits: r.readNullable<String>('pack_units'),
-          ),
-        )
-        .toList();
+    final out = <PurchaseLineView>[];
+    for (final r in rows) {
+      final line = db.purchaseInvoiceLines.map(r.data);
+      // قُسم الصنف بعدها: العدد بالوحدة القديمة، فلا يُكتب معه اسم الجديدة.
+      final split = (await stock.pathOf(line.batchId)).split;
+      out.add(
+        PurchaseLineView(
+          line,
+          r.read<String>('trade_name'),
+          r.read<String>('batch_no'),
+          r.read<String>('expiry_date'),
+          unit: split ? null : r.readNullable<String>('unit'),
+          packUnits: r.readNullable<String>('pack_units'),
+        ),
+      );
+    }
+    return out;
   }
 }
 

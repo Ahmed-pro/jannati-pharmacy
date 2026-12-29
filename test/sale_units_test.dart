@@ -338,16 +338,16 @@ void main() {
         e.sales.post(e.ctx, one(id, 'علبة', 1, '50')),
         throwsA(isA<BusinessException>()),
       );
-      // وإلغاء فاتورة ما قبل التقسيم يُرفض، وما بعده يعمل.
-      await expectLater(
-        e.sales.voidInvoice(e.ctx, before.invoiceId, 'خطأ'),
-        throwsA(isA<BusinessException>()),
-      );
       final after = await e.sales.post(e.ctx, one(id, 'علبة', 28, '50'));
       expect((await e.meds.stockOf(id)).sellableQty, 28);
       await e.sales.voidInvoice(e.ctx, after.invoiceId, 'خطأ');
       st = await e.meds.stockOf(id);
       expect(st.sellableQty, 56);
+      // وإلغاء فاتورة ما قبل التقسيم يرجع علبها حبات.
+      final sold = (await e.sales.lines(before.invoiceId))
+          .fold(0, (s, l) => s + l.line.qty);
+      await e.sales.voidInvoice(e.ctx, before.invoiceId, 'خطأ');
+      expect((await e.meds.stockOf(id)).sellableQty, 56 + sold * 28);
       expect((await checkIntegrity(e.db)).ok, isTrue);
       await expectLater(
         e.stock.splitBox(

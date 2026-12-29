@@ -52,6 +52,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final (from, to) = dayRangeMs(_day);
+    final searching = _q.text.trim().isNotEmpty;
     final isToday = formatDate(_day) == todayLocal();
     return Scaffold(
       appBar: AppBar(title: const Text('فواتير البيع')),
@@ -106,38 +107,44 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
               ],
             ),
           ),
-          StreamBuilder<DaySummary>(
-            stream: s.sales.watchSummary(from, to),
-            builder: (context, snap) {
-              final d = snap.data;
-              if (d == null) return const SizedBox(height: 8);
-              return Card(
-                margin: const EdgeInsets.all(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      InfoRow('عدد الفواتير', '${d.count}'),
-                      InfoRow('إجمالي المبيعات', d.total.format(), bold: true),
-                      for (final e in d.byMethod.entries)
+          if (!searching)
+            StreamBuilder<DaySummary>(
+              stream: s.sales.watchSummary(from, to),
+              builder: (context, snap) {
+                final d = snap.data;
+                if (d == null) return const SizedBox(height: 8);
+                return Card(
+                  margin: const EdgeInsets.all(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        InfoRow('عدد الفواتير', '${d.count}'),
                         InfoRow(
-                          paymentMethodLabels[e.key] ?? e.key,
-                          e.value.format(),
+                          'إجمالي المبيعات',
+                          d.total.format(),
+                          bold: true,
                         ),
-                    ],
+                        for (final e in d.byMethod.entries)
+                          InfoRow(
+                            paymentMethodLabels[e.key] ?? e.key,
+                            e.value.format(),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: TextField(
               controller: _q,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'رقم الفاتورة أو اسم الزبون أو الموظف',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: 'اسم الدواء أو رقم الفاتورة أو الزبون',
+                helperText: searching ? 'البحث في كل الأيام' : null,
+                prefixIcon: const Icon(Icons.search),
               ),
             ),
           ),
@@ -191,9 +198,13 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         ),
                       ),
                       title: Text(
-                        inv.invoice.invoiceNo,
-                        textDirection: TextDirection.ltr,
-                        textAlign: TextAlign.start,
+                        inv.items.isEmpty ? 'بدون أصناف' : inv.items,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       subtitle: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,7 +212,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           Text(
                             [
                               formatDateTime(inv.invoice.createdAt)
-                                  .substring(11),
+                                  .substring(searching ? 0 : 11),
                               if (inv.customerName != null) inv.customerName!,
                               if (inv.invoice.note != null) inv.invoice.note!,
                               if (inv.sellerName != null)
@@ -219,11 +230,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           Text(
                             inv.total.format(),
                             style: TextStyle(
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                               decoration: inv.voided
                                   ? TextDecoration.lineThrough
                                   : null,
                             ),
+                          ),
+                          Text(
+                            inv.invoice.invoiceNo,
+                            textDirection: TextDirection.ltr,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.outline,
+                                ),
                           ),
                           if (inv.voided)
                             Text(

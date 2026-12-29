@@ -13,7 +13,6 @@ import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
-import '../../widgets/split_box_dialog.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/payer_dialog.dart';
 import 'customer_picker.dart';
@@ -22,6 +21,7 @@ import '../../widgets/print_actions.dart';
 import '../../../core/sfx.dart';
 import '../../../core/units.dart';
 import '../barcode_scanner_screen.dart';
+import '../inventory/medicine_form_screen.dart';
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
@@ -415,7 +415,12 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
       _toast('احذف "${m.medicine.tradeName}" من السلة أولًا ثم قسّم العلبة');
       return;
     }
-    if (!await showSplitBoxDialog(context, m) || !mounted) return;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => MedicineFormScreen(existing: m.medicine),
+      ),
+    );
+    if (saved != true || !mounted) return;
     final fresh = await AppScope.of(context).medicines.stockOf(m.medicine.id);
     if (mounted) await _add(fresh);
   }
@@ -664,6 +669,8 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
           backgroundColor: context.appColors.success,
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 6),
+          // بدونها يبقى الشريط ظاهرًا ويغطي الأزرار حتى يُضغط.
+          persist: false,
           action: SnackBarAction(
             label: 'طباعة',
             textColor: Colors.white,

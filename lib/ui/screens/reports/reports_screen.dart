@@ -7,6 +7,7 @@ import '../../../data/reports/report.dart';
 import '../../../data/reports/reports_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
+import '../inventory/health_screen.dart';
 import 'report_view_screen.dart';
 
 const _icons = {
@@ -38,6 +39,24 @@ class ReportsScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        if (can(ctx, Permission.manageInventory) &&
+            can(ctx, Permission.viewCosts))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.health_and_safety_outlined),
+              title: const Text(
+                'فحص الأرباح والمخزون',
+                style: TextStyle(fontSize: 17),
+              ),
+              subtitle: const Text(
+                'سبب الربح بالسالب، والكميات الغلط، وتصحيحها',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const HealthScreen()),
+              ),
+            ),
+          ),
         for (final k in ReportKind.values)
           Card(
             child: ListTile(

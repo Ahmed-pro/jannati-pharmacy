@@ -8,9 +8,9 @@ import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
-import '../../widgets/split_box_dialog.dart';
 import '../barcode_scanner_screen.dart';
 import 'medicine_detail_screen.dart';
+import 'health_screen.dart';
 import 'medicine_form_screen.dart';
 
 const _filterLabels = {
@@ -101,7 +101,19 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                if (can(ctx, Permission.manageInventory) &&
+                    can(ctx, Permission.viewCosts))
+                  IconButton(
+                    tooltip: 'فحص الأرباح والمخزون',
+                    icon: const Icon(Icons.health_and_safety_outlined),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const HealthScreen(),
+                      ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 8),
                 IconButton.filled(
                   tooltip: 'مسح الباركود بالكاميرا',
                   iconSize: 28,
@@ -181,7 +193,7 @@ class _MedicineTile extends StatelessWidget {
 
   final bool showCost;
 
-  /// الضغط يفتح نافذة التقسيم بدل تفاصيل الصنف.
+  /// الضغط يفتح التعديل مباشرة بدل تفاصيل الصنف.
   final bool split;
   final MedicineStock s;
 
@@ -199,7 +211,11 @@ class _MedicineTile extends StatelessWidget {
     ];
     return ListTile(
       onTap: () => split
-          ? showSplitBoxDialog(context, s)
+          ? Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => MedicineFormScreen(existing: m),
+              ),
+            )
           : Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => MedicineDetailScreen(medicineId: m.id),

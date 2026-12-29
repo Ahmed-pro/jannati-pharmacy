@@ -107,7 +107,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
         batchNo: e.batch.batchNo,
         expiryInput: e.batch.expiryDate,
         qty: e.line.qty,
-        unitCost: e.batch.unitCost,
+        unitCost: e.batch.enteredCost,
         batchId: e.batch.batchId,
       );
       final pair =
@@ -153,7 +153,8 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       await showErrorDialog(
         context,
         '"${l.medicine.medicine.tradeName}" قُسمت علبته بعد هذه الفاتورة، '
-        'فيبقى كما هو. صحّح كميته من شاشة الصنف',
+        'فلا تتغير كميته هنا. لتغييره احذفه من الفاتورة وأضفه من جديد '
+        'بالوحدة الحالية',
       );
       return;
     }
@@ -169,14 +170,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   void _removeLine(int i) {
     final l = _lines[i];
     final name = l.medicine.medicine.tradeName;
-    if (l.locked || l.used > 0) {
+    if (!l.locked && l.used > 0) {
       showErrorDialog(
         context,
-        l.locked
-            ? '"$name" قُسمت علبته بعد هذه الفاتورة، فلا يُحذف منها'
-            : 'لا يمكن حذف "$name": خرج من كميته '
-                  '${describeQty(l.used, l.medicine.medicine.saleUnits)} '
-                  '(بيع أو تلف). عدّل الكمية بدل الحذف',
+        'لا يمكن حذف "$name": خرج من كميته '
+        '${describeQty(l.used, l.medicine.medicine.saleUnits)} '
+        '(بيع أو تلف). عدّل الكمية بدل الحذف',
       );
       return;
     }
@@ -325,7 +324,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                         subtitle: Text(
                           'تشغيلة ${l.inputs.first.batchNo} • صلاحية ${parseExpiry(l.inputs.first.expiryInput)}\n'
                           '${l.locked ? '${l.baseQty}' : describeQty(l.baseQty, l.medicine.medicine.saleUnits)} = ${l.total.format()}'
-                          '${l.locked ? '\nقُسمت علبته بعد الفاتورة، يبقى كما هو' : ''}',
+                          '${l.locked ? '\nقُسمت علبته بعد الفاتورة. لتغييره احذفه وأضفه من جديد' : ''}',
                         ),
                         isThreeLine: true,
                         onTap: () => _editLine(i),

@@ -190,14 +190,21 @@ void main() {
     await go(tester);
 
     // المخزون: 2 علبة + 1 شريط + 9 حبة ← شريط صفر.
+    await tester.pump(const Duration(seconds: 8));
+    await go(tester);
     await push(MedicineDetailScreen(medicineId: med));
     await shot('3_detail');
-    await tap(find.widgetWithText(FilledButton, 'تعديل الكمية'));
-    expect(find.text('المجموع: 59 حبة'), findsOneWidget);
-    await tap(find.byTooltip('إنقاص شريط'));
+    await tap(find.widgetWithText(FilledButton, 'تعديل الصنف والكمية'));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('qty-حبة')),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('= 59 حبة'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('qty-شريط')), '0');
     await tester.enterText(find.byKey(const ValueKey('qty-حبة')), '5');
-    await tester.pump();
-    expect(find.text('المجموع: 45 حبة'), findsOneWidget);
+    await go(tester);
+    expect(find.text('= 45 حبة'), findsOneWidget);
     await shot('4_qty');
     await tap(find.widgetWithText(FilledButton, 'حفظ'));
     expect(await stock(), 45);
@@ -210,8 +217,6 @@ void main() {
     await tester.enterText(field('كم حبة بالشريط؟'), '12');
     await go(tester);
     await shot('5_form');
-    await tester.drag(find.byType(ListView).last, const Offset(0, -1500));
-    await go(tester);
     await tap(find.text('حفظ'));
     expect(find.textContaining('يصير'), findsOneWidget);
     await shot('6_convert');
@@ -226,7 +231,7 @@ void main() {
     await push(PurchaseDetailScreen(invoiceId: invoice));
     await shot('7_purchase');
     await tap(find.text('تعديل الفاتورة'));
-    expect(find.textContaining('يبقى كما هو'), findsOneWidget);
+    expect(find.textContaining('احذفه وأضفه من جديد'), findsOneWidget);
     nav.pop();
     nav.pop();
     await go(tester);

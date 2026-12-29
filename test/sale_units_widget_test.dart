@@ -142,8 +142,16 @@ void main() {
       '10',
     );
     await go(tester);
-    expect(find.text('المخزون: 2 علبة = 40 حبة'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(FilledButton, 'حفظ'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await go(tester);
+    expect(find.text('= 40 حبة'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await go(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ').last);
     await go(tester);
     await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
     await go(tester);

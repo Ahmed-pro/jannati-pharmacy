@@ -327,8 +327,8 @@ class MedicineImporter {
             units.factor != box.factor) {
           rowErrors.add(
             'العلبة في الملف ${units.factor} ${old.unit} وفي البرنامج '
-            '${box.factor}. صحّح الملف، أو غيّرها من شاشة الصنف بزر '
-            '«إعادة التقسيم»',
+            '${box.factor}. صحّح الملف، أو غيّرها من زر '
+            '«تعديل الصنف»',
           );
         }
         if (match != null) {

@@ -13,6 +13,7 @@ import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/repo/cart.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/stock_service.dart';
+import 'package:pharmaflow/ui/screens/sales/invoice_detail_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/sales_history_screen.dart';
 
@@ -159,20 +160,46 @@ void main() {
     await shot('4_edit');
     await tap(find.text('حفظ التعديل'));
     await tap(find.textContaining('وصلني الإشعار'));
-    expect(find.text('فاتورة معدّلة'), findsOneWidget);
+    expect(find.text('آخر تعديل'), findsOneWidget);
     expect(await stock(), 1);
     await tester.pump(const Duration(seconds: 6));
     await go(tester);
     await shot('5_edited');
-    await tap(find.text('فاتورة معدّلة'));
-    expect(find.text('نسخة قبل التعديل'), findsOneWidget);
-    expect(find.text('تعديل الفاتورة'), findsNothing);
-    await shot('6_before');
-    nav.pop();
     nav.pop();
     await go(tester);
     expect(find.text('67.00 ₪'), findsWidgets);
     expect(find.text('102.00 ₪'), findsNothing);
+    // النسخة القديمة تفتح الأخيرة مباشرة، وتُعدل منها.
+    final first = (await tester.runAsync(
+      () => db.select(db.salesInvoiceVoids).getSingle(),
+    ))!.invoiceId;
+    await push(InvoiceDetailScreen(invoiceId: first));
+    await go(tester);
+    expect(find.text('67.00 ₪'), findsWidgets);
+    expect(find.text('تعديل الفاتورة'), findsOneWidget);
+    nav.pop();
+    await go(tester);
+
+    // البحث باسم الدواء من يوم آخر، ثم حذف الفاتورة.
+    await tap(find.byTooltip('اليوم التالي'));
+    expect(find.text('لا توجد فواتير'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'nexi');
+    await go(tester);
+    await shot('6_search');
+    await tap(find.widgetWithText(ListTile, 'Nexium'));
+    await tester.scrollUntilVisible(
+      find.text('حذف الفاتورة نهائيًا'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tap(find.text('حذف الفاتورة نهائيًا'));
+    await shot('6_delete');
+    await tap(find.widgetWithText(FilledButton, 'حذف'));
+    expect(find.text('لا توجد فواتير'), findsOneWidget);
+    expect(await stock(), 3);
+    await tester.pump(const Duration(seconds: 6));
+    nav.pop();
+    await go(tester);
 
     // شاشة البيع نفسها: اليوم افتراضيًا.
     await push(Scaffold(body: PosScreen(cart: Cart())));

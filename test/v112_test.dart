@@ -237,7 +237,7 @@ void main() {
       expect((c2.discount, c2.total), (m('3'), m('17')));
     });
 
-    test('صنف قُسمت علبته: تُعدل الدفعة فقط لا كميته', () async {
+    test('صنف قُسمت علبته: تُعدل دفعته وكميته بالوحدة الجديدة', () async {
       final x = await e.meds.create(
         e.ctx,
         MedicineInput(
@@ -260,12 +260,11 @@ void main() {
       final r = await e.sales.edit(e.ctx, id, request(c, method: 'palpay'));
       expect(await stock(x), 60);
       final c2 = await e.sales.editCart(r.invoiceId);
-      c2.setQty(c2.lines.single.key, 1);
-      await expectLater(
-        e.sales.edit(e.ctx, r.invoiceId, request(c2)),
-        biz('قُسمت علبته'),
-      );
-      expect(await stock(x), 60);
+      final l = c2.lines.single;
+      expect((l.unit, l.factor, l.qty), ('علبة', 20, 2));
+      c2.setQty(l.key, 1);
+      await e.sales.edit(e.ctx, r.invoiceId, request(c2));
+      expect(await stock(x), 80);
     });
 
     test('الآجل: الدين والسقف وكشف الحساب', () async {

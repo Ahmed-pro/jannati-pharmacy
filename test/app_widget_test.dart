@@ -114,7 +114,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('التقارير'));
     await settle(tester);
-    expect(find.text('كشف حساب زبون'), findsOneWidget);
+    expect(find.text('فحص الأرباح والمخزون'), findsOneWidget);
 
     // تقرير المخزون لا يحتاج فترة.
     await tester.tap(find.text('المخزون'));

@@ -11,10 +11,8 @@ import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
-import '../../widgets/split_box_dialog.dart';
 import '../../widgets/stock_qty_dialog.dart';
 import 'medicine_form_screen.dart';
-import 'opening_stock_screen.dart';
 
 class MedicineDetailScreen extends StatelessWidget {
   const MedicineDetailScreen({super.key, required this.medicineId});
@@ -56,49 +54,28 @@ class MedicineDetailScreen extends StatelessWidget {
                 IconButton(
                   tooltip: 'تعديل',
                   icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => MedicineFormScreen(existing: m),
-                    ),
-                  ),
+                  onPressed: () => _edit(context, m),
                 ),
               if (manage)
                 PopupMenuButton<String>(
-                  onSelected: (v) => v == 'split'
-                      ? _split(context, st)
+                  onSelected: (v) => v == 'delete'
+                      ? _delete(context, m)
                       : _toggleArchive(context, m),
                   itemBuilder: (_) => [
-                    if (m.canSplitBox)
-                      const PopupMenuItem(
-                        value: 'split',
-                        child: Text('تقسيم العلبة لحبات أو شرائط'),
-                      ),
-                    if (m.canResplitBox)
-                      const PopupMenuItem(
-                        value: 'split',
-                        child: Text('إعادة التقسيم'),
-                      ),
                     PopupMenuItem(
                       value: 'archive',
                       child: Text(m.archived ? 'إلغاء الأرشفة' : 'أرشفة الصنف'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Text('حذف الصنف نهائيًا'),
                     ),
                   ],
                 ),
             ],
           ),
-          floatingActionButton: manage
-              ? FloatingActionButton.extended(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => OpeningStockScreen(medicine: m),
-                    ),
-                  ),
-                  icon: const Icon(Icons.add_box_outlined),
-                  label: const Text('رصيد افتتاحي'),
-                )
-              : null,
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            padding: const EdgeInsets.all(16),
             children: [
               Card(
                 child: Padding(
@@ -146,17 +123,9 @@ class MedicineDetailScreen extends StatelessWidget {
                       if (manage) ...[
                         const SizedBox(height: 12),
                         FilledButton.icon(
-                          onPressed: () => _editQty(context, m),
+                          onPressed: () => _edit(context, m),
                           icon: const Icon(Icons.edit_outlined),
-                          label: const Text('تعديل الكمية'),
-                        ),
-                      ],
-                      if (manage && m.canResplitBox) ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () => _split(context, st),
-                          icon: const Icon(Icons.call_split),
-                          label: const Text('إعادة التقسيم'),
+                          label: const Text('تعديل الصنف والكمية'),
                         ),
                       ],
                     ],
@@ -185,7 +154,7 @@ class MedicineDetailScreen extends StatelessWidget {
                       children: [
                         for (final b in list)
                           ListTile(
-                            onTap: manage ? () => _count(context, b, m) : null,
+                            onTap: manage ? () => _edit(context, m) : null,
                             title: Text(
                               describeQty(b.qty, m.saleUnits),
                               style: const TextStyle(
@@ -207,20 +176,12 @@ class MedicineDetailScreen extends StatelessWidget {
                             ),
                             trailing: !manage
                                 ? null
-                                : PopupMenuButton<String>(
-                                    onSelected: (v) => v == 'damage'
-                                        ? _damage(context, b, m)
-                                        : _count(context, b, m),
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'damage',
-                                        child: Text('تسجيل تلف'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'count',
-                                        child: Text('تعديل الكمية'),
-                                      ),
-                                    ],
+                                : IconButton(
+                                    tooltip: 'تسجيل تلف',
+                                    icon: const Icon(
+                                      Icons.broken_image_outlined,
+                                    ),
+                                    onPressed: () => _damage(context, b, m),
                                   ),
                           ),
                       ],
@@ -283,10 +244,38 @@ class MedicineDetailScreen extends StatelessWidget {
     );
   }
 
-  Future<void> _split(BuildContext context, MedicineStock st) async {
-    if (await showSplitBoxDialog(context, st) && context.mounted) {
-      showSuccess(context, 'تم التقسيم، وتعدلت الكمية والأسعار');
+  Future<void> _edit(BuildContext context, Medicine m) => Navigator.of(context)
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) => MedicineFormScreen(existing: m),
+        ),
+      );
+
+  Future<void> _delete(BuildContext context, Medicine m) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final st = await s.medicines.stockOf(m.id);
+    if (!context.mounted ||
+        !await confirmDialog(
+          context,
+          title: 'حذف "${m.tradeName}"',
+          message:
+              '${st.totalQty == 0 ? '' : 'كميته (${describeQty(st.totalQty, m.saleUnits)}) تخرج من المخزون. '}'
+              'لن يظهر الصنف في أي مكان ولا يمكن استرجاعه. '
+              'فواتيره السابقة وأرباحها تبقى كما هي.',
+          confirm: 'حذف',
+          danger: true,
+        ) ||
+        !context.mounted) {
+      return;
     }
+    final ok = await runGuarded(
+      context,
+      () => s.stock.deleteMedicine(ctx, m.id),
+    );
+    if (!ok || !context.mounted) return;
+    showSuccess(context, 'تم حذف الصنف');
+    Navigator.pop(context);
   }
 
   Future<void> _toggleArchive(BuildContext context, Medicine m) async {
@@ -332,69 +321,5 @@ class MedicineDetailScreen extends StatelessWidget {
       ),
     );
     if (ok && context.mounted) showSuccess(context, 'تم تسجيل التلف');
-  }
-
-  /// زر «تعديل الكمية»: يفتح الكمية مباشرة، ويسأل أي صلاحية إن تعددت.
-  Future<void> _editQty(BuildContext context, Medicine m) async {
-    final list = [
-      for (final b in await AppScope.of(context).medicines.batches(m.id))
-        if (b.qty != 0) b,
-    ];
-    if (!context.mounted) return;
-    if (list.isEmpty) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => OpeningStockScreen(medicine: m),
-        ),
-      );
-      return;
-    }
-    final b = list.length == 1
-        ? list.single
-        : await showModalBottomSheet<BatchStock>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            builder: (sheet) => ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              children: [
-                const ListTile(title: Text('أي كمية تريد تعديلها؟')),
-                for (final b in list)
-                  ListTile(
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: Text(describeQty(b.qty, m.saleUnits)),
-                    subtitle: Text(
-                      'الصلاحية: ${b.expiryDate} • تشغيلة ${b.batchNo}',
-                    ),
-                    onTap: () => Navigator.pop(sheet, b),
-                  ),
-              ],
-            ),
-          );
-    if (b != null && context.mounted) await _count(context, b, m);
-  }
-
-  Future<void> _count(BuildContext context, BatchStock b, Medicine m) async {
-    final s = AppScope.of(context);
-    final ctx = SessionScope.of(context);
-    final r = await askStockQty(
-      context,
-      title: 'الكمية الموجودة – صلاحية ${b.expiryDate}',
-      units: m.saleUnits,
-      reasons: const ['جرد', 'تصحيح إدخال'],
-      current: b.qty,
-    );
-    if (r == null || r.qty == b.qty || !context.mounted) return;
-    final ok = await runGuarded(
-      context,
-      () => s.stock.recordCount(
-        ctx,
-        batchId: b.batchId,
-        countedQty: r.qty,
-        reason: r.reason,
-      ),
-    );
-    if (ok && context.mounted) showSuccess(context, 'تم تعديل الكمية');
   }
 }
