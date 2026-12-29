@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'record_marks.dart';
 import 'user_names.dart';
 
 /// رصيد الصندوق = صافي الحركات النقدية فقط (قبض − صرف، والعكوس تدخل
@@ -22,9 +23,6 @@ Future<Money> cashBalance(AppDatabase db) async {
   final r = await db.customSelect(cashBalanceSql).getSingle();
   return Money(r.read<int>('b'));
 }
-
-/// سبب إلغاء النسخة القديمة من فاتورة بيع عند تعديلها.
-const saleEditReason = 'تعديل الفاتورة (نسخة جديدة)';
 
 /// يُستدعى داخل معاملة أي صرف نقدي: يرفض الصرف إذا كان أكبر من رصيد
 /// الصندوق المسجل على هذا الجهاز.
@@ -257,25 +255,24 @@ class CashboxService {
     // الفواتير تُحسب بتاريخ إنشائها، والإلغاء يُطرح بتاريخ الإلغاء،
     // فلا تتغير تقارير الأيام السابقة بأثر رجعي.
     const salesCols =
-        // النسخة قبل التعديل لا تُعد: تُضاف وتُطرح في نفس اللحظة.
-        'COALESCE(SUM(NOT EXISTS (SELECT 1 FROM sales_invoice_voids e '
-        'WHERE e.invoice_id = i.id AND e.reason = ?3)), 0) AS n, '
-        'COALESCE(SUM(i.subtotal), 0) AS sub, '
+        'COUNT(*) AS n, COALESCE(SUM(i.subtotal), 0) AS sub, '
         'COALESCE(SUM(i.discount), 0) AS disc, COALESCE(SUM(i.total), 0) AS tot, '
         "COALESCE(SUM(CASE WHEN i.payment_method = 'credit' THEN i.total END), 0) AS credit";
     final created = await db
         .customSelect(
           'SELECT $salesCols FROM sales_invoices i '
-          'WHERE i.created_at >= ?1 AND i.created_at < ?2',
-          variables: [...range, Variable.withString(saleEditReason)],
+          'WHERE i.created_at >= ? AND i.created_at < ? '
+          'AND NOT ${saleHiddenSql('i.id')}',
+          variables: range,
         )
         .getSingle();
     final voided = await db
         .customSelect(
           'SELECT $salesCols FROM sales_invoice_voids v '
           'JOIN sales_invoices i ON i.id = v.invoice_id '
-          'WHERE v.created_at >= ?1 AND v.created_at < ?2',
-          variables: [...range, Variable.withString(saleEditReason)],
+          'WHERE v.created_at >= ? AND v.created_at < ? '
+          'AND NOT ${saleHiddenSql('i.id')}',
+          variables: range,
         )
         .getSingle();
     Money diff(String col) =>
@@ -284,12 +281,14 @@ class CashboxService {
     final cogs = await db
         .customSelect(
           'SELECT '
-          '(SELECT COALESCE(SUM(l.qty * l.unit_cost), 0) FROM sales_invoice_lines l '
+          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
           ' JOIN sales_invoices i ON i.id = l.invoice_id '
-          ' WHERE i.created_at >= ?1 AND i.created_at < ?2) - '
-          '(SELECT COALESCE(SUM(l.qty * l.unit_cost), 0) FROM sales_invoice_lines l '
+          ' WHERE i.created_at >= ?1 AND i.created_at < ?2 '
+          ' AND NOT ${saleHiddenSql('i.id')}) - '
+          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
           ' JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id '
-          ' WHERE v.created_at >= ?1 AND v.created_at < ?2) AS c',
+          ' WHERE v.created_at >= ?1 AND v.created_at < ?2 '
+          ' AND NOT ${saleHiddenSql('l.invoice_id')}) AS c',
           variables: range,
         )
         .getSingle();
@@ -387,6 +386,7 @@ class CashboxService {
         db.payments,
         db.expenses,
         db.employeeLedger,
+        db.auditLog,
       ]),
     )) {
       yield await summary(fromMs, toMs);

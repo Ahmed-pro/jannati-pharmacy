@@ -20,6 +20,7 @@ import 'customers_repo.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
 import 'price_tiers.dart';
+import 'record_marks.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
 import 'stock_service.dart';
 import 'user_names.dart';
@@ -142,8 +143,16 @@ class InvoiceSummary {
     this.sellerName,
     this.voidedByName,
     this.edited = false,
+    this.deleted = false,
+    this.items = '',
   });
   final SalesInvoice invoice;
+
+  /// أسماء الأدوية المباعة، بترتيب الفاتورة.
+  final String items;
+
+  /// حُذفت: لا تظهر في القوائم ولا التقارير.
+  final bool deleted;
 
   /// نسخة قديمة حلّت محلها نسخة معدّلة (voided أيضًا).
   final bool edited;
@@ -595,6 +604,12 @@ class SalesService {
     return inv;
   }
 
+  Future<List<SalesInvoiceLine>> _linesOf(String invoiceId) =>
+      (db.select(db.salesInvoiceLines)
+            ..where((t) => t.invoiceId.equals(invoiceId))
+            ..orderBy([(t) => OrderingTerm.asc(t.lineNo)]))
+          .get();
+
   /// ما خرج من المخزون لهذه الفاتورة.
   Future<List<StockMovement>> _saleMoves(String invoiceId) =>
       (db.select(db.stockMovements)..where(
@@ -674,20 +689,15 @@ class SalesService {
               reason: editReason,
             ),
           );
-      final kept = <String, Map<String, int>>{};
-      for (final m in await _saleMoves(invoiceId)) {
-        await stock.reverseMovement(
-          ctx,
-          m,
-          editReason,
-          sameQtyBack: same.contains(m.medicineId),
-        );
-        (kept[m.medicineId] ??= {}).update(
-          m.batchId,
-          (v) => v - m.qtyDelta,
-          ifAbsent: () => -m.qtyDelta,
-        );
+      for (final s in await stock.soldNow(await _linesOf(invoiceId))) {
+        if (s.path.split) same.remove(s.line.medicineId);
       }
+      final kept = await stock.returnSale(
+        ctx,
+        await _saleMoves(invoiceId),
+        await _linesOf(invoiceId),
+        editReason,
+      );
       await reversePaymentsFor(
         ctx,
         db,
@@ -721,35 +731,46 @@ class SalesService {
   /// سلة فيها أصناف الفاتورة بأسعارها، جاهزة للتعديل في شاشة البيع.
   Future<Cart> editCart(String invoiceId) async {
     final inv = await _active(invoiceId);
-    final moves = await _saleMoves(invoiceId);
+    final sold = await stock.soldNow(await _linesOf(invoiceId));
     final freed = <String, Map<String, int>>{};
     final split = <String>{};
-    for (final m in moves) {
-      if (await stock.splitSince(m)) split.add(m.medicineId);
-      (freed[m.medicineId] ??= {}).update(
-        m.batchId,
-        (v) => v - m.qtyDelta,
-        ifAbsent: () => -m.qtyDelta,
+    for (final s in sold) {
+      if (s.path.split) split.add(s.line.medicineId);
+      (freed[s.line.medicineId] ??= {}).update(
+        s.path.batchId ?? s.line.batchId,
+        (v) => v + s.qty,
+        ifAbsent: () => s.qty,
       );
     }
     // السطر الواحد قد يكون صُرف من أكثر من تشغيلة.
-    final groups = <(String, String?, int, int), (int, int, String)>{};
-    for (final v in await lines(invoiceId)) {
-      final l = v.line;
+    final groups = <(String, String?, int, int), (int, int)>{};
+    for (final s in sold) {
+      final l = s.line;
       final key = (l.medicineId, l.saleUnit, l.saleUnitQty ?? 1, l.unitPrice);
-      final (q, t, _) = groups[key] ?? (0, 0, '');
-      groups[key] = (q + l.qty, t + l.lineTotal, v.medicineName);
+      final (q, t) = groups[key] ?? (0, 0);
+      groups[key] = (q + s.qty, t + l.lineTotal);
     }
     var rest = 0;
     final out = <CartLine>[];
     for (final (i, MapEntry(:key, :value)) in groups.entries.indexed) {
-      final (med, unit, factor, _) = key;
-      final (qty, total, name) = value;
+      final (med, unit, was, _) = key;
+      final st = await medicines.stockOf(med);
+      final name = st.medicine.tradeName;
+      final total = value.$2;
+      // قُسم الصنف بعد البيع: السطر يصير بوحداته الحالية.
+      final changed = split.contains(med);
+      final qty = changed && value.$1 == 0 ? 1 : value.$1;
+      final factor = !changed
+          ? was
+          : st.medicine.saleUnits
+                    .where((u) => u.name == unit)
+                    .firstOrNull
+                    ?.factor ??
+                qty + 1;
       final whole = qty % factor == 0;
       final n = whole ? qty ~/ factor : qty;
       rest += total % n;
       final own = freed[med]!.values.fold(0, (s, q) => s + q);
-      final st = await medicines.stockOf(med);
       out.add(
         CartLine(
           medicineId: med,
@@ -759,7 +780,7 @@ class SalesService {
           unitPrice: Money(total ~/ n),
           qty: n,
           allowDiscount: st.medicine.allowDiscount,
-          available: split.contains(med) ? own : st.sellableQty + own,
+          available: st.sellableQty + own,
           priceKey: '${SaleLineRequest.keptKey}$i',
         ),
       );
@@ -773,11 +794,30 @@ class SalesService {
       extra: Money(rest),
       customerId: customer?.id,
       customerName: customer?.name,
-      freed: {
-        for (final e in freed.entries)
-          if (!split.contains(e.key)) e.key: e.value,
-      },
+      freed: freed,
     );
+  }
+
+  /// آخر نسخة من فاتورة عُدّلت، أو هي نفسها.
+  Future<String> latestVersion(String invoiceId) async {
+    var id = invoiceId;
+    final seen = {id};
+    while (true) {
+      final rows = await db
+          .customSelect(
+            'SELECT a.entity_id AS id, EXISTS (SELECT 1 FROM '
+            'sales_invoice_voids v WHERE v.invoice_id = a.entity_id) AS gone '
+            "FROM audit_log a WHERE a.action = 'sale_edit' "
+            r"AND json_extract(a.details, '$.from') = ? "
+            'ORDER BY gone, a.created_at DESC LIMIT 1',
+            variables: [Variable.withString(id)],
+          )
+          .get();
+      if (rows.isEmpty) return id;
+      final next = rows.single.read<String>('id');
+      if (!seen.add(next)) return id;
+      id = next;
+    }
   }
 
   /// بيانات آخر تعديل إن كانت هذه الفاتورة نسخة معدّلة.
@@ -828,12 +868,35 @@ class SalesService {
         'من الآن تبيع بسعر ${now.label}.';
   }
 
+  /// حذف فاتورة بيع: ترجع بضاعتها ودفعتها بتاريخها هي، ولا تظهر بعدها في
+  /// القوائم ولا التقارير. تعمل أيضًا على فاتورة ملغاة.
+  Future<void> deleteInvoice(SessionContext ctx, String invoiceId) =>
+      db.transaction(() async {
+        requirePermission(ctx, Permission.voidInvoices);
+        if (await voidOf(invoiceId) == null) {
+          await _void(ctx, invoiceId, saleDeleteReason, delete: true);
+        }
+        await audit.log(
+          ctx,
+          saleDelete,
+          entityTable: 'sales_invoices',
+          entityId: invoiceId,
+        );
+      });
+
   /// إلغاء فاتورة بيع: الفاتورة تبقى، ويُضاف سجل إلغاء وعكس للحركات والدفعات.
   Future<void> voidInvoice(
     SessionContext ctx,
     String invoiceId,
     String reason,
-  ) async {
+  ) => _void(ctx, invoiceId, reason);
+
+  Future<void> _void(
+    SessionContext ctx,
+    String invoiceId,
+    String reason, {
+    bool delete = false,
+  }) async {
     requirePermission(ctx, Permission.voidInvoices);
     final why = requireText(reason, 'سبب الإلغاء');
     await db.transaction(() async {
@@ -868,7 +931,7 @@ class SalesService {
           )
           .getSingle();
       await ensureCashAvailable(db, Money(cashRefund.read<int>('t')));
-      final now = clock.nowMs();
+      final now = delete ? inv.createdAt : clock.nowMs();
       await db
           .into(db.salesInvoiceVoids)
           .insert(
@@ -881,9 +944,12 @@ class SalesService {
               reason: why,
             ),
           );
-      for (final m in await _saleMoves(invoiceId)) {
-        await stock.reverseMovement(ctx, m, 'إلغاء فاتورة بيع: $why');
-      }
+      await stock.returnSale(
+        ctx,
+        await _saleMoves(invoiceId),
+        await _linesOf(invoiceId),
+        delete ? why : 'إلغاء فاتورة بيع: $why',
+      );
       await reversePaymentsFor(ctx, db, 'sales_invoices', invoiceId, now);
       await audit.log(
         ctx,
@@ -906,7 +972,13 @@ class SalesService {
       EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided,
       EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id
               AND v.reason = '$editReason') AS edited,
-      COALESCE((SELECT SUM(qty * unit_cost) FROM sales_invoice_lines WHERE invoice_id = i.id), 0) AS cost
+      ${saleHiddenSql('i.id')} AS hidden,
+      (SELECT group_concat(n, ' + ') FROM (SELECT m.trade_name AS n
+         FROM sales_invoice_lines l JOIN medicines m ON m.id = l.medicine_id
+         WHERE l.invoice_id = i.id GROUP BY l.medicine_id
+         ORDER BY MIN(l.line_no))) AS items,
+      COALESCE((SELECT SUM(${lineCostSql('l')}) FROM sales_invoice_lines l
+                WHERE l.invoice_id = i.id), 0) AS cost
     FROM sales_invoices i LEFT JOIN customers c ON c.id = i.customer_id
   ''';
 
@@ -918,6 +990,8 @@ class SalesService {
     paid: Money(r.read<int>('paid')),
     voided: r.read<bool>('voided'),
     edited: r.read<bool>('edited'),
+    deleted: r.read<bool>('hidden') && !r.read<bool>('edited'),
+    items: r.readNullable<String>('items') ?? '',
     cost: Money(r.read<int>('cost')),
   );
 
@@ -928,20 +1002,29 @@ class SalesService {
     db.salesInvoiceVoids,
     db.salesInvoiceLines,
     db.appUsers,
+    db.medicines,
+    db.auditLog,
   };
 
-  /// الفواتير بين وقتين (ملّي ثانية).
+  /// الفواتير بين وقتين (ملّي ثانية). البحث يشمل كل الأيام، ويجد الفاتورة
+  /// برقمها أو باسم دواء فيها (أو باركوده) أو الزبون أو البائع أو الملاحظة.
   Stream<List<InvoiceSummary>> watchBetween(
     int fromMs,
     int toMs, {
     String query = '',
   }) => db
       .customSelect(
-        '$_summarySql WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT edited '
+        "$_summarySql WHERE (?3 <> '' OR (i.created_at >= ?1 AND i.created_at < ?2)) "
+        'AND NOT hidden '
         "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4 "
         "OR IFNULL(i.note, '') LIKE ?4 "
-        "OR IFNULL($_seller, '') LIKE ?4) "
-        'ORDER BY i.created_at DESC',
+        "OR IFNULL($_seller, '') LIKE ?4 "
+        'OR EXISTS (SELECT 1 FROM sales_invoice_lines l '
+        'JOIN medicines m ON m.id = l.medicine_id WHERE l.invoice_id = i.id '
+        "AND (m.trade_name LIKE ?4 OR IFNULL(m.scientific_name, '') LIKE ?4 "
+        'OR m.barcode = ?3))) '
+        "ORDER BY i.created_at DESC LIMIT CASE WHEN ?3 = '' THEN -1 ELSE 200 END",
+
         variables: [
           Variable.withInt(fromMs),
           Variable.withInt(toMs),

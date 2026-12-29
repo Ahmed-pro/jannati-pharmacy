@@ -11,6 +11,7 @@ import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'record_marks.dart';
 import 'user_names.dart';
 
 class MedicineInput {
@@ -120,7 +121,11 @@ class BatchStock {
     required this.qty,
     required this.createdAt,
     this.saleUnits,
-  });
+    Money? enteredCost,
+  }) : enteredCost = enteredCost ?? unitCost;
+
+  /// التكلفة كما سُجلت أول مرة (فاتورة الشراء)، قبل أي تصحيح في [unitCost].
+  final Money enteredCost;
 
   final String batchId;
   final String medicineId;
@@ -142,6 +147,7 @@ class BatchStock {
     qty: qty,
     createdAt: createdAt,
     saleUnits: saleUnits,
+    enteredCost: enteredCost,
   );
 }
 
@@ -493,6 +499,7 @@ class MedicinesRepo {
       LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
       LEFT JOIN batches bt ON bt.id = b.batch_id
       WHERE (?3 OR m.archived = 0)
+        AND (?4 IS NOT NULL OR NOT ${medicineDeletedSql('m.id')})
         AND (?4 IS NULL OR m.id = ?4)
         AND (?5 = '' OR m.trade_name LIKE ?6 OR IFNULL(m.scientific_name, '') LIKE ?6
              OR IFNULL(m.barcode, '') LIKE ?6)
@@ -510,7 +517,7 @@ class MedicinesRepo {
             Variable.withString(like),
             Variable.withInt(limit),
           ],
-          readsFrom: {db.medicines, db.batches, db.stockMovements},
+          readsFrom: {db.medicines, db.batches, db.stockMovements, db.auditLog},
         )
         .map(
           (r) => MedicineStock(
@@ -598,13 +605,14 @@ class MedicinesRepo {
   ]) {
     return db
         .customSelect(
-          'SELECT v.*, b.created_at, b.sale_units FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
+          'SELECT v.*, b.created_at, b.sale_units, '
+          '${batchCostSql('v.batch_id', 'v.unit_cost')} AS real_cost FROM v_batch_stock v JOIN batches b ON b.id = v.batch_id '
           'WHERE (?1 IS NULL OR v.medicine_id = ?1) '
           '${onlyAvailable ? 'AND v.qty > 0 ' : ''}'
           '${nonZero ? 'AND v.qty <> 0 ' : ''}'
           'ORDER BY v.expiry_date, b.created_at',
           variables: [Variable<String>(medicineId)],
-          readsFrom: {db.batches, db.stockMovements},
+          readsFrom: {db.batches, db.stockMovements, db.auditLog},
         )
         .map(
           (r) => BatchStock(
@@ -612,7 +620,8 @@ class MedicinesRepo {
             medicineId: r.read<String>('medicine_id'),
             batchNo: r.read<String>('batch_no'),
             expiryDate: r.read<String>('expiry_date'),
-            unitCost: Money(r.read<int>('unit_cost')),
+            unitCost: Money(r.read<int>('real_cost')),
+            enteredCost: Money(r.read<int>('unit_cost')),
             qty: r.read<int>('qty'),
             createdAt: r.read<int>('created_at'),
             saleUnits: r.readNullable<String>('sale_units'),

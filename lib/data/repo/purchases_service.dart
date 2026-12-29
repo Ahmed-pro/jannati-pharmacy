@@ -419,6 +419,11 @@ class PurchasesService {
               .firstWhere((b) => b.batchId == m.batchId),
       };
       int used(String batchId) => moves[batchId]!.qtyDelta - old[batchId]!.qty;
+      // أصناف قُسمت علبتها (أو صُححت صلاحيتها) بعد الفاتورة.
+      final paths = {
+        for (final id in moves.keys)
+          if (await stock.splitSince(moves[id]!)) id: await stock.pathOf(id),
+      };
       final (parsed, invoiceDate) = _check(
         d,
         oldExpiry: {for (final b in old.values) b.batchId: b.expiryDate},
@@ -437,9 +442,17 @@ class PurchasesService {
             b != null &&
             b.batchNo == l.batchNo.trim() &&
             b.expiryDate == exp &&
-            b.unitCost == l.unitCost &&
+            b.enteredCost == l.unitCost &&
             l.saleUnits == null &&
             (l.qty == moves[b.batchId]!.qtyDelta || l.qty >= used(b.batchId));
+        if (b != null && paths[b.batchId] != null) {
+          if (!keep || l.qty != moves[b.batchId]!.qtyDelta) {
+            throw BusinessException(
+              '"${(await medicines.get(l.medicineId)).tradeName}" قُسمت علبته '
+              'بعد هذه الفاتورة. لتغييره احذفه من الفاتورة وأضفه من جديد',
+            );
+          }
+        }
         plan.add((l, exp, b, keep));
       }
 
@@ -450,6 +463,14 @@ class PurchasesService {
         for (final (_, _, b, keep) in plan)
           if (b != null && !keep) b,
       ]) {
+        final path = paths[b.batchId];
+        if (path != null) {
+          final n = await _takeOut(ctx, moves[b.batchId]!, path);
+          if (n > 0) {
+            sold.update(b.medicineId, (v) => v + n, ifAbsent: () => n);
+          }
+          continue;
+        }
         final n = used(b.batchId);
         final replaced = parsed.any((x) => x.$1.medicineId == b.medicineId);
         if (n > 0 || (n < 0 && replaced)) {
@@ -501,17 +522,11 @@ class PurchasesService {
         await _insertLine(ctx, d.id, i + 1, l, batchId, now);
         var free = l.qty;
         if (keep) {
-          final was = moves[batchId]!.qtyDelta;
-          await stock.reverseMovement(
-            ctx,
-            moves[batchId]!,
-            _editNote,
-            sameQtyBack: l.qty == was,
-          );
+          await stock.reverseMovement(ctx, moves[batchId]!, _editNote);
           free = l.qty - used(batchId);
         }
         fresh.add((l.medicineId, batchId, l.unitCost, free));
-        if ((b == null || b.unitCost != l.unitCost) &&
+        if ((b == null || b.enteredCost != l.unitCost) &&
             !await _boughtLater(l.medicineId, invoiceId, invoiceDate)) {
           await medicines.updateLastCost(ctx, l.medicineId, l.unitCost);
         }
@@ -575,6 +590,34 @@ class PurchasesService {
     });
   }
 
+  /// يُخرج كمية فاتورة شراء قُسم صنفها بعدها من تشغيلته الحالية، ويعيد ما
+  /// لم يبقَ منها (بيع أو صُرف) بالوحدة الحالية.
+  Future<int> _takeOut(
+    SessionContext ctx,
+    StockMovement mv,
+    BatchPath path,
+  ) async {
+    await stock.cancelOnOldBatch(ctx, mv, _editNote);
+    final want = path.convert(mv.qtyDelta);
+    final id = path.batchId;
+    final has = id == null ? 0 : await db.batchQty(id);
+    final take = has < want ? (has < 0 ? 0 : has) : want;
+    if (take > 0) {
+      await stock.insertMovement(
+        ctx,
+        medicineId: mv.medicineId,
+        batchId: id!,
+        type: 'adjustment',
+        qtyDelta: -take,
+        unitCost: Money(
+          (mv.unitCost * path.den * 2 + path.num) ~/ (path.num * 2),
+        ),
+        note: _editNote,
+      );
+    }
+    return want - take;
+  }
+
   /// هل اشتُري الصنف بفاتورة تاريخها بعد [date]؟ عندها سعر شرائه من الأحدث.
   Future<bool> _boughtLater(
     String medicineId,
@@ -636,6 +679,17 @@ class PurchasesService {
               ))
               .get();
       for (final m in moves) {
+        if (await stock.splitSince(m)) {
+          final left = await _takeOut(ctx, m, await stock.pathOf(m.batchId));
+          if (left > 0) {
+            final med = await medicines.get(m.medicineId);
+            throw BusinessException(
+              'لا يمكن إلغاء الفاتورة: بيع أو صُرف '
+              '${describeQty(left, med.saleUnits)} من "${med.tradeName}"',
+            );
+          }
+          continue;
+        }
         final available = await db.batchQty(m.batchId);
         if (available < m.qtyDelta) {
           final med = await medicines.get(m.medicineId);

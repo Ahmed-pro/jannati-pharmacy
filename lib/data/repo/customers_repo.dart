@@ -11,6 +11,7 @@ import '../db/database.dart';
 import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
+import 'record_marks.dart';
 import 'statement.dart';
 import 'user_names.dart';
 
@@ -393,14 +394,13 @@ class CustomersRepo {
              id AS src, invoice_no AS ref, NULL AS who, 0 AS reversed,
              ${userNameSql('sales_invoices.created_by')} AS by_name
         FROM sales_invoices WHERE customer_id = ?1 AND payment_method = 'credit'
-         AND id NOT IN (SELECT invoice_id FROM sales_invoice_voids
-                         WHERE reason = ?2)
+         AND NOT ${saleHiddenSql('sales_invoices.id')}
       UNION ALL
       SELECT v.created_at, 2, 'void', i.total, i.id, i.invoice_no, NULL, 0,
              ${userNameSql('v.created_by')}
         FROM sales_invoice_voids v JOIN sales_invoices i ON i.id = v.invoice_id
        WHERE i.customer_id = ?1 AND i.payment_method = 'credit'
-         AND v.reason <> ?2
+         AND NOT ${saleHiddenSql('i.id')}
       UNION ALL
       SELECT p.created_at, CASE WHEN p.purpose = 'reversal' THEN 3 ELSE 1 END,
              CASE WHEN p.purpose = 'reversal' THEN 'reversal' ELSE 'collection' END,
@@ -413,11 +413,7 @@ class CustomersRepo {
               OR (p.purpose = 'reversal' AND o.purpose = 'debt_collection'))
       ORDER BY at, ord
     ''',
-          variables: [
-            Variable.withString(customerId),
-            // النسخة قبل التعديل لا تظهر: حلّت محلها الجديدة بنفس تاريخها.
-            Variable.withString(saleEditReason),
-          ],
+          variables: [Variable.withString(customerId)],
         )
         .get();
     var bal = const Money.zero();

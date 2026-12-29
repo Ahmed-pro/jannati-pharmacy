@@ -15,6 +15,7 @@ import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
 import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
+import '../repo/record_marks.dart';
 import 'report.dart';
 
 /// أنواع التقارير المتاحة.
@@ -305,11 +306,11 @@ class ReportsService {
         .customSelect(
           'SELECT payment_method AS m, SUM(sg) AS n, SUM(sg * total) AS t FROM ('
           ' SELECT i.payment_method, i.total, 1 AS sg FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
           ' SELECT i.payment_method, i.total, -1 FROM sales_invoice_voids v'
           '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ') GROUP BY payment_method',
           variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         )
@@ -362,12 +363,12 @@ class ReportsService {
           "${sumOf("payment_method = 'credit'")} AS credit FROM ("
           ' SELECT i.created_by, i.payment_method, i.total, 1 AS sg'
           '  FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
           ' SELECT i.created_by, i.payment_method, i.total, -1'
           '  FROM sales_invoice_voids v'
           '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ') x GROUP BY x.created_by ORDER BY t DESC',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
@@ -458,14 +459,14 @@ class ReportsService {
     final items = await db
         .customSelect(
           'SELECT m.trade_name AS n, m.unit, m.pack_units, SUM(sg * x.qty) AS q, SUM(sg * x.line_total) AS sales, '
-          'SUM(sg * x.qty * x.unit_cost) AS cost FROM ('
-          ' SELECT l.medicine_id, l.qty, l.line_total, l.unit_cost, 1 AS sg'
+          'SUM(sg * x.cost) AS cost FROM ('
+          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')} AS cost, 1 AS sg'
           '  FROM sales_invoice_lines l JOIN sales_invoices i ON i.id = l.invoice_id'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
-          ' SELECT l.medicine_id, l.qty, l.line_total, l.unit_cost, -1'
+          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')}, -1'
           '  FROM sales_invoice_lines l JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('l.invoice_id')}'
           ') x JOIN medicines m ON m.id = x.medicine_id '
           'GROUP BY x.medicine_id HAVING q <> 0 OR sales <> 0 '
           'ORDER BY (sales - cost) DESC, m.trade_name',
@@ -754,7 +755,8 @@ class ReportsService {
   Future<List<_BatchRow>> _batchRows(String where, List<String> args) async {
     final rows = await db
         .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, v.unit_cost '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, '
+          '${batchCostSql('v.batch_id', 'v.unit_cost')} AS unit_cost '
           'FROM v_batch_stock v JOIN medicines m ON m.id = v.medicine_id '
           'WHERE v.qty > 0 AND $where ORDER BY v.expiry_date, m.trade_name',
           variables: [for (final a in args) Variable.withString(a)],
