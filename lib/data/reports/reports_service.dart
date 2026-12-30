@@ -13,6 +13,7 @@ import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
+import '../repo/stock_service.dart';
 import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
 import '../repo/record_marks.dart';
@@ -27,6 +28,7 @@ enum ReportKind {
     needsPeriod: true,
   ),
   inventory('المخزون', 'الكميات وقيمة المخزون الحالية'),
+  stockAt('المخزون بتاريخ', 'كمية أول ما رفعت الأدوية، أو أي يوم، مقابل الآن'),
   nearExpiry('قريب الانتهاء', 'التشغيلات التي تنتهي خلال 90 يومًا'),
   expired('المنتهية', 'تشغيلات منتهية ما زالت في المخزون'),
   debts('الديون', 'ديون الزبائن ومستحقات الموردين'),
@@ -103,6 +105,7 @@ class ReportsService {
       ReportKind.sales => salesReport(p()),
       ReportKind.profit => profitReport(p()),
       ReportKind.inventory => inventoryReport(),
+      ReportKind.stockAt => stockAtReport(period),
       ReportKind.nearExpiry => nearExpiryReport(),
       ReportKind.expired => expiredReport(),
       ReportKind.debts => debtsReport(),
@@ -650,6 +653,153 @@ class ReportsService {
       notes: const [
         'التكلفة محسوبة من سعر شراء كل تشغيلة متوفرة.',
         'سعر البيع للوحدة المكتوبة، والدواء الذي له سعران يظهران معًا.',
+      ],
+    );
+  }
+
+  /// كمية كل صنف في نهاية آخر يوم من [p]، أو أول كمية سُجلت له إن كانت
+  /// [p] فارغة، مقابل الكمية الآن.
+  ///
+  /// الكمية القديمة تُحوّل للوحدة الحالية: علب صار الصنف بعدها بالحبة تظهر
+  /// علبًا كما كانت، ولا تُقارن علب بحبات.
+  Future<Report> stockAtReport(ReportPeriod? p) async {
+    final first = p == null;
+    final meds =
+        await (db.select(db.medicines)
+              ..where((t) => t.archived.equals(false))
+              ..orderBy([(t) => OrderingTerm.asc(t.tradeName)]))
+            .get();
+    final now = <String, int>{};
+    for (final b in await MedicinesRepo(db, clock: clock).allBatches()) {
+      now[b.medicineId] = (now[b.medicineId] ?? 0) + b.qty;
+    }
+
+    // الكمية القديمة لكل تشغيلة، بوحدتها هي.
+    final old = <String, Map<String, int>>{};
+    final firstDay = <String, String>{};
+    void add(String med, String batch, int qty) {
+      final m = old.putIfAbsent(med, () => {});
+      m[batch] = (m[batch] ?? 0) + qty;
+    }
+
+    if (first) {
+      // يوم أول رصيد افتتاحي للصنف. ما دخل بفاتورة شراء: أول شراء.
+      final rows =
+          await (db.select(db.stockMovements)
+                ..where((t) => t.type.isIn(const ['opening', 'purchase']))
+                ..orderBy([
+                  (t) => OrderingTerm.asc(t.type),
+                  (t) => OrderingTerm.asc(t.createdAt),
+                ]))
+              .get();
+      // نسخة قبل التعديل من فاتورة شراء لا تُعد مع الجديدة.
+      final reversed = {
+        for (final r in await (db.select(
+          db.stockMovements,
+        )..where((t) => t.reversesId.isNotNull())).get())
+          r.reversesId,
+      };
+      final kind = <String, String>{};
+      for (final r in rows) {
+        if (reversed.contains(r.id)) continue;
+        final day = localDateOf(r.createdAt);
+        if (kind.putIfAbsent(r.medicineId, () => r.type) != r.type) continue;
+        if (firstDay.putIfAbsent(r.medicineId, () => day) != day) continue;
+        add(r.medicineId, r.batchId, r.qtyDelta);
+      }
+    } else {
+      final rows = await db
+          .customSelect(
+            'SELECT medicine_id, batch_id, SUM(qty_delta) AS q '
+            'FROM stock_movements WHERE created_at < ? '
+            'GROUP BY medicine_id, batch_id HAVING q <> 0',
+            variables: [Variable<int>(p.toMs)],
+          )
+          .get();
+      for (final r in rows) {
+        add(
+          r.read<String>('medicine_id'),
+          r.read<String>('batch_id'),
+          r.read<int>('q'),
+        );
+      }
+    }
+
+    // التحويل يلزم فقط لصنف تغيّر تقسيمه.
+    final split = {
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT DISTINCT entity_id FROM audit_log '
+                "WHERE action = 'medicine_split_box'",
+              )
+              .get())
+        r.read<String?>('entity_id'),
+    };
+    final stock = StockService(db, clock: clock);
+
+    var less = 0;
+    var gone = 0;
+    final table = <List<String>>[];
+    for (final m in meds) {
+      final batches = old[m.id];
+      if (first && batches == null) continue;
+      var was = 0;
+      for (final e in (batches ?? const <String, int>{}).entries) {
+        was += split.contains(m.id) && e.value > 0
+            ? (await stock.pathOf(e.key)).convert(e.value)
+            : e.value;
+      }
+      final q = now[m.id] ?? 0;
+      final diff = q - was;
+      if (diff < 0) less++;
+      if (was > 0 && q <= 0) gone++;
+      final units = m.saleUnits;
+      table.add([
+        m.tradeName,
+        if (first) firstDay[m.id]!,
+        describeQty(was, units),
+        describeQty(q, units),
+        diff == 0
+            ? '—'
+            : '${diff < 0 ? 'نقص' : 'زاد'} ${describeQty(diff.abs(), units)}',
+      ]);
+    }
+
+    return Report(
+      title: 'تقرير المخزون بتاريخ',
+      subtitle: first ? 'أول كمية مسجلة' : 'نهاية يوم ${p.toDate}',
+      generatedAt: _now,
+      summary: [
+        ReportLine('عدد الأصناف', '${table.length}'),
+        ReportLine('أصناف نقصت', '$less'),
+        ReportLine('أصناف خلصت', '$gone'),
+      ],
+      tables: [
+        ReportTable(
+          title: 'الأصناف',
+          columns: [
+            const ReportColumn('الصنف', flex: 5),
+            if (first) const ReportColumn('التاريخ', flex: 3),
+            ReportColumn(
+              first ? 'أول كمية' : 'الكمية وقتها',
+              numeric: true,
+              flex: 3,
+            ),
+            const ReportColumn('الكمية الآن', numeric: true, flex: 3),
+            const ReportColumn('الفرق', numeric: true, flex: 3),
+          ],
+          rows: table,
+          emptyText: 'لا توجد أصناف.',
+        ),
+      ],
+      notes: [
+        first
+            ? 'أول كمية: ما أُدخل للصنف في أول يوم، قبل البيع. '
+                  'ما دخل بفاتورة شراء فقط تظهر أول كمية اشتُريت منه.'
+            : 'الكمية في نهاية اليوم، بعد بيع ذلك اليوم.',
+        'تشمل المنتهي ما دام في المخزون.',
+        'صنف تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
       ],
     );
   }
