@@ -757,12 +757,12 @@ class ReportsService {
       final units = m.saleUnits;
       table.add([
         m.tradeName,
-        if (first) firstDay[m.id]!,
         describeQty(was, units),
         describeQty(q, units),
         diff == 0
             ? '—'
             : '${diff < 0 ? 'نقص' : 'زاد'} ${describeQty(diff.abs(), units)}',
+        if (first) firstDay[m.id]!,
       ]);
     }
 
@@ -780,7 +780,6 @@ class ReportsService {
           title: 'الأصناف',
           columns: [
             const ReportColumn('الصنف', flex: 5),
-            if (first) const ReportColumn('التاريخ', flex: 3),
             ReportColumn(
               first ? 'أول كمية' : 'الكمية وقتها',
               numeric: true,
@@ -788,6 +787,7 @@ class ReportsService {
             ),
             const ReportColumn('الكمية الآن', numeric: true, flex: 3),
             const ReportColumn('الفرق', numeric: true, flex: 3),
+            if (first) const ReportColumn('التاريخ', flex: 3),
           ],
           rows: table,
           emptyText: 'لا توجد أصناف.',

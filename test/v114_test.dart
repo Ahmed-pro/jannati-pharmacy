@@ -62,10 +62,10 @@ void main() {
 
     final first = await reports.build(ReportKind.stockAt);
     expect(row(first, 'A').skip(1), [
-      addDays(todayLocal(), -5),
       '10 علبة',
       '9 علبة',
       'نقص 1 علبة',
+      addDays(todayLocal(), -5),
     ]);
     Future<List<String>> at(int n) async =>
         row(await reports.build(ReportKind.stockAt, period: daysAgo(n)), 'A');
@@ -118,7 +118,7 @@ void main() {
     );
     const want = ['5 علبة', '4 علبة + 1 شريط + 7 حبة', 'نقص 3 حبة'];
     final first = await reports.build(ReportKind.stockAt);
-    expect(row(first, 'N').skip(2), want);
+    expect(row(first, 'N').skip(1).take(3), want);
     final then = await reports.build(ReportKind.stockAt, period: daysAgo(3));
     expect(row(then, 'N').skip(1), want);
   });
