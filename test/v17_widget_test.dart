@@ -109,7 +109,7 @@ void main() {
     var seeded = false;
     // دون runAsync: انتظار القاعدة داخله يتوقف على قراءات الشاشة المفتوحة.
     Future<void> seed() async {
-      m = (await MedicinesRepo(db).findByBarcode('6291100000017'))!;
+      m = (await MedicinesRepo(db).findByBarcode('6291100000017')).single;
       final stock = StockService(db);
       Future<void> add(int qty, List<SaleUnit>? units) async {
         await stock.addOpeningStock(

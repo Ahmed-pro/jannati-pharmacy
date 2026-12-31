@@ -23,6 +23,7 @@ class HealthReport {
     required this.batches,
     required this.negative,
     required this.sales,
+    this.sameBarcode = const [],
   });
 
   /// أصناف سعر شرائها في البطاقة أكبر من بيعها أو يساويه، أو بلا سعر بيع.
@@ -31,13 +32,20 @@ class HealthReport {
 
   /// أصناف فيها تشغيلة كميتها بالسالب.
   final List<Medicine> negative;
+
+  /// أصناف باركودها مسجل لأكثر من صنف: أُضيفت على جهازين قبل المزامنة.
+  final List<Medicine> sameBarcode;
   final List<LossLine> sales;
 
   Iterable<LossLine> get fixable => sales.where((l) => l.cardCost != null);
   Iterable<LossLine> get other => sales.where((l) => l.cardCost == null);
   bool get canFix => batches.isNotEmpty || fixable.isNotEmpty;
   bool get ok =>
-      cards.isEmpty && negative.isEmpty && batches.isEmpty && sales.isEmpty;
+      cards.isEmpty &&
+      negative.isEmpty &&
+      sameBarcode.isEmpty &&
+      batches.isEmpty &&
+      sales.isEmpty;
 
   /// كم سيزيد الربح المسجل بعد التصحيح.
   Money get recovered =>
@@ -66,8 +74,10 @@ class HealthService {
     final cards = <Medicine>[];
     final batches = <LossBatch>[];
     final negative = <Medicine>[];
+    final byBarcode = <String, List<Medicine>>{};
     for (final s in await medicines.searchStock('', limit: 100000)) {
       final m = s.medicine;
+      if (m.barcode case final code?) (byBarcode[code] ??= []).add(m);
       final bad = badUnit(m.saleUnits, Money(m.purchasePrice)) != null;
       if (bad) cards.add(m);
       final all = await medicines.batches(m.id);
@@ -88,6 +98,10 @@ class HealthService {
       cards: cards,
       batches: batches,
       negative: negative,
+      sameBarcode: [
+        for (final same in byBarcode.values)
+          if (same.length > 1) ...same,
+      ],
       sales: await stock.lossLines(),
     );
   }

@@ -39,8 +39,15 @@ const pullOrder = <String>[
 /// علامة سجل وارد ينتظر سجلًا مرتبطًا لم يصل بعد.
 const waitingParentMarker = '"__waiting_parent__"';
 
-/// نافذة إعادة القراءة للخلف في كل سحب (أمان ضد اختلاف التوقيت).
+/// بداية علامة سجل وارد رفضته قاعدة هذا الجهاز، وبعدها السبب.
+const rejectedMarker = '"__rejected__: ';
+
+/// نافذة إعادة القراءة للخلف (أمان ضد اختلاف التوقيت): سجل حُفظ بوقت أقدم من
+/// آخر ما قرأناه، لكنه لم يظهر على الخادم إلا بعده بلحظات.
 const pullOverlapMicros = 60 * 1000 * 1000;
+
+/// بعد هذه المدة من آخر جديد لا يبقى على الخادم سجل قيد الحفظ بوقت أقدم منه.
+const pullSettleMs = 45 * 1000;
 
 enum ApplyOutcome { inserted, updated, unchanged, conflict, waitingParent }
 
@@ -68,14 +75,27 @@ class SyncPuller {
 
   static const cursorKey = 'pull_cursor:all';
 
+  /// وقت هذا الجهاز عند آخر تقدّم لموضع السحب.
+  static const movedKey = 'pull_cursor:moved_at';
+
+  /// الموضع الذي أُعيدت قراءة ما قبله. ما دام هو الموضع الحالي يُسأل الخادم عن
+  /// الجديد فقط: قراءة واحدة بدل إعادة قراءة كل ما رُفع في آخر دقيقة.
+  static const settledKey = 'pull_cursor:settled';
+
   Future<PullResult> pullAll({int pageSize = 300}) async {
     var applied = 0;
     var conflicts = 0;
     var cursor = PullCursor.decode(await db.getSetting(cursorKey));
-    var after = cursor == null
-        ? null
+    final started = clock.nowMs();
+    var asked = started;
+    var moved = false;
+    final settled =
+        cursor != null && await db.getSetting(settledKey) == cursor.encode();
+    var after = cursor == null || settled
+        ? cursor
         : PullCursor(cursor.serverMicros - pullOverlapMicros, '');
     while (true) {
+      asked = clock.nowMs();
       final page = await remote.pullChanges(after: after, limit: pageSize);
       // داخل الصفحة: الأب قبل الابن. ما يصل قبل أبيه من صفحة لاحقة ينتظر.
       final sorted = [...page]
@@ -103,11 +123,21 @@ class SyncPuller {
         final last = page.last.cursor;
         if (cursor == null || last.isAfter(cursor)) {
           cursor = last;
+          moved = true;
           await db.setSetting(cursorKey, cursor.encode());
+          await db.setSetting(movedKey, '$asked');
         }
       }
       if (page.length < pageSize) break;
       after = page.last.cursor;
+    }
+    if (cursor != null && !settled && !moved) {
+      final at = int.tryParse(await db.getSetting(movedKey) ?? '');
+      if (at == null || at > started) {
+        await db.setSetting(movedKey, '$started');
+      } else if (started - at >= pullSettleMs) {
+        await db.setSetting(settledKey, cursor.encode());
+      }
     }
     // ما كان ينتظر سجلًا مرتبطًا يُعاد بعد وصول أبيه، حتى لا يبقى جديد
     // (قد يكون الأب نفسه منتظرًا).
@@ -231,7 +261,7 @@ class SyncPuller {
         await _conflict(table, id, waitingParentMarker, remoteData);
         return ApplyOutcome.waitingParent;
       }
-      await _conflict(table, id, '"__rejected__: ${_msg(e)}"', remoteData);
+      await _conflict(table, id, '$rejectedMarker${_msg(e)}"', remoteData);
       return ApplyOutcome.conflict;
     }
   }
@@ -325,35 +355,48 @@ class SyncPuller {
               .getSingle())
           .read<int>('n');
 
-  /// إعادة محاولة السجلات التي كانت تنتظر سجلًا مرتبطًا.
+  /// إعادة محاولة السجلات التي كانت تنتظر سجلًا مرتبطًا، والأدوية التي رفضتها
+  /// إصدارات قبل 2.0.1 لأن باركودها مسجل هنا لدواء آخر.
   Future<int> _retryWaiting() async {
     final waiting =
         await (db.select(db.syncConflicts)
               ..where(
                 (t) =>
                     t.resolvedAt.isNull() &
-                    t.localPayload.equals(waitingParentMarker),
+                    (t.localPayload.equals(waitingParentMarker) |
+                        (t.entityTable.equals('medicines') &
+                            t.localPayload.like('$rejectedMarker%barcode%'))),
               )
               ..orderBy([(t) => OrderingTerm.asc(t.detectedAt)]))
             .get();
     var applied = 0;
     for (final w in waiting) {
-      final data = (jsonDecode(w.remotePayload!) as Map)
-          .cast<String, Object?>();
-      // أزل سجل الانتظار أولًا حتى لا يمنع تسجيل حالة جديدة.
-      await (db.update(
-        db.syncConflicts,
-      )..where((t) => t.id.equals(w.id))).write(
-        SyncConflictsCompanion(
-          resolvedAt: Value(clock.nowMs()),
-          resolution: const Value('retried'),
-          resolvedBy: const Value('system'),
-        ),
-      );
-      final r = await apply(w.entityTable, data);
-      if (r == ApplyOutcome.inserted || r == ApplyOutcome.updated) applied++;
+      if (await _retry(w)) applied++;
     }
     return applied;
+  }
+
+  /// يعيد تطبيق نسخة الخادم المحفوظة مع التعارض. true إن حُفظت الآن.
+  Future<bool> _retry(SyncConflict c) async {
+    final r = await apply(
+      c.entityTable,
+      (jsonDecode(c.remotePayload!) as Map).cast<String, Object?>(),
+    );
+    // ما زال ينتظر أو مرفوضًا: يبقى سجله المفتوح نفسه.
+    if (r == ApplyOutcome.waitingParent ||
+        r == ApplyOutcome.conflict && c.localPayload != waitingParentMarker) {
+      return false;
+    }
+    await (db.update(
+      db.syncConflicts,
+    )..where((t) => t.id.equals(c.id) & t.resolvedAt.isNull())).write(
+      SyncConflictsCompanion(
+        resolvedAt: Value(clock.nowMs()),
+        resolution: const Value('retried'),
+        resolvedBy: const Value('system'),
+      ),
+    );
+    return r == ApplyOutcome.inserted || r == ApplyOutcome.updated;
   }
 
   // ------------------------------------------------------- حل التعارضات
@@ -444,6 +487,21 @@ class SyncPuller {
         keepLocal ? 'kept_local' : 'took_remote',
       );
     });
+  }
+
+  /// سجل وارد رفضه هذا الجهاز: يُعاد حفظه كما وصل، ومعه ما كان ينتظره.
+  Future<void> retryRejected(SessionContext ctx, String conflictId) async {
+    final c = await (db.select(
+      db.syncConflicts,
+    )..where((t) => t.id.equals(conflictId))).getSingle();
+    if (c.resolvedAt != null) throw const BusinessException('محلول مسبقًا');
+    if (!await _retry(c)) {
+      throw const BusinessException(
+        'ما زال هذا السجل غير مقبول على هذا الجهاز. '
+        'تأكد أن كل الأجهزة على آخر نسخة من التطبيق',
+      );
+    }
+    while (await _retryWaiting() > 0) {}
   }
 
   /// تعارض في سجل ثابت: لا يُستبدل شيء؛ يُعلَّم كمراجَع فقط.

@@ -48,15 +48,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
   }
 
   Future<void> _openByBarcode(String code) async {
-    final m = await AppScope.of(context).medicines.findByBarcode(code);
+    final found = await AppScope.of(context).medicines.findByBarcode(code);
     if (!mounted) return;
-    if (m == null) {
+    if (found.length != 1) {
       setState(() => _search.text = code.trim());
       return;
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MedicineDetailScreen(medicineId: m.id),
+        builder: (_) => MedicineDetailScreen(medicineId: found.single.id),
       ),
     );
   }

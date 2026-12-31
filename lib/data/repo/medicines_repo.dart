@@ -206,7 +206,7 @@ class MedicinesRepo {
     final q = db.select(db.medicines)
       ..where((t) => t.barcode.equals(barcode) & t.archived.equals(false));
     if (exceptId != null) q.where((t) => t.id.equals(exceptId).not());
-    final other = await q.getSingleOrNull();
+    final other = (await (q..limit(1)).get()).firstOrNull;
     if (other != null) {
       throw BusinessException('الباركود مستخدم للصنف: ${other.tradeName}');
     }
@@ -269,7 +269,10 @@ class MedicinesRepo {
       final repriced =
           before.salePrice != i.salePrice.agorot ||
           before.packUnits != encodePackUnits(i.packs);
-      await _checkBarcode(barcode, exceptId: id);
+      // باركود مكرر وصل من جهاز آخر لا يمنع تعديل باقي البطاقة.
+      if (barcode != before.barcode) {
+        await _checkBarcode(barcode, exceptId: id);
+      }
       await _write(
         ctx,
         id,
@@ -451,11 +454,16 @@ class MedicinesRepo {
   Future<Medicine> get(String id) =>
       (db.select(db.medicines)..where((t) => t.id.equals(id))).getSingle();
 
-  Future<Medicine?> findByBarcode(String barcode) =>
-      (db.select(db.medicines)..where(
-            (t) => t.barcode.equals(barcode.trim()) & t.archived.equals(false),
-          ))
-          .getSingleOrNull();
+  /// أصناف هذا الباركود. واحد عادةً، وأكثر إن أُضيف الدواء على جهازين قبل
+  /// المزامنة: يختار المستخدم منها.
+  Future<List<Medicine>> findByBarcode(String barcode) =>
+      (db.select(db.medicines)
+            ..where(
+              (t) =>
+                  t.barcode.equals(barcode.trim()) & t.archived.equals(false),
+            )
+            ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
+          .get();
 
   Selectable<MedicineStock> _stockQuery({
     String query = '',
