@@ -40,6 +40,23 @@ const syncedTables = [...masterTables, ...immutableTables];
 const _isLocal = "(SELECT value FROM app_settings WHERE key = 'device_id')";
 const _nowMs = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
+/// الباركود لصنف نشط واحد، لما يُضاف على هذا الجهاز فقط: دواء أُضيف بنفس
+/// الباركود على جهاز آخر قبل المزامنة يُقبل مع كميته ومبيعاته، ويظهر الاثنان
+/// في فحص المخزون. (تعديل الباركود تفحصه MedicinesRepo.)
+///
+/// تُنفَّذ عند كل فتح: قبل 2.0.1 كان فهرسًا فريدًا يرفض الدواء الوارد كله.
+const barcodeStatements = [
+  'DROP INDEX IF EXISTS ux_medicines_barcode',
+  'CREATE INDEX IF NOT EXISTS ix_medicines_barcode ON medicines(barcode) '
+      'WHERE barcode IS NOT NULL AND archived = 0',
+  'CREATE TRIGGER IF NOT EXISTS trg_medicines_barcode '
+      'BEFORE INSERT ON medicines '
+      'WHEN NEW.updated_device_id = $_isLocal AND NEW.archived = 0 '
+      'AND EXISTS (SELECT 1 FROM medicines WHERE barcode = NEW.barcode '
+      'AND archived = 0) '
+      "BEGIN SELECT RAISE(ABORT, 'BARCODE_TAKEN'); END",
+];
+
 List<String> buildSchemaStatements() {
   final s = <String>[];
 
@@ -149,8 +166,6 @@ List<String> buildSchemaStatements() {
 
   // فهارس
   s.addAll(const [
-    'CREATE UNIQUE INDEX IF NOT EXISTS ux_medicines_barcode ON medicines(barcode) '
-        'WHERE barcode IS NOT NULL AND archived = 0',
     'CREATE INDEX IF NOT EXISTS ix_medicines_trade ON medicines(trade_name)',
     'CREATE INDEX IF NOT EXISTS ix_medicines_sci ON medicines(scientific_name)',
     'CREATE INDEX IF NOT EXISTS ix_batches_med_exp ON batches(medicine_id, expiry_date)',

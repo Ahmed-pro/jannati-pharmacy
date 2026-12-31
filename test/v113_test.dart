@@ -407,7 +407,7 @@ void main() {
       expect(await e.cashBalance(), m('1000'));
       expect(await profit(), m('0'));
       final sum = await e.cashbox.summary(from, to);
-      expect((sum.invoiceCount, sum.voidCount), (0, 0));
+      expect(sum.sales.isEmpty, isTrue);
     });
 
     test('علبة موزعة على تشغيلتين ترجع علبة كاملة', () async {

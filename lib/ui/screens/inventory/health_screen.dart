@@ -9,6 +9,7 @@ import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/stock_service.dart';
 import '../../widgets/common.dart';
 import '../sales/invoice_detail_screen.dart';
+import 'medicine_detail_screen.dart';
 import 'medicine_form_screen.dart';
 
 /// يعرض سبب الربح بالسالب والكميات الغلط، ويصحّحها أو يفتح مكان تصحيحها.
@@ -127,7 +128,7 @@ class _HealthScreenState extends State<HealthScreen> {
           : r.ok
           ? const EmptyState(
               icon: Icons.check_circle_outline,
-              text: 'كل شيء سليم: لا مبيعات بخسارة ولا كميات بالسالب',
+              text: 'كل شيء سليم: لا مبيعات بخسارة ولا كميات بالسالب ولا باركود مكرر',
             )
           : ListView(
               padding: const EdgeInsets.all(12),
@@ -158,6 +159,21 @@ class _HealthScreenState extends State<HealthScreen> {
                     'كمية بالسالب (${r.negative.length})',
                     'افتح الدواء واكتب الموجود على الرف',
                     _some(r.negative, _card),
+                  ),
+                if (r.sameBarcode.isNotEmpty)
+                  _section(
+                    'نفس الباركود لأكثر من دواء (${r.sameBarcode.length})',
+                    'غالبًا أُضيف الدواء على جهازين. انقل الكمية لواحد منهم '
+                        'وأرشف الثاني، أو صحّح الباركود',
+                    _some(
+                      r.sameBarcode,
+                      (m) => ListTile(
+                        title: Text(m.tradeName),
+                        subtitle: Text('الباركود ${m.barcode}'),
+                        onTap: () =>
+                            _open(MedicineDetailScreen(medicineId: m.id)),
+                      ),
+                    ),
                   ),
                 if (r.batches.isNotEmpty)
                   _section(

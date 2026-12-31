@@ -168,7 +168,10 @@ List<pw.Widget> _table(ReportTable t) {
         child: pw.Text(
           text,
           textAlign: c.numeric ? pw.TextAlign.center : pw.TextAlign.right,
-          textDirection: pw.TextDirection.rtl,
+          // إشارة الناقص تبقى قبل الرقم.
+          textDirection: text.startsWith('-')
+              ? pw.TextDirection.ltr
+              : pw.TextDirection.rtl,
           style: pw.TextStyle(
             fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
           ),

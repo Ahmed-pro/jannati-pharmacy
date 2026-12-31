@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'period_sales.dart';
 import 'record_marks.dart';
 import 'user_names.dart';
 
@@ -58,12 +59,7 @@ class CashMovement {
 /// ملخص فترة: يفصل بين المبيعات والمحصّل والآجل والمصروفات والربح.
 class PeriodSummary {
   const PeriodSummary({
-    required this.invoiceCount,
-    required this.voidCount,
-    required this.grossSales,
-    required this.discounts,
-    required this.netSales,
-    required this.creditSales,
+    required this.sales,
     required this.saleCash,
     required this.saleElectronic,
     required this.collectionsCash,
@@ -71,24 +67,20 @@ class PeriodSummary {
     required this.cogs,
     required this.expenses,
     required this.salaries,
+    required this.damage,
     required this.purchasesPaid,
     required this.cashIn,
     required this.cashOut,
   });
 
-  /// فواتير أُنشئت في الفترة، وفواتير أُلغيت في الفترة.
-  final int invoiceCount;
-  final int voidCount;
-
-  /// قبل الخصم.
-  final Money grossSales;
-  final Money discounts;
+  /// عدد الفواتير ومبالغها، بنفس أرقام شاشة المبيعات والتقارير.
+  final PeriodSales sales;
 
   /// إجمالي المبيعات (بعد الخصم) لكل الطرق، بما فيها الآجل.
-  final Money netSales;
+  Money get netSales => sales.total;
 
   /// مبيعات آجلة (غير محصّلة).
-  final Money creditSales;
+  Money get creditSales => sales.byMethod['credit'] ?? const Money.zero();
 
   /// المحصّل من المبيعات نقدًا / إلكترونيًا (بعد خصم المرتجع بالإلغاء).
   final Money saleCash;
@@ -107,6 +99,9 @@ class PeriodSummary {
   /// استحقاقات الموظفين المحتسبة (بعد الخصومات والعكوس).
   final Money salaries;
 
+  /// تكلفة ما سُجل تلفًا في الفترة (تالف أو منتهي الصلاحية أو مكسور).
+  final Money damage;
+
   /// المدفوع للموردين (عند الشراء + دفعات لاحقة، بعد العكوس).
   final Money purchasesPaid;
 
@@ -117,7 +112,7 @@ class PeriodSummary {
   Money get collectedTotal =>
       saleCash + saleElectronic + collectionsCash + collectionsElectronic;
   Money get grossProfit => netSales - cogs;
-  Money get netProfit => grossProfit - expenses - salaries;
+  Money get netProfit => grossProfit - expenses - salaries - damage;
 }
 
 /// الصندوق: الرصيد، الإيداع والسحب، السجل، الملخص اليومي والشهري.
@@ -218,9 +213,15 @@ class CashboxService {
         '${userNameSql('p.created_by')} AS created_by_name FROM payments p '
         'LEFT JOIN payments o ON o.id = p.reverses_id '
         "WHERE p.method = 'cash' AND p.created_at >= ? AND p.created_at < ? "
+        'AND NOT ${salePaymentHiddenSql('p')} '
         'ORDER BY p.created_at DESC',
         variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
-        readsFrom: {db.payments, db.appUsers},
+        readsFrom: {
+          db.payments,
+          db.appUsers,
+          db.salesInvoiceVoids,
+          db.auditLog,
+        },
       )
       .watch()
       .map(
@@ -252,43 +253,12 @@ class CashboxService {
     final fromDate = _localDate(fromMs);
     final toDate = _localDate(toMs - 1);
 
-    // الفواتير تُحسب بتاريخ إنشائها، والإلغاء يُطرح بتاريخ الإلغاء،
-    // فلا تتغير تقارير الأيام السابقة بأثر رجعي.
-    const salesCols =
-        'COUNT(*) AS n, COALESCE(SUM(i.subtotal), 0) AS sub, '
-        'COALESCE(SUM(i.discount), 0) AS disc, COALESCE(SUM(i.total), 0) AS tot, '
-        "COALESCE(SUM(CASE WHEN i.payment_method = 'credit' THEN i.total END), 0) AS credit";
-    final created = await db
-        .customSelect(
-          'SELECT $salesCols FROM sales_invoices i '
-          'WHERE i.created_at >= ? AND i.created_at < ? '
-          'AND NOT ${saleHiddenSql('i.id')}',
-          variables: range,
-        )
-        .getSingle();
-    final voided = await db
-        .customSelect(
-          'SELECT $salesCols FROM sales_invoice_voids v '
-          'JOIN sales_invoices i ON i.id = v.invoice_id '
-          'WHERE v.created_at >= ? AND v.created_at < ? '
-          'AND NOT ${saleHiddenSql('i.id')}',
-          variables: range,
-        )
-        .getSingle();
-    Money diff(String col) =>
-        Money(created.read<int>(col) - voided.read<int>(col));
-
+    final sales = await periodSales(db, fromMs, toMs);
     final cogs = await db
         .customSelect(
-          'SELECT '
-          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
-          ' JOIN sales_invoices i ON i.id = l.invoice_id '
-          ' WHERE i.created_at >= ?1 AND i.created_at < ?2 '
-          ' AND NOT ${saleHiddenSql('i.id')}) - '
-          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
-          ' JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id '
-          ' WHERE v.created_at >= ?1 AND v.created_at < ?2 '
-          ' AND NOT ${saleHiddenSql('l.invoice_id')}) AS c',
+          'SELECT COALESCE(SUM(x.sg * ${lineCostSql('l')}), 0) AS c '
+          'FROM ($periodSalesSql) x '
+          'JOIN sales_invoice_lines l ON l.invoice_id = x.id',
           variables: range,
         )
         .getSingle();
@@ -303,6 +273,7 @@ class CashboxService {
           "SUM(CASE WHEN p.direction = 'out' THEN p.amount ELSE 0 END) AS gout "
           'FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id '
           'WHERE p.created_at >= ? AND p.created_at < ? '
+          'AND NOT ${salePaymentHiddenSql('p')} '
           'GROUP BY 1, 2',
           variables: range,
         )
@@ -356,13 +327,18 @@ class CashboxService {
         )
         .getSingle();
 
+    final damage = await db
+        .customSelect(
+          'SELECT COALESCE(SUM(-s.qty_delta * '
+          '${batchCostSql('s.batch_id', 's.unit_cost')}), 0) AS t '
+          "FROM stock_movements s WHERE s.type = 'damage' "
+          'AND s.created_at >= ? AND s.created_at < ?',
+          variables: range,
+        )
+        .getSingle();
+
     return PeriodSummary(
-      invoiceCount: created.read<int>('n'),
-      voidCount: voided.read<int>('n'),
-      grossSales: diff('sub'),
-      discounts: diff('disc'),
-      netSales: diff('tot'),
-      creditSales: diff('credit'),
+      sales: sales,
       saleCash: saleCash,
       saleElectronic: saleEl,
       collectionsCash: colCash,
@@ -370,6 +346,7 @@ class CashboxService {
       cogs: Money(cogs.read<int>('c')),
       expenses: Money(expenses.read<int>('t')),
       salaries: Money(salaries.read<int>('t')),
+      damage: Money(damage.read<int>('t')),
       purchasesPaid: purchasesPaid,
       cashIn: cashIn,
       cashOut: cashOut,
@@ -386,6 +363,7 @@ class CashboxService {
         db.payments,
         db.expenses,
         db.employeeLedger,
+        db.stockMovements,
         db.auditLog,
       ]),
     )) {

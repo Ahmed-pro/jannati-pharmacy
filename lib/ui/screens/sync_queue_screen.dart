@@ -168,7 +168,9 @@ class _ConflictTile extends StatelessWidget {
     final label = tableLabels[c.entityTable] ?? c.entityTable;
     final waiting = c.localPayload == waitingParentMarker;
     final badHash = c.localPayload == '"__bad_hash__"';
-    final master = masterTables.contains(c.entityTable) && !badHash;
+    final rejected = c.localPayload.startsWith(rejectedMarker);
+    final master =
+        masterTables.contains(c.entityTable) && !badHash && !rejected;
     final puller = s.syncRunner?.engine.puller;
     final canResolve =
         puller != null && can(ctx, Permission.reversePayments) && !waiting;
@@ -176,6 +178,8 @@ class _ConflictTile extends StatelessWidget {
         ? 'وصل قبل سجل مرتبط به، ويُطبّق تلقائيًا عند وصوله'
         : badHash
         ? 'سجل على الخادم لا تطابق بصمته محتواه، فلم يُطبّق'
+        : rejected
+        ? 'سجل من جهاز آخر لم يُقبل على هذا الجهاز، ولم يتغير شيء هنا'
         : master
         ? 'عُدّل على جهازين: اختر النسخة المعتمدة'
         : 'سجل مختلف بنفس المعرّف: لم يُستبدل شيء، النسختان محفوظتان';
@@ -225,7 +229,15 @@ class _ConflictTile extends StatelessWidget {
                     ),
                     child: const Text('اعتماد نسخة الجهاز الآخر'),
                   ),
-                ] else
+                ] else ...[
+                  if (rejected)
+                    TextButton(
+                      onPressed: () => act(
+                        () => puller.retryRejected(ctx, c.id),
+                        'حُفظ السجل على هذا الجهاز',
+                      ),
+                      child: const Text('إعادة المحاولة'),
+                    ),
                   TextButton(
                     onPressed: () => act(
                       () => puller.acknowledge(ctx, c.id),
@@ -233,6 +245,7 @@ class _ConflictTile extends StatelessWidget {
                     ),
                     child: const Text('تمت المراجعة'),
                   ),
+                ],
               ],
             ),
         ],

@@ -342,9 +342,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     final code = await scanBarcode(context, title: 'امسح باركود الصنف');
     if (code == null || !mounted) return;
     final s = AppScope.of(context);
-    final other = await s.medicines.findByBarcode(code);
+    final other = (await s.medicines.findByBarcode(code))
+        .where((m) => m.id != widget.existing?.id)
+        .firstOrNull;
     if (!mounted) return;
-    if (other != null && other.id != widget.existing?.id) {
+    if (other != null) {
       Sounds.instance.play(Sfx.error);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(

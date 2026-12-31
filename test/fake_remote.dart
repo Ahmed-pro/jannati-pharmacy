@@ -100,6 +100,9 @@ class FakeRemoteStore implements RemoteStore {
 
   int pulls = 0;
 
+  /// ما يحسبه Firestore من الحصة: كل سجل قراءة، والاستعلام الفارغ قراءة.
+  int reads = 0;
+
   @override
   Future<List<RemoteDoc>> pullChanges({
     PullCursor? after,
@@ -118,6 +121,8 @@ class FakeRemoteStore implements RemoteStore {
       );
     }
     list.sort((a, b) => a.cursor.isAfter(b.cursor) ? 1 : -1);
-    return list.take(limit).toList();
+    final page = list.take(limit).toList();
+    reads += page.isEmpty ? 1 : page.length;
+    return page;
   }
 }

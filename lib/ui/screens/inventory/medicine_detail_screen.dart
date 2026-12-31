@@ -281,12 +281,17 @@ class MedicineDetailScreen extends StatelessWidget {
   Future<void> _toggleArchive(BuildContext context, Medicine m) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
+    final left = (await s.medicines.stockOf(m.id)).totalQty;
+    if (!context.mounted) return;
     if (!await confirmDialog(
       context,
       title: m.archived ? 'إلغاء الأرشفة' : 'أرشفة الصنف',
       message: m.archived
           ? 'سيعود الصنف للظهور في البيع والبحث.'
-          : 'لن يظهر الصنف في البيع والبحث، وتبقى كل سجلاته محفوظة.',
+          : 'لن يظهر الصنف في البيع والبحث، وتبقى كل سجلاته محفوظة.'
+                '${left == 0 ? '' : '\n\nفيه الآن ${describeQty(left, m.saleUnits)}. '
+                          'لن تُحسب في تنبيهات الصلاحية ولا تقارير المخزون حتى '
+                          'تلغي الأرشفة.'}',
     )) {
       return;
     }

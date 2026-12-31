@@ -105,6 +105,9 @@ class AppDatabase extends _$AppDatabase {
         'CREATE INDEX IF NOT EXISTS ix_audit_entity '
         'ON audit_log(entity_id, action)',
       );
+      for (final stmt in barcodeStatements) {
+        await customStatement(stmt);
+      }
       // معرّف الجهاز يُنشأ مرة واحدة ولا يتغير. يجب أن يوجد قبل أي
       // كتابة لأن مُشغّلات طابور المزامنة تعتمد عليه.
       await customStatement(

@@ -231,6 +231,10 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// المبلغ السالب يُكتب من اليسار، وإلا تظهر إشارة الناقص بعد الرقم.
+TextDirection? amountDirection(String v) =>
+    v.startsWith('-') ? TextDirection.ltr : null;
+
 /// سطر "عنوان: قيمة".
 class InfoRow extends StatelessWidget {
   const InfoRow(
@@ -257,7 +261,7 @@ class InfoRow extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(label, style: style)),
-          Text(value, style: style),
+          Text(value, style: style, textDirection: amountDirection(value)),
         ],
       ),
     );

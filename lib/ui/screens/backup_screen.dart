@@ -58,13 +58,15 @@ class _BackupScreenState extends State<BackupScreen> {
   });
 
   Future<void> _share(File f) async {
-    await SharePlus.instance.share(
+    final db = AppScope.of(context).db;
+    final r = await SharePlus.instance.share(
       ShareParams(
         files: [XFile(f.path)],
         subject: 'نسخة احتياطية – $brandName',
         text: 'احفظ هذا الملف في مكان آمن خارج الجوال.',
       ),
     );
+    if (r.status != ShareResultStatus.dismissed) await _backups.markShared(db);
   }
 
   Future<void> _pickAndRestore() async {

@@ -115,13 +115,20 @@ void main() {
       expect(line(r, 'هامش الربح'), '32.7%');
       expect(line(r, 'المصروفات'), m('3').format());
       expect(line(r, 'صافي الربح'), m('13').format());
-      // ربح الأصناف قبل خصم الفاتورة (17) مع ملاحظة بالخصم.
+      // ربح الأصناف قبل الخصم، والخصم في سطر، فالمجموع كما في الأعلى.
+      expect(r.tables.single.rows.last, [
+        'خصومات الفواتير',
+        '',
+        '-1.00',
+        '',
+        '-1.00',
+      ]);
       expect(r.tables.single.footer, [
         'الإجمالي',
         '4',
-        '50.00',
+        '49.00',
         '33.00',
-        '17.00',
+        '16.00',
       ]);
       expect(r.notes.any((n) => n.contains('قبل خصومات الفواتير')), isTrue);
     });
@@ -133,7 +140,11 @@ void main() {
       final r = await reports.salesReport(today);
       // الفاتورة والإلغاء في نفس اليوم: الصافي ينقص 20.
       expect(line(r, 'صافي المبيعات'), m('29').format());
-      expect(r.tables.last.rows.where((row) => row.last == 'ملغاة').length, 1);
+      expect(r.tables.last.rows.where((row) => row.last == 'ملغاة (20.00)'), [
+        hasLength(7),
+      ]);
+      expect(line(r, 'عدد الفواتير'), '2');
+      expect(line(r, 'فواتير ملغاة (غير محسوبة)'), '1');
     });
 
     test('الصندوق: رصيد البداية والنهاية يطابق رصيد النقد الفعلي', () async {

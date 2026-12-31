@@ -146,10 +146,14 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     if (q.trim().isEmpty) return;
     final s = AppScope.of(context);
     final byCode = await s.medicines.findByBarcode(q);
-    if (byCode != null) {
-      final st = await s.medicines.stockOf(byCode.id);
+    if (byCode.length == 1) {
+      final st = await s.medicines.stockOf(byCode.single.id);
       if (!mounted) return;
       _add(st);
+      return;
+    }
+    if (byCode.isNotEmpty) {
+      if (mounted) _chooseSame(q);
       return;
     }
     final list = await s.medicines.searchStock(q, limit: 2);
@@ -162,16 +166,27 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     final code = await scanBarcode(context, title: 'امسح باركود الدواء');
     if (code == null || !mounted) return;
     final s = AppScope.of(context);
-    final m = await s.medicines.findByBarcode(code);
+    final found = await s.medicines.findByBarcode(code);
     if (!mounted) return;
-    if (m == null) {
+    if (found.length > 1) {
+      _chooseSame(code);
+      return;
+    }
+    if (found.isEmpty) {
       Sounds.instance.play(Sfx.error);
       _toast(
         'الباركود $code غير مسجل لأي صنف. ابحث بالاسم أو سجّله من المخزون.',
       );
       return;
     }
-    _add(await s.medicines.stockOf(m.id));
+    _add(await s.medicines.stockOf(found.single.id));
+  }
+
+  /// نفس الباركود لأكثر من دواء (أُضيف على جهازين): يختار البائع من النتائج.
+  void _chooseSame(String code) {
+    _search.text = code.trim();
+    _onQuery(code);
+    _toast('الباركود مسجل لأكثر من دواء. اختر الدواء من القائمة.');
   }
 
   /// [details]: ضغط على الدواء نفسه، فتُعرض تفاصيله دائمًا. المسح بالباركود

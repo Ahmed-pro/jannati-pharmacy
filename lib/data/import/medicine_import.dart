@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:drift/drift.dart' show CustomExpression;
+import 'package:drift/drift.dart' show CustomExpression, OrderingTerm;
 
 import '../../core/clock.dart';
 import '../../core/dates.dart';
@@ -88,7 +88,15 @@ class ImportRow {
     this.saleUnits,
     this.oldPrice,
     this.filePrice = const Money.zero(),
+    this.restored = false,
+    this.leftover,
   });
+
+  /// صنف كان مؤرشفًا: يرجع للبيع والمخزون مع كميته الجديدة.
+  final bool restored;
+
+  /// كمية بقيت فيه من قبل الأرشفة، أو null.
+  final String? leftover;
   final int rowNo;
   final MedicineInput input;
 
@@ -145,6 +153,7 @@ class ImportPlan {
   int get splitCount => rows.where((r) => r.split != null).length;
   List<ImportRow> get priceChanges =>
       rows.where((r) => r.priceChanged).toList();
+  List<ImportRow> get restored => rows.where((r) => r.restored).toList();
   int get existingCount => rows.length - newCount;
   int get totalQty => rows.fold(0, (a, r) => a + r.fileQty);
   Money get totalCost =>
@@ -208,20 +217,29 @@ class MedicineImporter {
 
     // صنف محذوف لا يُضاف له مخزون: يُسجل صنفًا جديدًا بنفس الاسم.
     final existing =
-        await (db.select(db.medicines)..where(
-              (t) => CustomExpression<bool>(
-                'NOT ${medicineDeletedSql('medicines.id')}',
-              ),
-            ))
+        await (db.select(db.medicines)
+              ..where(
+                (t) => CustomExpression<bool>(
+                  'NOT ${medicineDeletedSql('medicines.id')}',
+                ),
+              )
+              ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
             .get();
-    final byId = {for (final m in existing) m.id: m};
-    final byBarcode = {
-      for (final m in existing)
-        if ((m.barcode ?? '').isNotEmpty) m.barcode!: m.id,
-    };
-    final byName = {
-      for (final m in existing) m.tradeName.trim().toLowerCase(): m.id,
-    };
+    // المتاح للبيع أولى من المؤرشف، والأقدم أولى إن تكرر.
+    (Map<String, Medicine>, Map<String, Medicine>) index({
+      required bool archived,
+    }) {
+      final codes = <String, Medicine>{};
+      final names = <String, Medicine>{};
+      for (final m in existing.where((m) => m.archived == archived)) {
+        if (m.barcode case final code?) codes.putIfAbsent(code, () => m);
+        names.putIfAbsent(m.tradeName.trim().toLowerCase(), () => m);
+      }
+      return (codes, names);
+    }
+
+    final (byBarcode, byName) = index(archived: false);
+    final (archivedCode, archivedName) = index(archived: true);
     final seenNames = <String>{};
     final seenBarcodes = <String>{};
     final today = clock.todayLocal();
@@ -273,15 +291,21 @@ class MedicineImporter {
       if (barcode.isNotEmpty && !seenBarcodes.add(barcode)) {
         rowErrors.add('الباركود مكرر في الملف');
       }
-      final existingId = byBarcode[barcode] ?? byName[key];
-      if (barcode.isNotEmpty &&
-          byBarcode[barcode] != null &&
-          byName[key] != null &&
-          byBarcode[barcode] != byName[key]) {
+      final named = byName[key];
+      final coded = named != null && named.barcode == barcode
+          ? named
+          : byBarcode[barcode];
+      if (coded != null && named != null && coded.id != named.id) {
         rowErrors.add('الباركود لصنف آخر موجود');
       }
-
-      final old = byId[existingId];
+      final old = coded ?? named ?? archivedCode[barcode] ?? archivedName[key];
+      final restored = old != null && old.archived;
+      if (restored && byBarcode[old.barcode] != null) {
+        rowErrors.add(
+          'الصنف مؤرشف وباركوده مستعمل الآن لـ'
+          '«${byBarcode[old.barcode]!.tradeName}». غيّر باركود أحدهما أولًا',
+        );
+      }
       // ملف بلا نوع وحدة: السعر والكمية للعلبة إن كان الصنف مقسمًا أو في
       // الملف عدد شرائط أو حبات.
       final counts = [cell(10), cell(11), cell(14)].any((v) => v.isNotEmpty);
@@ -363,10 +387,13 @@ class MedicineImporter {
         errors.add('السطر $line: ${rowErrors.join('، ')}');
         continue;
       }
+      final left = restored ? (await meds.stockOf(old.id)).totalQty : 0;
       rows.add(
         ImportRow(
           rowNo: line,
-          existingId: existingId,
+          existingId: old?.id,
+          restored: restored,
+          leftover: left == 0 ? null : describeQty(left, old!.saleUnits),
           input: MedicineInput(
             tradeName: name,
             scientificName: cell(1).isEmpty ? null : cell(1),
@@ -420,6 +447,10 @@ class MedicineImporter {
       }
       for (final r in plan.rows) {
         final id = r.existingId ?? await meds.create(ctx, r.input);
+        if (r.restored) {
+          final m = await meds.get(id);
+          if (m.archived) await meds.setArchived(ctx, id, m.rev, false);
+        }
         if (r.split case final s?) {
           await stock.splitBox(
             ctx,

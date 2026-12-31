@@ -33,7 +33,8 @@ String _sqliteMessage(String m) {
     return 'تم تعديل هذه البيانات من مكان آخر. أعد فتح الشاشة وحاول مجددًا';
   }
   if (m.contains('REVERSAL_MISMATCH')) return 'قيد العكس لا يطابق القيد الأصلي';
-  if (m.contains('UNIQUE') && m.contains('barcode')) {
+  if (m.contains('BARCODE_TAKEN') ||
+      (m.contains('UNIQUE') && m.contains('barcode'))) {
     return 'هذا الباركود مستخدم لصنف آخر';
   }
   if (m.contains('UNIQUE') && m.contains('voids')) {

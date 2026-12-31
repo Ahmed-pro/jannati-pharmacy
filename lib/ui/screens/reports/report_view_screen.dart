@@ -212,7 +212,14 @@ class ReportBody extends StatelessWidget {
                   ],
                   rows: [
                     for (final row in table.rows)
-                      DataRow(cells: [for (final v in row) DataCell(Text(v))]),
+                      DataRow(
+                        cells: [
+                          for (final v in row)
+                            DataCell(
+                              Text(v, textDirection: amountDirection(v)),
+                            ),
+                        ],
+                      ),
                     if (table.footer != null)
                       DataRow(
                         color: WidgetStatePropertyAll(
@@ -223,6 +230,7 @@ class ReportBody extends StatelessWidget {
                             DataCell(
                               Text(
                                 v,
+                                textDirection: amountDirection(v),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                 ),

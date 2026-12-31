@@ -41,7 +41,7 @@ void main() {
       ),
     );
     expect((await repo.get(id)).unit, 'قارورة');
-    expect((await repo.findByBarcode('6291100000012'))?.id, id);
+    expect((await repo.findByBarcode('6291100000012')).single.id, id);
     await db.close();
   });
 

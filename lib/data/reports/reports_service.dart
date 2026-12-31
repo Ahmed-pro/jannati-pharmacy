@@ -11,6 +11,7 @@ import '../repo/customers_repo.dart';
 import '../repo/employees_service.dart';
 import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
+import '../repo/period_sales.dart';
 import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
 import '../repo/stock_service.dart';
@@ -123,8 +124,7 @@ class ReportsService {
 
   Future<Report> salesReport(ReportPeriod p) async {
     final s = await cashbox.summary(p.fromMs, p.toMs);
-
-    final byMethod = await _salesByMethod(p.fromMs, p.toMs);
+    final byMethod = s.sales.methods;
     final received = await _receivedByMethod(p.fromMs, p.toMs);
     final methods = [
       for (final m in saleMethods)
@@ -164,7 +164,7 @@ class ReportsService {
         ],
         footer: [
           'المجموع',
-          '${s.invoiceCount - s.voidCount}',
+          '${s.sales.count}',
           amountCell(s.netSales),
           '',
           amountCell(collected),
@@ -183,15 +183,24 @@ class ReportsService {
       ];
       final buckets = _buckets(p);
       final rows = <List<String>>[];
+      var count = 0;
       for (final (label, from, to) in buckets) {
-        final d = await cashbox.summary(from, to);
-        if (d.invoiceCount == 0 && d.voidCount == 0) continue;
-        final by = await _salesByMethod(from, to);
+        final d = await periodSales(db, from, to);
+        if (d.isEmpty) continue;
+        count += d.count;
         rows.add([
           label,
-          '${d.invoiceCount - d.voidCount}',
-          amountCell(d.netSales),
-          for (final m in used) amountCell(by[m]?.total ?? zero),
+          '${d.count}',
+          amountCell(d.total),
+          for (final m in used) amountCell(d.methods[m]?.total ?? zero),
+        ]);
+      }
+      // محسوبة في يومها، ومبلغها مطروح يوم إلغائها.
+      if (count > s.sales.count) {
+        rows.add([
+          'أُلغيت بعد يومها',
+          '-${count - s.sales.count}',
+          for (var i = 0; i <= used.length; i++) amountCell(zero),
         ]);
       }
       tables.add(
@@ -209,7 +218,7 @@ class ReportsService {
           rows: rows,
           footer: [
             'الإجمالي',
-            '${s.invoiceCount - s.voidCount}',
+            '${s.sales.count}',
             amountCell(s.netSales),
             for (final m in used) amountCell(byMethod[m]!.total),
           ],
@@ -217,7 +226,30 @@ class ReportsService {
       );
     }
 
-    final invoices = await sales.watchBetween(p.fromMs, p.toMs).first;
+    final invoices = await sales
+        .watchBetween(p.fromMs, p.toMs, withVoids: true)
+        .first;
+    // المبلغ كما يدخل في الصافي، فمجموع العمود هو صافي المبيعات.
+    List<String> row(InvoiceSummary i) {
+      final amount = i.countedIn(p.fromMs, p.toMs);
+      final at = amount.isNegative ? i.voidedAt! : i.invoice.createdAt;
+      return [
+        i.invoice.invoiceNo,
+        p.isSingleDay ? timeOf(at) : dateTimeOf(at),
+        i.sellerName ?? unknownUser,
+        i.customerName ?? '—',
+        methodLabel(i.invoice.paymentMethod),
+        amountCell(amount),
+        !i.voided
+            ? 'مرحّلة'
+            : amount.isNegative
+            ? 'إلغاء فاتورة ${localDateOf(i.invoice.createdAt)}'
+            : amount.isZero
+            ? 'ملغاة (${amountCell(i.total)})'
+            : 'أُلغيت ${localDateOf(i.voidedAt!)}',
+      ];
+    }
+
     final listed = invoices.take(maxListedInvoices).toList();
     tables.add(
       ReportTable(
@@ -231,19 +263,15 @@ class ReportsService {
           const ReportColumn('المبلغ ₪', numeric: true),
           const ReportColumn('الحالة'),
         ],
-        rows: [
-          for (final i in listed.reversed)
-            [
-              i.invoice.invoiceNo,
-              p.isSingleDay
-                  ? timeOf(i.invoice.createdAt)
-                  : dateTimeOf(i.invoice.createdAt),
-              i.sellerName ?? unknownUser,
-              i.customerName ?? '—',
-              methodLabel(i.invoice.paymentMethod),
-              amountCell(i.total),
-              i.voided ? 'ملغاة' : 'مرحّلة',
-            ],
+        rows: [for (final i in listed.reversed) row(i)],
+        footer: [
+          listed.length < invoices.length ? 'مجموع كل الفواتير' : 'المجموع',
+          '',
+          '',
+          '',
+          '',
+          amountCell(s.netSales),
+          '',
         ],
         emptyText: p.isSingleDay
             ? 'لا توجد فواتير في هذا اليوم.'
@@ -270,11 +298,16 @@ class ReportsService {
           ),
       ],
       summary: [
-        ReportLine('عدد الفواتير', '${s.invoiceCount}'),
-        if (s.voidCount > 0)
-          ReportLine('فواتير أُلغيت في الفترة', '${s.voidCount}'),
-        ReportLine('إجمالي المبيعات قبل الخصم', s.grossSales.format()),
-        ReportLine('الخصومات', s.discounts.format()),
+        ReportLine('عدد الفواتير', '${s.sales.count}'),
+        if (s.sales.voided > 0)
+          ReportLine('فواتير ملغاة (غير محسوبة)', '${s.sales.voided}'),
+        ReportLine('إجمالي المبيعات قبل الخصم', s.sales.gross.format()),
+        ReportLine('الخصومات', s.sales.discounts.format()),
+        if (s.sales.earlierVoids > 0)
+          ReportLine(
+            'إلغاء فواتير سابقة (${s.sales.earlierVoids})',
+            (-s.sales.earlierVoided).format(),
+          ),
         ReportLine('صافي المبيعات', s.netSales.format(), emphasis: true),
         ReportLine('محصّل نقدًا', s.saleCash.format()),
         ReportLine('محصّل إلكترونيًا', s.saleElectronic.format()),
@@ -289,42 +322,15 @@ class ReportsService {
         if (invoices.length > listed.length)
           'القائمة تعرض آخر ${listed.length} فاتورة من ${invoices.length}؛ '
               'اختر فترة أقصر لعرض الباقي. المجاميع تشمل كل الفواتير.',
-        'الفاتورة تُحسب بتاريخ إنشائها، والفاتورة الملغاة تُطرح بتاريخ إلغائها، '
-            'فلا تتغير أرقام الأيام السابقة.',
+        'الفاتورة تُحسب يوم تسجيلها، والإلغاء يُطرح يوم الإلغاء. الفاتورة '
+            'المحذوفة لا تُحسب أبدًا.',
         'تعديل فاتورة أو تسجيل فاتورة قديمة يُحسب في يوم البيع نفسه.',
+        'هذه نفس أرقام شاشة «فواتير البيع» والرئيسية والصندوق.',
         'المبيعات الآجلة لا تدخل الصندوق حتى تُحصّل.',
         '«الواصل» = المبيعات بهذه الطريقة + الديون المحصّلة بها − المردود '
             'للزبائن. قارنه بكشف المحفظة أو البنك.',
       ],
     );
-  }
-
-  /// صافي مبيعات كل طريقة دفع: الفاتورة بتاريخ إنشائها، والإلغاء يُطرح
-  /// بتاريخه (نفس قاعدة ملخص الصندوق).
-  Future<Map<String, ({int count, Money total})>> _salesByMethod(
-    int fromMs,
-    int toMs,
-  ) async {
-    final rows = await db
-        .customSelect(
-          'SELECT payment_method AS m, SUM(sg) AS n, SUM(sg * total) AS t FROM ('
-          ' SELECT i.payment_method, i.total, 1 AS sg FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
-          ' UNION ALL'
-          ' SELECT i.payment_method, i.total, -1 FROM sales_invoice_voids v'
-          '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
-          ') GROUP BY payment_method',
-          variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
-        )
-        .get();
-    return {
-      for (final r in rows)
-        r.read<String>('m'): (
-          count: r.read<int>('n'),
-          total: Money(r.read<int>('t')),
-        ),
-    };
   }
 
   /// ما وصل فعلًا من الزبائن بكل طريقة (العكس يُنسب لغرض الدفعة الأصلية).
@@ -339,7 +345,8 @@ class ReportsService {
           'FROM (SELECT p.method AS m, COALESCE(o.purpose, p.purpose) AS purpose, '
           " CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END AS amt"
           ' FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id'
-          ' WHERE p.created_at >= ?1 AND p.created_at < ?2) '
+          ' WHERE p.created_at >= ?1 AND p.created_at < ?2'
+          ' AND NOT ${salePaymentHiddenSql('p')}) '
           "WHERE purpose IN ('sale', 'debt_collection') GROUP BY m",
           variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         )
@@ -353,26 +360,18 @@ class ReportsService {
     };
   }
 
-  /// مبيعات كل موظف. الإلغاء يُطرح من البائع الأصلي بتاريخ الإلغاء، مثل
-  /// بقية أرقام التقرير، فيتطابق المجموع مع صافي المبيعات.
+  /// مبيعات كل موظف. الإلغاء يُطرح من البائع الأصلي يوم الإلغاء.
   Future<ReportTable> _salesByEmployee(ReportPeriod p) async {
     String sumOf(String cond) =>
         'COALESCE(SUM(CASE WHEN $cond THEN sg * total END), 0)';
     final rows = await db
         .customSelect(
-          'SELECT ${userNameSql('x.created_by')} AS name, SUM(sg) AS n, '
+          'SELECT ${userNameSql('x.created_by')} AS name, SUM(n) AS n, '
           'SUM(sg * total) AS t, '
           "${sumOf("payment_method = 'cash'")} AS cash, "
-          "${sumOf("payment_method = 'credit'")} AS credit FROM ("
-          ' SELECT i.created_by, i.payment_method, i.total, 1 AS sg'
-          '  FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
-          ' UNION ALL'
-          ' SELECT i.created_by, i.payment_method, i.total, -1'
-          '  FROM sales_invoice_voids v'
-          '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
-          ') x GROUP BY x.created_by ORDER BY t DESC',
+          "${sumOf("payment_method = 'credit'")} AS credit "
+          'FROM ($periodSalesSql) x GROUP BY x.created_by '
+          'HAVING SUM(n) <> 0 OR SUM(sg * total) <> 0 ORDER BY t DESC',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
         .get();
@@ -461,17 +460,12 @@ class ReportsService {
     final s = await cashbox.summary(p.fromMs, p.toMs);
     final items = await db
         .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, SUM(sg * x.qty) AS q, SUM(sg * x.line_total) AS sales, '
-          'SUM(sg * x.cost) AS cost FROM ('
-          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')} AS cost, 1 AS sg'
-          '  FROM sales_invoice_lines l JOIN sales_invoices i ON i.id = l.invoice_id'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
-          ' UNION ALL'
-          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')}, -1'
-          '  FROM sales_invoice_lines l JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('l.invoice_id')}'
-          ') x JOIN medicines m ON m.id = x.medicine_id '
-          'GROUP BY x.medicine_id HAVING q <> 0 OR sales <> 0 '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, '
+          'SUM(x.sg * l.qty) AS q, SUM(x.sg * l.line_total) AS sales, '
+          'SUM(x.sg * ${lineCostSql('l')}) AS cost FROM ($periodSalesSql) x '
+          'JOIN sales_invoice_lines l ON l.invoice_id = x.id '
+          'JOIN medicines m ON m.id = l.medicine_id '
+          'GROUP BY l.medicine_id HAVING q <> 0 OR sales <> 0 OR cost <> 0 '
           'ORDER BY (sales - cost) DESC, m.trade_name',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
@@ -496,6 +490,18 @@ class ReportsService {
         amountCell(sa - c),
       ]);
     }
+    // الفرق بين مجموع الأسطر وصافي الفواتير هو خصم الفاتورة كلها.
+    final discounts = sales - s.netSales;
+    if (!discounts.isZero) {
+      sales = s.netSales;
+      rows.add([
+        'خصومات الفواتير',
+        '',
+        amountCell(-discounts),
+        '',
+        amountCell(-discounts),
+      ]);
+    }
 
     return Report(
       title: 'تقرير الأرباح',
@@ -508,6 +514,7 @@ class ReportsService {
         ReportLine('هامش الربح', percent(s.grossProfit, s.netSales)),
         ReportLine('المصروفات', s.expenses.format()),
         ReportLine('الرواتب (المستحقات − الخصومات)', s.salaries.format()),
+        ReportLine('التالف والمنتهي (المسجل تلفًا)', s.damage.format()),
         ReportLine('صافي الربح', s.netProfit.format(), emphasis: true),
       ],
       tables: [
@@ -532,9 +539,9 @@ class ReportsService {
       ],
       notes: [
         'التكلفة هي سعر شراء التشغيلة التي صُرفت فعلًا لكل فاتورة.',
-        if (!s.discounts.isZero)
-          'ربح الأصناف محسوب قبل خصومات الفواتير (${s.discounts.format()})، '
-              'وصافي الربح أعلاه بعدها.',
+        if (!discounts.isZero)
+          'ربح كل صنف قبل خصومات الفواتير، والخصومات في سطر وحدها.',
+        'الدواء المنتهي يُخصم من الربح يوم تسجيله «تلف» من شاشة الصنف.',
         'السلف ودفعات الرواتب حركات نقدية وليست مصروفًا إضافيًا؛ '
             'المصروف هو الراتب المستحق.',
       ],
@@ -908,7 +915,8 @@ class ReportsService {
           'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, '
           '${batchCostSql('v.batch_id', 'v.unit_cost')} AS unit_cost '
           'FROM v_batch_stock v JOIN medicines m ON m.id = v.medicine_id '
-          'WHERE v.qty > 0 AND $where ORDER BY v.expiry_date, m.trade_name',
+          'WHERE m.archived = 0 AND v.qty > 0 AND $where '
+          'ORDER BY v.expiry_date, m.trade_name',
           variables: [for (final a in args) Variable.withString(a)],
         )
         .get();
@@ -1163,7 +1171,8 @@ class ReportsService {
       (await db
               .customSelect(
                 "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS b "
-                "FROM payments WHERE method = 'cash' AND created_at < ?",
+                "FROM payments p WHERE method = 'cash' AND created_at < ? "
+                'AND NOT ${salePaymentHiddenSql('p')}',
                 variables: [Variable.withInt(p.fromMs)],
               )
               .getSingle())
@@ -1198,8 +1207,9 @@ class ReportsService {
     final el = await db
         .customSelect(
           "SELECT method AS m, SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END) AS i, "
-          "SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END) AS o FROM payments "
+          "SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END) AS o FROM payments p "
           "WHERE method <> 'cash' AND created_at >= ? AND created_at < ? "
+          'AND NOT ${salePaymentHiddenSql('p')} '
           'GROUP BY method ORDER BY method',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )

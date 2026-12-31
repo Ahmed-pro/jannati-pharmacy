@@ -7,8 +7,10 @@ import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/medicines_repo.dart';
+import '../../data/repo/period_sales.dart';
 import '../../data/repo/sales_service.dart';
 import '../sections.dart';
+import '../widgets/common.dart';
 import '../widgets/sync_status_card.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -25,14 +27,16 @@ class DashboardScreen extends StatelessWidget {
     final tiles = Section.values
         .where((x) => x != Section.dashboard && sectionAllowed(x, ctx))
         .toList(growable: false);
-    final (from, to) = dayRangeMs(DateTime.now());
+    final day = DateTime.parse(TodayScope.of(context));
+    final (from, to) = dayRangeMs(day);
     final c = context.appColors;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        StreamBuilder<DaySummary>(
+        StreamBuilder<PeriodSales>(
           stream: s.sales.watchSummary(from, to),
           builder: (context, snap) => _Hero(
+            day: day,
             greeting: 'أهلًا ${user.displayName}',
             summary: snap.data,
             onSell: can(ctx, Permission.sell)
@@ -274,16 +278,21 @@ class _SectionTile extends StatelessWidget {
 
 /// بطاقة الترحيب بتدرج الهوية: مبيعات اليوم وزر البيع.
 class _Hero extends StatelessWidget {
-  const _Hero({required this.greeting, required this.summary, this.onSell});
+  const _Hero({
+    required this.day,
+    required this.greeting,
+    required this.summary,
+    this.onSell,
+  });
+  final DateTime day;
   final String greeting;
-  final DaySummary? summary;
+  final PeriodSales? summary;
   final VoidCallback? onSell;
 
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
     final t = Theme.of(context).textTheme;
-    final now = DateTime.now();
     const months = [
       'كانون الثاني',
       'شباط',
@@ -354,7 +363,7 @@ class _Hero extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${now.day} ${months[now.month - 1]} ${now.year}',
+                  '${day.day} ${months[day.month - 1]} ${day.year}',
                   style: t.bodyMedium?.copyWith(
                     color: Colors.white.withValues(alpha: 0.8),
                   ),
@@ -376,6 +385,9 @@ class _Hero extends StatelessWidget {
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
                           summary?.total.format() ?? '—',
+                          textDirection: amountDirection(
+                            summary?.total.format() ?? '',
+                          ),
                           style: t.headlineMedium?.copyWith(
                             color: Colors.white,
                             fontWeight: FontWeight.w800,
@@ -404,6 +416,14 @@ class _Hero extends StatelessWidget {
                     ),
                   ],
                 ),
+                if (summary case final x? when x.earlierVoids > 0)
+                  Text(
+                    'بعد طرح فواتير سابقة أُلغيت اليوم: '
+                    '${x.earlierVoided.format()}',
+                    style: t.bodySmall?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.85),
+                    ),
+                  ),
                 if (onSell != null) ...[
                   const SizedBox(height: 18),
                   FilledButton.icon(
