@@ -25,8 +25,11 @@ class PurchaseLineInput {
     required this.qty,
     required this.unitCost,
     this.saleUnits,
+    this.batchId,
   });
 
+  /// عند تعديل فاتورة: التشغيلة التي أنشأها هذا السطر قبل التعديل.
+  final String? batchId;
   final String medicineId;
   final String batchNo;
 
@@ -41,6 +44,16 @@ class PurchaseLineInput {
   final List<SaleUnit>? saleUnits;
 
   Money get total => unitCost.times(qty);
+
+  PurchaseLineInput forBatch(String? batchId) => PurchaseLineInput(
+    medicineId: medicineId,
+    batchNo: batchNo,
+    expiryInput: expiryInput,
+    qty: qty,
+    unitCost: unitCost,
+    saleUnits: saleUnits,
+    batchId: batchId,
+  );
 }
 
 class PurchaseDraft {
@@ -74,6 +87,7 @@ class PurchaseSummary {
     required this.supplierName,
     required this.paid,
     required this.voided,
+    this.edited = false,
     this.createdByName,
     this.voidedByName,
   });
@@ -85,6 +99,9 @@ class PurchaseSummary {
   final String supplierName;
   final Money paid;
   final bool voided;
+
+  /// حلّت محلها نسخة معدّلة (إلغاؤها جزء من التعديل).
+  final bool edited;
   Money get total => Money(invoice.total);
   Money get remaining => voided ? const Money.zero() : total - paid;
 }
@@ -104,6 +121,25 @@ class PurchaseLineView {
   final String medicineName;
   final String batchNo;
   final String expiry;
+}
+
+/// سطر فاتورة محفوظة جاهز للتعديل.
+class PurchaseEditLine {
+  const PurchaseEditLine({
+    required this.line,
+    required this.medicine,
+    required this.batch,
+    required this.locked,
+  });
+  final PurchaseInvoiceLine line;
+  final MedicineStock medicine;
+  final BatchStock batch;
+
+  /// قُسمت علبة الصنف بعد الفاتورة: يبقى السطر كما هو.
+  final bool locked;
+
+  /// ما خرج من كمية السطر (بيع أو تلف أو تسوية).
+  int get used => line.qty - batch.qty;
 }
 
 /// فواتير الشراء: ترحيل الفاتورة يُنشئ التشغيلات وحركات الدخول والدفعة
@@ -126,8 +162,13 @@ class PurchasesService {
       )..where((t) => t.id.equals(id))).getSingleOrNull()) !=
       null;
 
-  Future<String> post(SessionContext ctx, PurchaseDraft d) async {
-    requirePermission(ctx, Permission.managePurchases);
+  /// يفحص المسودة ويعيد أسطرها مع تواريخ الصلاحية، وتاريخ الفاتورة.
+  /// [oldExpiry] صلاحية تشغيلات الفاتورة قبل تعديلها: ما انتهى بعد الشراء
+  /// يبقى مقبولًا كما كان.
+  (List<(PurchaseLineInput, String)>, String) _check(
+    PurchaseDraft d, {
+    Map<String, String> oldExpiry = const {},
+  }) {
     if (d.lines.isEmpty) {
       throw const BusinessException('أضف صنفًا واحدًا على الأقل');
     }
@@ -149,7 +190,7 @@ class PurchasesService {
       if (exp == null) {
         throw BusinessException('تاريخ صلاحية غير صحيح: ${l.expiryInput}');
       }
-      if (exp.compareTo(today) < 0) {
+      if (exp.compareTo(today) < 0 && oldExpiry[l.batchId] != exp) {
         throw BusinessException('لا يمكن شراء دواء منتهي الصلاحية ($exp)');
       }
       parsed.add((l, exp));
@@ -164,28 +205,18 @@ class PurchasesService {
     if (d.paidAmount.isPositive && !paidMethods.contains(d.paidMethod)) {
       throw const BusinessException('اختر طريقة الدفع');
     }
+    return (parsed, invoiceDate);
+  }
 
+  Future<String> post(SessionContext ctx, PurchaseDraft d) async {
+    requirePermission(ctx, Permission.managePurchases);
+    final (parsed, invoiceDate) = _check(d);
     return db.transaction(() async {
       // منع التكرار: نفس المسودة لا تُرحّل مرتين.
       if (await exists(d.id)) return d.id;
       if (d.paidMethod == 'cash') await ensureCashAvailable(db, d.paidAmount);
       final now = clock.nowMs();
-      await db
-          .into(db.purchaseInvoices)
-          .insert(
-            PurchaseInvoicesCompanion.insert(
-              id: d.id,
-              createdAt: now,
-              createdBy: ctx.userId,
-              deviceId: ctx.deviceId,
-              supplierId: d.supplierId,
-              supplierInvoiceNo: Value(clean(d.supplierInvoiceNo)),
-              invoiceDate: invoiceDate,
-              subtotal: total.agorot,
-              total: total.agorot,
-              note: Value(clean(d.note)),
-            ),
-          );
+      await _insertHeader(ctx, d, invoiceDate, now);
       var lineNo = 0;
       for (final (l, exp) in parsed) {
         lineNo++;
@@ -202,66 +233,412 @@ class PurchasesService {
           unitCost: l.unitCost,
           saleUnits: own,
         );
-        final lineId = newId();
-        await db
-            .into(db.purchaseInvoiceLines)
-            .insert(
-              PurchaseInvoiceLinesCompanion.insert(
-                id: lineId,
-                createdAt: now,
-                createdBy: ctx.userId,
-                deviceId: ctx.deviceId,
-                purchaseInvoiceId: d.id,
-                lineNo: lineNo,
-                medicineId: l.medicineId,
-                batchId: batchId,
-                qty: l.qty,
-                unitCost: l.unitCost.agorot,
-                lineTotal: l.total.agorot,
-              ),
-            );
-        await stock.insertMovement(
-          ctx,
-          medicineId: l.medicineId,
-          batchId: batchId,
-          type: 'purchase',
-          qtyDelta: l.qty,
-          unitCost: l.unitCost,
-          sourceTable: 'purchase_invoices',
-          sourceId: d.id,
-        );
+        await _insertLine(ctx, d.id, lineNo, l, batchId, now);
         await medicines.updateLastCost(ctx, l.medicineId, l.unitCost);
       }
-      if (d.paidAmount.isPositive) {
-        await db
-            .into(db.payments)
-            .insert(
-              PaymentsCompanion.insert(
-                id: newId(),
-                createdAt: now,
-                createdBy: ctx.userId,
-                deviceId: ctx.deviceId,
-                direction: 'out',
-                method: d.paidMethod,
-                amount: d.paidAmount.agorot,
-                partyType: 'supplier',
-                partyId: Value(d.supplierId),
-                purpose: 'purchase',
-                sourceTable: const Value('purchase_invoices'),
-                sourceId: Value(d.id),
-                confirmedAt: Value(d.paidMethod == 'cash' ? null : now),
-              ),
-            );
-      }
+      await _insertPayment(ctx, d, now);
       await audit.log(
         ctx,
         'purchase_post',
         entityTable: 'purchase_invoices',
         entityId: d.id,
-        details: {'total': total.agorot, 'paid': d.paidAmount.agorot},
+        details: {'total': d.total.agorot, 'paid': d.paidAmount.agorot},
       );
       return d.id;
     });
+  }
+
+  Future<void> _insertHeader(
+    SessionContext ctx,
+    PurchaseDraft d,
+    String invoiceDate,
+    int now,
+  ) => db
+      .into(db.purchaseInvoices)
+      .insert(
+        PurchaseInvoicesCompanion.insert(
+          id: d.id,
+          createdAt: now,
+          createdBy: ctx.userId,
+          deviceId: ctx.deviceId,
+          supplierId: d.supplierId,
+          supplierInvoiceNo: Value(clean(d.supplierInvoiceNo)),
+          invoiceDate: invoiceDate,
+          subtotal: d.total.agorot,
+          total: d.total.agorot,
+          note: Value(clean(d.note)),
+        ),
+      );
+
+  /// بند الفاتورة وحركة دخوله.
+  Future<void> _insertLine(
+    SessionContext ctx,
+    String invoiceId,
+    int lineNo,
+    PurchaseLineInput l,
+    String batchId,
+    int now,
+  ) async {
+    await db
+        .into(db.purchaseInvoiceLines)
+        .insert(
+          PurchaseInvoiceLinesCompanion.insert(
+            id: newId(),
+            createdAt: now,
+            createdBy: ctx.userId,
+            deviceId: ctx.deviceId,
+            purchaseInvoiceId: invoiceId,
+            lineNo: lineNo,
+            medicineId: l.medicineId,
+            batchId: batchId,
+            qty: l.qty,
+            unitCost: l.unitCost.agorot,
+            lineTotal: l.total.agorot,
+          ),
+        );
+    await stock.insertMovement(
+      ctx,
+      medicineId: l.medicineId,
+      batchId: batchId,
+      type: 'purchase',
+      qtyDelta: l.qty,
+      unitCost: l.unitCost,
+      sourceTable: 'purchase_invoices',
+      sourceId: invoiceId,
+    );
+  }
+
+  Future<void> _insertPayment(
+    SessionContext ctx,
+    PurchaseDraft d,
+    int now,
+  ) async {
+    if (!d.paidAmount.isPositive) return;
+    await db
+        .into(db.payments)
+        .insert(
+          PaymentsCompanion.insert(
+            id: newId(),
+            createdAt: now,
+            createdBy: ctx.userId,
+            deviceId: ctx.deviceId,
+            direction: 'out',
+            method: d.paidMethod,
+            amount: d.paidAmount.agorot,
+            partyType: 'supplier',
+            partyId: Value(d.supplierId),
+            purpose: 'purchase',
+            sourceTable: const Value('purchase_invoices'),
+            sourceId: Value(d.id),
+            confirmedAt: Value(d.paidMethod == 'cash' ? null : now),
+          ),
+        );
+  }
+
+  /// سبب الإلغاء المحفوظ مع الفاتورة التي حلّت محلها نسخة معدّلة.
+  static const editReason = 'تعديل الفاتورة';
+  static const _editNote = 'تعديل فاتورة شراء';
+
+  /// أسطر فاتورة محفوظة كما تحتاجها شاشة التعديل.
+  Future<List<PurchaseEditLine>> editLines(String invoiceId) async {
+    final moves = await _purchaseMoves(invoiceId);
+    final out = <PurchaseEditLine>[];
+    for (final l in await _linesOf(invoiceId)) {
+      final med = await medicines.stockOf(l.medicineId);
+      out.add(
+        PurchaseEditLine(
+          line: l,
+          medicine: med,
+          batch: (await medicines.batches(l.medicineId))
+              .firstWhere((b) => b.batchId == l.batchId),
+          locked: await stock.splitSince(moves[l.batchId]!),
+        ),
+      );
+    }
+    return out;
+  }
+
+  /// طريقة ومبلغ الدفعة المسجلة مع الفاتورة، أو null.
+  Future<Payment?> paymentOf(String invoiceId) =>
+      (db.select(db.payments)
+            ..where(
+              (t) =>
+                  t.sourceTable.equals('purchase_invoices') &
+                  t.sourceId.equals(invoiceId) &
+                  t.purpose.equals('purchase'),
+            )
+            ..limit(1))
+          .getSingleOrNull();
+
+  Future<List<PurchaseInvoiceLine>> _linesOf(String invoiceId) =>
+      (db.select(db.purchaseInvoiceLines)
+            ..where((t) => t.purchaseInvoiceId.equals(invoiceId))
+            ..orderBy([(t) => OrderingTerm.asc(t.lineNo)]))
+          .get();
+
+  /// حركات دخول الفاتورة حسب التشغيلة (لكل سطر تشغيلته).
+  Future<Map<String, StockMovement>> _purchaseMoves(String invoiceId) async => {
+    for (final m
+        in await (db.select(db.stockMovements)..where(
+              (t) =>
+                  t.sourceTable.equals('purchase_invoices') &
+                  t.sourceId.equals(invoiceId) &
+                  t.type.equals('purchase'),
+            ))
+            .get())
+      m.batchId: m,
+  };
+
+  /// تعديل فاتورة محفوظة. السجلات ثابتة، فتُسجل نسخة جديدة بمعرّف [d] وتُلغى
+  /// القديمة وتُعكس دفعتها، في معاملة واحدة. يعيد معرّف النسخة الجديدة.
+  ///
+  /// سطر لم يتغير فيه غير الكمية يبقى على تشغيلته. وما تغيرت تكلفته أو
+  /// صلاحيته أو سعره ينتقل لتشغيلة جديدة ومعه ما بيع منه، فتبقى الكمية على
+  /// الرف صحيحة، وتبقى أرباح المبيعات السابقة كما سُجلت.
+  Future<String> edit(
+    SessionContext ctx,
+    String invoiceId,
+    PurchaseDraft d,
+  ) async {
+    requirePermission(ctx, Permission.managePurchases);
+    requirePermission(ctx, Permission.voidInvoices);
+    return db.transaction(() async {
+      if (await exists(d.id)) return d.id;
+      final gone = await (db.select(
+        db.purchaseInvoiceVoids,
+      )..where((t) => t.purchaseInvoiceId.equals(invoiceId))).getSingleOrNull();
+      if (gone != null) {
+        throw const BusinessException(
+          'هذه الفاتورة أُلغيت أو عُدّلت من قبل. افتحها من جديد',
+        );
+      }
+      final moves = await _purchaseMoves(invoiceId);
+      final old = {
+        for (final m in moves.values)
+          m.batchId: (await medicines.batches(m.medicineId))
+              .firstWhere((b) => b.batchId == m.batchId),
+      };
+      int used(String batchId) => moves[batchId]!.qtyDelta - old[batchId]!.qty;
+      // أصناف قُسمت علبتها (أو صُححت صلاحيتها) بعد الفاتورة.
+      final paths = {
+        for (final id in moves.keys)
+          if (await stock.splitSince(moves[id]!)) id: await stock.pathOf(id),
+      };
+      final (parsed, invoiceDate) = _check(
+        d,
+        oldExpiry: {for (final b in old.values) b.batchId: b.expiryDate},
+      );
+      final now = clock.nowMs();
+      await _insertHeader(ctx, d, invoiceDate, now);
+
+      // 1) أي سطر يبقى على تشغيلته؟
+      final left = {...old};
+      final plan = <(PurchaseLineInput, String, BatchStock?, bool)>[];
+      for (final (l, exp) in parsed) {
+        final b = old[l.batchId]?.medicineId == l.medicineId
+            ? left.remove(l.batchId)
+            : null;
+        final keep =
+            b != null &&
+            b.batchNo == l.batchNo.trim() &&
+            b.expiryDate == exp &&
+            b.enteredCost == l.unitCost &&
+            l.saleUnits == null &&
+            (l.qty == moves[b.batchId]!.qtyDelta || l.qty >= used(b.batchId));
+        if (b != null && paths[b.batchId] != null) {
+          if (!keep || l.qty != moves[b.batchId]!.qtyDelta) {
+            throw BusinessException(
+              '"${(await medicines.get(l.medicineId)).tradeName}" قُسمت علبته '
+              'بعد هذه الفاتورة. لتغييره احذفه من الفاتورة وأضفه من جديد',
+            );
+          }
+        }
+        plan.add((l, exp, b, keep));
+      }
+
+      // 2) ما تغيّر أو حُذف يخرج من تشغيلته. ما بيع منه ينتقل للجديدة.
+      final sold = <String, int>{};
+      for (final b in [
+        ...left.values,
+        for (final (_, _, b, keep) in plan)
+          if (b != null && !keep) b,
+      ]) {
+        final path = paths[b.batchId];
+        if (path != null) {
+          final n = await _takeOut(ctx, moves[b.batchId]!, path);
+          if (n > 0) {
+            sold.update(b.medicineId, (v) => v + n, ifAbsent: () => n);
+          }
+          continue;
+        }
+        final n = used(b.batchId);
+        final replaced = parsed.any((x) => x.$1.medicineId == b.medicineId);
+        if (n > 0 || (n < 0 && replaced)) {
+          await stock.insertMovement(
+            ctx,
+            medicineId: b.medicineId,
+            batchId: b.batchId,
+            type: 'adjustment',
+            qtyDelta: n,
+            unitCost: b.unitCost,
+            note: _editNote,
+          );
+          sold.update(b.medicineId, (v) => v + n, ifAbsent: () => n);
+        }
+        await stock.reverseMovement(ctx, moves[b.batchId]!, _editNote);
+      }
+
+      // 3) أسطر النسخة الجديدة.
+      final fresh = <(String medicine, String batch, Money cost, int free)>[];
+      for (final (i, (l, exp, b, keep)) in plan.indexed) {
+        final String batchId;
+        if (keep) {
+          batchId = b!.batchId;
+        } else if (b != null && l.saleUnits == null) {
+          // نفس البضاعة بتصحيح: تبقى بترتيبها وسعر بيعها.
+          batchId = await stock.insertBatch(
+            ctx,
+            medicineId: l.medicineId,
+            batchNo: l.batchNo.trim(),
+            expiryDate: exp,
+            unitCost: l.unitCost,
+            saleUnits: b.saleUnits,
+            createdAt: b.createdAt,
+          );
+        } else {
+          batchId = await stock.insertBatch(
+            ctx,
+            medicineId: l.medicineId,
+            batchNo: l.batchNo.trim(),
+            expiryDate: exp,
+            unitCost: l.unitCost,
+            saleUnits: await stock.priceForNewStock(
+              ctx,
+              l.medicineId,
+              l.saleUnits,
+            ),
+          );
+        }
+        await _insertLine(ctx, d.id, i + 1, l, batchId, now);
+        var free = l.qty;
+        if (keep) {
+          await stock.reverseMovement(ctx, moves[batchId]!, _editNote);
+          free = l.qty - used(batchId);
+        }
+        fresh.add((l.medicineId, batchId, l.unitCost, free));
+        if ((b == null || b.enteredCost != l.unitCost) &&
+            !await _boughtLater(l.medicineId, invoiceId, invoiceDate)) {
+          await medicines.updateLastCost(ctx, l.medicineId, l.unitCost);
+        }
+      }
+
+      // 4) ما بيع من الكمية القديمة يُخصم من الجديدة.
+      for (final MapEntry(key: medicineId, value: total) in sold.entries) {
+        var n = total;
+        for (final (m, batchId, cost, free) in fresh) {
+          if (m != medicineId || n == 0) continue;
+          final take = n < 0 || n < free ? n : free;
+          if (take == 0) continue;
+          await stock.insertMovement(
+            ctx,
+            medicineId: medicineId,
+            batchId: batchId,
+            type: 'adjustment',
+            qtyDelta: -take,
+            unitCost: cost,
+            note: _editNote,
+          );
+          n -= take;
+        }
+        if (n > 0) {
+          final med = await medicines.get(medicineId);
+          throw BusinessException(
+            'بيع أو صُرف ${describeQty(total, med.saleUnits)} من '
+            '"${med.tradeName}"، والكمية بعد التعديل لا تكفيها',
+          );
+        }
+      }
+
+      // 5) إلغاء القديمة ودفعتها، ثم الدفعة الجديدة.
+      await db
+          .into(db.purchaseInvoiceVoids)
+          .insert(
+            PurchaseInvoiceVoidsCompanion.insert(
+              id: newId(),
+              createdAt: now,
+              createdBy: ctx.userId,
+              deviceId: ctx.deviceId,
+              purchaseInvoiceId: invoiceId,
+              reason: editReason,
+            ),
+          );
+      await reversePaymentsFor(ctx, db, 'purchase_invoices', invoiceId, now);
+      if (d.paidMethod == 'cash') await ensureCashAvailable(db, d.paidAmount);
+      await _insertPayment(ctx, d, now);
+      await audit.log(
+        ctx,
+        'purchase_edit',
+        entityTable: 'purchase_invoices',
+        entityId: d.id,
+        details: {
+          'from': invoiceId,
+          'total': d.total.agorot,
+          'paid': d.paidAmount.agorot,
+        },
+      );
+      return d.id;
+    });
+  }
+
+  /// يُخرج كمية فاتورة شراء قُسم صنفها بعدها من تشغيلته الحالية، ويعيد ما
+  /// لم يبقَ منها (بيع أو صُرف) بالوحدة الحالية.
+  Future<int> _takeOut(
+    SessionContext ctx,
+    StockMovement mv,
+    BatchPath path,
+  ) async {
+    await stock.cancelOnOldBatch(ctx, mv, _editNote);
+    final want = path.convert(mv.qtyDelta);
+    final id = path.batchId;
+    final has = id == null ? 0 : await db.batchQty(id);
+    final take = has < want ? (has < 0 ? 0 : has) : want;
+    if (take > 0) {
+      await stock.insertMovement(
+        ctx,
+        medicineId: mv.medicineId,
+        batchId: id!,
+        type: 'adjustment',
+        qtyDelta: -take,
+        unitCost: Money(
+          (mv.unitCost * path.den * 2 + path.num) ~/ (path.num * 2),
+        ),
+        note: _editNote,
+      );
+    }
+    return want - take;
+  }
+
+  /// هل اشتُري الصنف بفاتورة تاريخها بعد [date]؟ عندها سعر شرائه من الأحدث.
+  Future<bool> _boughtLater(
+    String medicineId,
+    String exceptInvoice,
+    String date,
+  ) async {
+    final r = await db
+        .customSelect(
+          'SELECT EXISTS (SELECT 1 FROM purchase_invoice_lines l '
+          'JOIN purchase_invoices p ON p.id = l.purchase_invoice_id '
+          'WHERE l.medicine_id = ?1 AND p.id <> ?2 AND p.invoice_date > ?3 '
+          'AND NOT EXISTS (SELECT 1 FROM purchase_invoice_voids v '
+          'WHERE v.purchase_invoice_id = p.id)) AS x',
+          variables: [
+            Variable.withString(medicineId),
+            Variable.withString(exceptInvoice),
+            Variable.withString(date),
+          ],
+        )
+        .getSingle();
+    return r.read<bool>('x');
   }
 
   /// إلغاء فاتورة شراء: سجل إلغاء + عكس حركات المخزون + عكس الدفعات.
@@ -302,6 +679,17 @@ class PurchasesService {
               ))
               .get();
       for (final m in moves) {
+        if (await stock.splitSince(m)) {
+          final left = await _takeOut(ctx, m, await stock.pathOf(m.batchId));
+          if (left > 0) {
+            final med = await medicines.get(m.medicineId);
+            throw BusinessException(
+              'لا يمكن إلغاء الفاتورة: بيع أو صُرف '
+              '${describeQty(left, med.saleUnits)} من "${med.tradeName}"',
+            );
+          }
+          continue;
+        }
         final available = await db.batchQty(m.batchId);
         if (available < m.qtyDelta) {
           final med = await medicines.get(m.medicineId);
@@ -332,7 +720,9 @@ class PurchasesService {
       COALESCE((SELECT SUM(CASE WHEN direction = 'out' THEN amount ELSE -amount END)
                 FROM payments WHERE source_table = 'purchase_invoices'
                   AND source_id = p.id), 0) AS paid,
-      EXISTS (SELECT 1 FROM purchase_invoice_voids v WHERE v.purchase_invoice_id = p.id) AS voided
+      EXISTS (SELECT 1 FROM purchase_invoice_voids v WHERE v.purchase_invoice_id = p.id) AS voided,
+      EXISTS (SELECT 1 FROM purchase_invoice_voids v WHERE v.purchase_invoice_id = p.id
+                AND v.reason = '$editReason') AS edited
     FROM purchase_invoices p JOIN suppliers s ON s.id = p.supplier_id
   ''';
 
@@ -343,6 +733,7 @@ class PurchasesService {
     voidedByName: r.readNullable<String>('voided_by_name'),
     paid: Money(r.read<int>('paid')),
     voided: r.read<bool>('voided'),
+    edited: r.read<bool>('edited'),
   );
 
   Stream<List<PurchaseSummary>> watchAll({
@@ -351,7 +742,7 @@ class PurchasesService {
   }) {
     return db
         .customSelect(
-          '$_summarySql WHERE (?1 IS NULL OR p.supplier_id = ?1) '
+          '$_summarySql WHERE (?1 IS NULL OR p.supplier_id = ?1) AND NOT edited '
           'ORDER BY p.created_at DESC LIMIT ?2',
           variables: [Variable<String>(supplierId), Variable.withInt(limit)],
           readsFrom: {
@@ -390,18 +781,23 @@ class PurchasesService {
           variables: [Variable.withString(invoiceId)],
         )
         .get();
-    return rows
-        .map(
-          (r) => PurchaseLineView(
-            db.purchaseInvoiceLines.map(r.data),
-            r.read<String>('trade_name'),
-            r.read<String>('batch_no'),
-            r.read<String>('expiry_date'),
-            unit: r.readNullable<String>('unit'),
-            packUnits: r.readNullable<String>('pack_units'),
-          ),
-        )
-        .toList();
+    final out = <PurchaseLineView>[];
+    for (final r in rows) {
+      final line = db.purchaseInvoiceLines.map(r.data);
+      // قُسم الصنف بعدها: العدد بالوحدة القديمة، فلا يُكتب معه اسم الجديدة.
+      final split = (await stock.pathOf(line.batchId)).split;
+      out.add(
+        PurchaseLineView(
+          line,
+          r.read<String>('trade_name'),
+          r.read<String>('batch_no'),
+          r.read<String>('expiry_date'),
+          unit: split ? null : r.readNullable<String>('unit'),
+          packUnits: r.readNullable<String>('pack_units'),
+        ),
+      );
+    }
+    return out;
   }
 }
 

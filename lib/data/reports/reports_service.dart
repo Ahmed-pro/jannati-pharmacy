@@ -13,8 +13,10 @@ import '../repo/expenses_service.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/price_tiers.dart';
 import '../repo/sales_service.dart';
+import '../repo/stock_service.dart';
 import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
+import '../repo/record_marks.dart';
 import 'report.dart';
 
 /// أنواع التقارير المتاحة.
@@ -26,6 +28,7 @@ enum ReportKind {
     needsPeriod: true,
   ),
   inventory('المخزون', 'الكميات وقيمة المخزون الحالية'),
+  stockAt('المخزون بتاريخ', 'كمية أول ما رفعت الأدوية، أو أي يوم، مقابل الآن'),
   nearExpiry('قريب الانتهاء', 'التشغيلات التي تنتهي خلال 90 يومًا'),
   expired('المنتهية', 'تشغيلات منتهية ما زالت في المخزون'),
   debts('الديون', 'ديون الزبائن ومستحقات الموردين'),
@@ -102,6 +105,7 @@ class ReportsService {
       ReportKind.sales => salesReport(p()),
       ReportKind.profit => profitReport(p()),
       ReportKind.inventory => inventoryReport(),
+      ReportKind.stockAt => stockAtReport(period),
       ReportKind.nearExpiry => nearExpiryReport(),
       ReportKind.expired => expiredReport(),
       ReportKind.debts => debtsReport(),
@@ -287,6 +291,7 @@ class ReportsService {
               'اختر فترة أقصر لعرض الباقي. المجاميع تشمل كل الفواتير.',
         'الفاتورة تُحسب بتاريخ إنشائها، والفاتورة الملغاة تُطرح بتاريخ إلغائها، '
             'فلا تتغير أرقام الأيام السابقة.',
+        'تعديل فاتورة أو تسجيل فاتورة قديمة يُحسب في يوم البيع نفسه.',
         'المبيعات الآجلة لا تدخل الصندوق حتى تُحصّل.',
         '«الواصل» = المبيعات بهذه الطريقة + الديون المحصّلة بها − المردود '
             'للزبائن. قارنه بكشف المحفظة أو البنك.',
@@ -304,11 +309,11 @@ class ReportsService {
         .customSelect(
           'SELECT payment_method AS m, SUM(sg) AS n, SUM(sg * total) AS t FROM ('
           ' SELECT i.payment_method, i.total, 1 AS sg FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
           ' SELECT i.payment_method, i.total, -1 FROM sales_invoice_voids v'
           '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ') GROUP BY payment_method',
           variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         )
@@ -361,12 +366,12 @@ class ReportsService {
           "${sumOf("payment_method = 'credit'")} AS credit FROM ("
           ' SELECT i.created_by, i.payment_method, i.total, 1 AS sg'
           '  FROM sales_invoices i'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
           ' SELECT i.created_by, i.payment_method, i.total, -1'
           '  FROM sales_invoice_voids v'
           '  JOIN sales_invoices i ON i.id = v.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ') x GROUP BY x.created_by ORDER BY t DESC',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
@@ -457,14 +462,14 @@ class ReportsService {
     final items = await db
         .customSelect(
           'SELECT m.trade_name AS n, m.unit, m.pack_units, SUM(sg * x.qty) AS q, SUM(sg * x.line_total) AS sales, '
-          'SUM(sg * x.qty * x.unit_cost) AS cost FROM ('
-          ' SELECT l.medicine_id, l.qty, l.line_total, l.unit_cost, 1 AS sg'
+          'SUM(sg * x.cost) AS cost FROM ('
+          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')} AS cost, 1 AS sg'
           '  FROM sales_invoice_lines l JOIN sales_invoices i ON i.id = l.invoice_id'
-          '  WHERE i.created_at >= ?1 AND i.created_at < ?2'
+          '  WHERE i.created_at >= ?1 AND i.created_at < ?2 AND NOT ${saleHiddenSql('i.id')}'
           ' UNION ALL'
-          ' SELECT l.medicine_id, l.qty, l.line_total, l.unit_cost, -1'
+          ' SELECT l.medicine_id, l.qty, l.line_total, ${lineCostSql('l')}, -1'
           '  FROM sales_invoice_lines l JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id'
-          '  WHERE v.created_at >= ?1 AND v.created_at < ?2'
+          '  WHERE v.created_at >= ?1 AND v.created_at < ?2 AND NOT ${saleHiddenSql('l.invoice_id')}'
           ') x JOIN medicines m ON m.id = x.medicine_id '
           'GROUP BY x.medicine_id HAVING q <> 0 OR sales <> 0 '
           'ORDER BY (sales - cost) DESC, m.trade_name',
@@ -652,6 +657,153 @@ class ReportsService {
     );
   }
 
+  /// كمية كل صنف في نهاية آخر يوم من [p]، أو أول كمية سُجلت له إن كانت
+  /// [p] فارغة، مقابل الكمية الآن.
+  ///
+  /// الكمية القديمة تُحوّل للوحدة الحالية: علب صار الصنف بعدها بالحبة تظهر
+  /// علبًا كما كانت، ولا تُقارن علب بحبات.
+  Future<Report> stockAtReport(ReportPeriod? p) async {
+    final first = p == null;
+    final meds =
+        await (db.select(db.medicines)
+              ..where((t) => t.archived.equals(false))
+              ..orderBy([(t) => OrderingTerm.asc(t.tradeName)]))
+            .get();
+    final now = <String, int>{};
+    for (final b in await MedicinesRepo(db, clock: clock).allBatches()) {
+      now[b.medicineId] = (now[b.medicineId] ?? 0) + b.qty;
+    }
+
+    // الكمية القديمة لكل تشغيلة، بوحدتها هي.
+    final old = <String, Map<String, int>>{};
+    final firstDay = <String, String>{};
+    void add(String med, String batch, int qty) {
+      final m = old.putIfAbsent(med, () => {});
+      m[batch] = (m[batch] ?? 0) + qty;
+    }
+
+    if (first) {
+      // يوم أول رصيد افتتاحي للصنف. ما دخل بفاتورة شراء: أول شراء.
+      final rows =
+          await (db.select(db.stockMovements)
+                ..where((t) => t.type.isIn(const ['opening', 'purchase']))
+                ..orderBy([
+                  (t) => OrderingTerm.asc(t.type),
+                  (t) => OrderingTerm.asc(t.createdAt),
+                ]))
+              .get();
+      // نسخة قبل التعديل من فاتورة شراء لا تُعد مع الجديدة.
+      final reversed = {
+        for (final r in await (db.select(
+          db.stockMovements,
+        )..where((t) => t.reversesId.isNotNull())).get())
+          r.reversesId,
+      };
+      final kind = <String, String>{};
+      for (final r in rows) {
+        if (reversed.contains(r.id)) continue;
+        final day = localDateOf(r.createdAt);
+        if (kind.putIfAbsent(r.medicineId, () => r.type) != r.type) continue;
+        if (firstDay.putIfAbsent(r.medicineId, () => day) != day) continue;
+        add(r.medicineId, r.batchId, r.qtyDelta);
+      }
+    } else {
+      final rows = await db
+          .customSelect(
+            'SELECT medicine_id, batch_id, SUM(qty_delta) AS q '
+            'FROM stock_movements WHERE created_at < ? '
+            'GROUP BY medicine_id, batch_id HAVING q <> 0',
+            variables: [Variable<int>(p.toMs)],
+          )
+          .get();
+      for (final r in rows) {
+        add(
+          r.read<String>('medicine_id'),
+          r.read<String>('batch_id'),
+          r.read<int>('q'),
+        );
+      }
+    }
+
+    // التحويل يلزم فقط لصنف تغيّر تقسيمه.
+    final split = {
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT DISTINCT entity_id FROM audit_log '
+                "WHERE action = 'medicine_split_box'",
+              )
+              .get())
+        r.read<String?>('entity_id'),
+    };
+    final stock = StockService(db, clock: clock);
+
+    var less = 0;
+    var gone = 0;
+    final table = <List<String>>[];
+    for (final m in meds) {
+      final batches = old[m.id];
+      if (first && batches == null) continue;
+      var was = 0;
+      for (final e in (batches ?? const <String, int>{}).entries) {
+        was += split.contains(m.id) && e.value > 0
+            ? (await stock.pathOf(e.key)).convert(e.value)
+            : e.value;
+      }
+      final q = now[m.id] ?? 0;
+      final diff = q - was;
+      if (diff < 0) less++;
+      if (was > 0 && q <= 0) gone++;
+      final units = m.saleUnits;
+      table.add([
+        m.tradeName,
+        describeQty(was, units),
+        describeQty(q, units),
+        diff == 0
+            ? '—'
+            : '${diff < 0 ? 'نقص' : 'زاد'} ${describeQty(diff.abs(), units)}',
+        if (first) firstDay[m.id]!,
+      ]);
+    }
+
+    return Report(
+      title: 'تقرير المخزون بتاريخ',
+      subtitle: first ? 'أول كمية مسجلة' : 'نهاية يوم ${p.toDate}',
+      generatedAt: _now,
+      summary: [
+        ReportLine('عدد الأصناف', '${table.length}'),
+        ReportLine('أصناف نقصت', '$less'),
+        ReportLine('أصناف خلصت', '$gone'),
+      ],
+      tables: [
+        ReportTable(
+          title: 'الأصناف',
+          columns: [
+            const ReportColumn('الصنف', flex: 5),
+            ReportColumn(
+              first ? 'أول كمية' : 'الكمية وقتها',
+              numeric: true,
+              flex: 3,
+            ),
+            const ReportColumn('الكمية الآن', numeric: true, flex: 3),
+            const ReportColumn('الفرق', numeric: true, flex: 3),
+            if (first) const ReportColumn('التاريخ', flex: 3),
+          ],
+          rows: table,
+          emptyText: 'لا توجد أصناف.',
+        ),
+      ],
+      notes: [
+        first
+            ? 'أول كمية: ما أُدخل للصنف في أول يوم، قبل البيع. '
+                  'ما دخل بفاتورة شراء فقط تظهر أول كمية اشتُريت منه.'
+            : 'الكمية في نهاية اليوم، بعد بيع ذلك اليوم.',
+        'تشمل المنتهي ما دام في المخزون.',
+        'صنف تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
+      ],
+    );
+  }
+
   Future<Report> nearExpiryReport({int days = defaultNearExpiryDays}) async {
     final today = clock.todayLocal();
     final until = addDays(today, days);
@@ -753,7 +905,8 @@ class ReportsService {
   Future<List<_BatchRow>> _batchRows(String where, List<String> args) async {
     final rows = await db
         .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, v.unit_cost '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, v.batch_no, v.expiry_date, v.qty, '
+          '${batchCostSql('v.batch_id', 'v.unit_cost')} AS unit_cost '
           'FROM v_batch_stock v JOIN medicines m ON m.id = v.medicine_id '
           'WHERE v.qty > 0 AND $where ORDER BY v.expiry_date, m.trade_name',
           variables: [for (final a in args) Variable.withString(a)],

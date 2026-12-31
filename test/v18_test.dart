@@ -151,7 +151,7 @@ void main() {
       expect(st.medicine.purchasePrice, 100);
     });
 
-    test('إلغاء فاتورة: قبل إعادة التقسيم يُرفض وبعدها يعمل', () async {
+    test('إلغاء فاتورة سُجلت قبل إعادة التقسيم يرجع بالوحدة الجديدة', () async {
       final id = await split20();
       final before = await e.sales.post(e.ctx, sale(id, 'علبة', 20, 1, '50'));
       // بين التقسيمين، قبل الثاني: الإلغاء يعمل.
@@ -164,17 +164,15 @@ void main() {
         pieces: 30,
         piecePrice: m('1.70'),
       );
-      await expectLater(
-        e.sales.voidInvoice(e.ctx, again.invoiceId, 'خطأ'),
-        throwsA(isA<BusinessException>()),
-      );
+      await e.sales.voidInvoice(e.ctx, again.invoiceId, 'خطأ');
+      expect((await e.meds.stockOf(id)).sellableQty, 150);
       await tick();
       final after = await e.sales.post(e.ctx, sale(id, 'علبة', 30, 1, '50'));
       await e.sales.voidInvoice(e.ctx, after.invoiceId, 'خطأ');
-      expect((await e.meds.stockOf(id)).sellableQty, 120);
+      expect((await e.meds.stockOf(id)).sellableQty, 150);
     });
 
-    test('تشغيلة خلصت كلها قبل إعادة التقسيم لا تُلغى فاتورتها', () async {
+    test('تشغيلة خلصت كلها قبل إعادة التقسيم ترجع بتشغيلة جديدة', () async {
       final id = await split20(boxes: 1);
       final all = await e.sales.post(e.ctx, sale(id, 'علبة', 20, 1, '50'));
       await tick();
@@ -184,10 +182,9 @@ void main() {
         pieces: 30,
         piecePrice: m('1.70'),
       );
-      await expectLater(
-        e.sales.voidInvoice(e.ctx, all.invoiceId, 'خطأ'),
-        throwsA(isA<BusinessException>()),
-      );
+      await e.sales.voidInvoice(e.ctx, all.invoiceId, 'خطأ');
+      final st = await e.meds.stockOf(id);
+      expect(st.sellableQty, 30);
     });
 
     test('صنف غير مقسّم يُرفض، والكاشير ليس له الصلاحية', () async {
@@ -229,7 +226,7 @@ void main() {
           ],
         ]),
       );
-      expect((await plan('30')).errors.single, contains('إعادة التقسيم'));
+      expect((await plan('30')).errors.single, contains('تعديل الصنف'));
       final ok = await plan('20');
       expect(ok.errors, isEmpty);
       expect(ok.rows.single.qty, 40);

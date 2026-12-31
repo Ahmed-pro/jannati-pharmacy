@@ -56,7 +56,52 @@ class CartLine {
 /// سلة البيع. لها معرّف فاتورة محجوز من لحظة إنشائها، فإتمام البيع مرتين
 /// لنفس السلة لا يُنشئ فاتورتين.
 class Cart extends ChangeNotifier {
-  Cart() : _id = newId();
+  Cart() : _id = newId(), freed = const {};
+
+  /// سلة لتعديل فاتورة محفوظة. [freed] ما صُرف لها من كل تشغيلة لكل صنف،
+  /// فهو متاح لها من جديد.
+  Cart.ofInvoice(
+    List<CartLine> lines, {
+    required this.freed,
+    required this._discount,
+    required this._extra,
+    this.customerId,
+    this.customerName,
+  }) : _id = newId() {
+    _lines.addAll(lines);
+    _original.addAll(lines);
+  }
+
+  final Map<String, Map<String, int>> freed;
+
+  /// أسطر الفاتورة كما كانت، ليرجع الصنف المحذوف بسعره إن أُضيف من جديد.
+  final List<CartLine> _original = [];
+
+  /// يوم البيع لفاتورة قديمة (YYYY-MM-DD)، null = اليوم أو يوم الفاتورة.
+  String? _soldOn;
+  String? get soldOn => _soldOn;
+  set soldOn(String? v) {
+    _soldOn = v;
+    notifyListeners();
+  }
+
+  /// يزيد سطرًا جاء من الفاتورة، أو يعيده إن حُذف. false إن لم يكن منها.
+  bool addToOriginal(String medicineId, String? unit, int factor, int qty) {
+    for (final l in _original) {
+      if (l.medicineId != medicineId || l.factor != factor || l.unit != unit) {
+        continue;
+      }
+      final gone = !_lines.contains(l);
+      final next = (gone ? 0 : l.qty) + qty;
+      if (next > maxQty(l)) continue;
+      l.qty = next;
+      if (gone) _lines.add(l);
+      _clampDiscount();
+      notifyListeners();
+      return true;
+    }
+    return false;
+  }
 
   String _id;
   String get id => _id;
@@ -66,6 +111,10 @@ class Cart extends ChangeNotifier {
 
   Money _discount = const Money.zero();
   Money get discount => _discount;
+
+  /// زيادة لتدوير الإجمالي لعدد صحيح (1.70 يصير 2.00).
+  Money _extra = const Money.zero();
+  Money get extra => _extra;
 
   String? customerId;
   String? customerName;
@@ -80,7 +129,7 @@ class Cart extends ChangeNotifier {
       .where((l) => l.allowDiscount)
       .fold(const Money.zero(), (s, l) => s + l.total);
 
-  Money get total => subtotal - _discount;
+  Money get total => subtotal + _extra - _discount;
 
   /// يضيف صنفًا أو يزيد كميته. يعيد false إذا تجاوزت الكمية المتوفرة.
   bool add({
@@ -159,6 +208,7 @@ class Cart extends ChangeNotifier {
     final l = _lines.firstWhere((l) => l.key == key);
     if (qty <= 0) {
       _lines.remove(l);
+      _extra = const Money.zero();
     } else {
       if (qty > maxQty(l)) return false;
       l.qty = qty;
@@ -170,6 +220,7 @@ class Cart extends ChangeNotifier {
 
   void remove(String key) {
     _lines.removeWhere((l) => l.key == key);
+    _extra = const Money.zero();
     _clampDiscount();
     notifyListeners();
   }
@@ -178,6 +229,24 @@ class Cart extends ChangeNotifier {
   bool setDiscount(Money d) {
     if (d.isNegative || d > discountable) return false;
     _discount = d;
+    _extra = const Money.zero();
+    notifyListeners();
+    return true;
+  }
+
+  /// ينقل الإجمالي لأقرب شيكل صحيح فوقه أو تحته، ثم شيكلًا كل مرة.
+  /// النقصان خصم، والزيادة تلغي الخصم أولًا ثم تُحسب زيادة.
+  /// يعيد false إن كان الناتج صفرًا أو الخصم أكبر من المسموح.
+  bool stepTotal({required bool up}) {
+    if (isEmpty) return false;
+    final now = total.agorot;
+    final target = up ? (now ~/ 100 + 1) * 100 : ((now + 99) ~/ 100 - 1) * 100;
+    if (target <= 0) return false;
+    // الفرق عن مجموع الأصناف: موجب = زيادة، سالب = خصم.
+    final net = Money(target) - subtotal;
+    if (net.isNegative && -net > discountable) return false;
+    _extra = net.isPositive ? net : const Money.zero();
+    _discount = net.isNegative ? -net : const Money.zero();
     notifyListeners();
     return true;
   }
@@ -197,8 +266,10 @@ class Cart extends ChangeNotifier {
     _id = newId();
     _lines.clear();
     _discount = const Money.zero();
+    _extra = const Money.zero();
     customerId = null;
     customerName = null;
+    _soldOn = null;
     notifyListeners();
   }
 }

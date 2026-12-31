@@ -156,21 +156,27 @@ void main() {
 
     await push(MedicineDetailScreen(medicineId: id));
     await shot('v18_detail');
-    await tester.tap(find.widgetWithText(OutlinedButton, 'إعادة التقسيم'));
+    await tester.tap(find.byTooltip('تعديل'));
     await go(tester);
     Finder field(String label) => find.widgetWithText(TextFormField, label);
     expect(field('10'), findsOneWidget); // حبات الشريط الحالية
-    expect(find.widgetWithText(TextFormField, '80'), findsOneWidget);
     await tester.enterText(field('كم شريط بالعلبة؟'), '3');
     await go(tester);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(FilledButton, 'حفظ'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await go(tester);
     // 80 حبة = 4 علب كاملة، وكل علبة زادت 10.
-    expect(find.widgetWithText(TextFormField, '120'), findsOneWidget);
+    expect(find.text('= 120 حبة'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await shot('v18_resplit');
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
     await go(tester);
-    expect(find.text('إعادة تقسيم علبة Nexium'), findsNothing);
-    expect(find.text('4 علبة'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ').last);
+    await go(tester);
+    expect(find.text('4 علبة'), findsNWidgets(2)); // المجموع والتشغيلة
     await tester.pump(const Duration(seconds: 5));
     nav.pop();
     await go(tester);
@@ -185,7 +191,7 @@ void main() {
     await go(tester);
     await push(MedicineDetailScreen(medicineId: id));
     expect(find.text('سعر الشراء (علبة)'), findsOneWidget);
-    expect(find.text('إعادة التقسيم'), findsNothing);
+    expect(find.text('تعديل الصنف والكمية'), findsNothing);
     nav.pop();
     await go(tester);
     await push(Scaffold(body: PosScreen(cart: Cart())));

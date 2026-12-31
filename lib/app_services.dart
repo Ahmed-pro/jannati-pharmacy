@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
 import 'cloud/cloud_link.dart';
+import 'data/repo/record_marks.dart';
 import 'core/session.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/database.dart';
@@ -12,6 +13,7 @@ import 'data/repo/cashbox_service.dart';
 import 'data/repo/customers_repo.dart';
 import 'data/repo/employees_service.dart';
 import 'data/repo/expenses_service.dart';
+import 'data/repo/health_service.dart';
 import 'data/repo/medicines_repo.dart';
 import 'data/repo/purchases_service.dart';
 import 'data/repo/sales_service.dart';
@@ -62,6 +64,7 @@ class AppServices {
   final AppDatabase db;
   late final medicines = MedicinesRepo(db);
   late final stock = StockService(db);
+  late final health = HealthService(db);
   late final suppliers = SuppliersRepo(db);
   late final customers = CustomersRepo(db);
   late final purchases = PurchasesService(db);
@@ -82,7 +85,10 @@ class AppServices {
     return db
         .customSelect(
           "SELECT "
-          "SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, "
+          // عدة تعديلات على نفس الصنف تُرفع مرة واحدة، فتُعد مرة.
+          "COUNT(DISTINCT CASE WHEN status = 'pending' "
+          "AND NOT ${localOnlySql('sync_outbox')} "
+          "THEN entity_table || ':' || entity_id END) AS pending, "
           "SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts, "
           "SUM(CASE WHEN status = 'pending' AND attempts > 0 THEN 1 ELSE 0 END) AS failing, "
           "(SELECT message FROM sync_errors ORDER BY id DESC LIMIT 1) AS last_error "

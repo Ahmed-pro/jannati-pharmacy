@@ -149,3 +149,30 @@ List<(int, Money)> splitCost(Money total, int qty) {
     if (extra > 0) (extra, Money(low + 1)),
   ];
 }
+
+/// الوحدة المشتركة بين تقسيم قديم وجديد، وبها تتحول الكميات والأسعار.
+class UnitLink {
+  const UnitLink(this.from, this.to, {required this.sameBase});
+  final SaleUnit from;
+  final SaleUnit to;
+
+  /// أصغر وحدة بقيت كما هي (حبة وحبة).
+  final bool sameBase;
+  bool get converts => from.factor != to.factor;
+  int convert(int qty) => !converts || qty <= 0
+      ? qty
+      : resplitQty(qty, from.factor, to.factor, sameBase: sameBase);
+}
+
+/// أكبر وحدة موجودة في الاثنين (العلبة غالبًا)، وإلا أكبر وحدة مع أكبر وحدة.
+/// صنف بلا وحدة يُعد بالعلبة.
+UnitLink linkUnits(List<SaleUnit> from, List<SaleUnit> to) {
+  String key(SaleUnit u) => u.name.isEmpty ? 'علبة' : normalizeUnit(u.name);
+  SaleUnit top(Iterable<SaleUnit> l) =>
+      l.reduce((a, b) => b.factor > a.factor ? b : a);
+  final common = from.where((a) => to.any((b) => key(a) == key(b)));
+  final a = top(common.isEmpty ? from : common);
+  final b = common.isEmpty ? top(to) : to.firstWhere((u) => key(u) == key(a));
+  SaleUnit base(List<SaleUnit> l) => l.firstWhere((u) => u.factor == 1);
+  return UnitLink(a, b, sameBase: key(base(from)) == key(base(to)));
+}

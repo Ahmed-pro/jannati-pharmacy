@@ -12,6 +12,8 @@ import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/data/db/connection.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/demo/demo_data.dart';
+import 'package:pharmaflow/data/repo/audit.dart';
+import 'package:pharmaflow/data/repo/record_marks.dart';
 import 'package:pharmaflow/data/integrity.dart';
 import 'package:pharmaflow/sync/remote_store.dart';
 import 'package:pharmaflow/sync/sync_engine.dart';
@@ -98,6 +100,33 @@ void main() {
     await a.db.close();
     await b.db.close();
     await tmp.delete(recursive: true);
+  });
+
+  test('سجل الاطلاع لا يُرفع، والتصحيح والحذف يُرفعان', () async {
+    final ctx = await a.owner('ahmad');
+    await loadDemoData(a.db, ctx);
+    final log = AuditLogger(a.db);
+    for (final x in ['medicine_update', batchCostFix, saleDelete]) {
+      await log.log(ctx, x, entityId: 'x', details: {'cost': 1});
+    }
+    await a.connect();
+    expect((await a.engine.syncAll()).status, SyncRunStatus.completed);
+    expect(await a.count("sync_outbox WHERE status <> 'synced'"), 0);
+    await b.connect();
+    expect((await b.engine.syncAll()).status, SyncRunStatus.completed);
+
+    const local =
+        "action IN ('login', 'medicine_create', 'medicine_update', "
+        "'medicine_price_change', 'stock_opening')";
+    final aDev = await a.db.deviceId();
+    expect(await a.count('audit_log WHERE $local'), greaterThan(0));
+    expect(await b.count("audit_log WHERE $local AND device_id = '$aDev'"), 0);
+    final kept = await a.count('audit_log WHERE NOT ($local)');
+    expect(kept, greaterThan(1));
+    expect(
+      await b.count("audit_log WHERE NOT ($local) AND device_id = '$aDev'"),
+      kept,
+    );
   });
 
   test('الجهاز الأول يرفع بياناته الموجودة، والثاني يأخذها كاملة', () async {

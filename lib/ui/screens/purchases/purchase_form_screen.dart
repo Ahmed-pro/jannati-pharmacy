@@ -7,6 +7,7 @@ import '../../../core/ids.dart';
 import '../../../core/money.dart';
 import '../../../core/units.dart';
 import '../../../core/payment_methods.dart';
+import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/purchases_service.dart';
 import '../../../data/repo/suppliers_repo.dart';
@@ -17,8 +18,33 @@ import '../../widgets/payer_dialog.dart';
 import '../../../data/repo/price_tiers.dart';
 
 class _Line {
-  const _Line(this.medicine, this.inputs);
+  const _Line(
+    this.medicine,
+    this.inputs, {
+    this.units,
+    this.batches = const [],
+    this.used = 0,
+    this.locked = false,
+  });
   final MedicineStock medicine;
+
+  /// أسعار بيع كمية سطر محفوظ، أو null لأسعار بطاقة الصنف.
+  final List<SaleUnit>? units;
+
+  /// تشغيلات السطر في الفاتورة المحفوظة، وما خرج من كميته بعدها.
+  final List<String> batches;
+  final int used;
+
+  /// قُسمت علبة الصنف بعد الفاتورة، فلا يُعدل السطر.
+  final bool locked;
+
+  _Line edited(List<PurchaseLineInput> next) => _Line(
+    medicine,
+    [for (final (i, l) in next.indexed) l.forBatch(batches.elementAtOrNull(i))],
+    units: units,
+    batches: batches,
+    used: used,
+  );
 
   /// سطر واحد عادةً، أو سطران إن لم ينقسم سعر العلبة على حباتها.
   final List<PurchaseLineInput> inputs;
@@ -27,9 +53,24 @@ class _Line {
   Money get total => inputs.fold(const Money.zero(), (s, l) => s + l.total);
 }
 
+/// فاتورة محفوظة تُفتح للتعديل.
+class PurchaseEdit {
+  const PurchaseEdit({
+    required this.summary,
+    required this.lines,
+    required this.payment,
+  });
+  final PurchaseSummary summary;
+  final List<PurchaseEditLine> lines;
+  final Payment? payment;
+}
+
 class PurchaseFormScreen extends StatefulWidget {
-  const PurchaseFormScreen({super.key, this.supplierId});
+  const PurchaseFormScreen({super.key, this.supplierId, this.edit});
   final String? supplierId;
+
+  /// null = فاتورة جديدة. وإلا يُعيد إغلاق الشاشة معرّف النسخة المعدّلة.
+  final PurchaseEdit? edit;
 
   @override
   State<PurchaseFormScreen> createState() => _PurchaseFormScreenState();
@@ -39,14 +80,58 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   /// معرّف الفاتورة محجوز من فتح الشاشة (منع التكرار).
   final _draftId = newId();
   final _form = GlobalKey<FormState>();
-  late String? _supplierId = widget.supplierId;
-  final _invNo = TextEditingController();
-  final _date = TextEditingController(text: todayLocal());
-  final _paid = TextEditingController(text: '0');
-  String _method = 'cash';
-  PayerInfo? _payer;
-  final _lines = <_Line>[];
+  late final _old = widget.edit?.summary.invoice;
+  late String? _supplierId = _old?.supplierId ?? widget.supplierId;
+  late final _invNo = TextEditingController(text: _old?.supplierInvoiceNo);
+  late final _date = TextEditingController(
+    text: _old?.invoiceDate ?? todayLocal(),
+  );
+  late final _paid = TextEditingController(
+    text: widget.edit?.summary.paid.toPlainString() ?? '0',
+  );
+  late String _method = widget.edit?.payment?.method ?? 'cash';
+  late PayerInfo? _payer = _old?.note == null
+      ? null
+      : PayerInfo(name: _old!.note!);
+  late final List<_Line> _lines = _savedLines();
   bool _saving = false;
+
+  /// أسطر الفاتورة المحفوظة. سعر علبة لم ينقسم على حباتها محفوظ بسطرين
+  /// الفرق بينهما أغورة، فيُعرضان سطرًا واحدًا كما أُدخل.
+  List<_Line> _savedLines() {
+    final out = <_Line>[];
+    PurchaseEditLine? prev;
+    for (final e in widget.edit?.lines ?? const <PurchaseEditLine>[]) {
+      final input = PurchaseLineInput(
+        medicineId: e.line.medicineId,
+        batchNo: e.batch.batchNo,
+        expiryInput: e.batch.expiryDate,
+        qty: e.line.qty,
+        unitCost: e.batch.enteredCost,
+        batchId: e.batch.batchId,
+      );
+      final pair =
+          prev != null &&
+          out.last.inputs.length == 1 &&
+          prev.line.medicineId == e.line.medicineId &&
+          prev.batch.batchNo == e.batch.batchNo &&
+          prev.batch.expiryDate == e.batch.expiryDate &&
+          e.line.unitCost - prev.line.unitCost == 1;
+      final first = pair ? out.removeLast() : null;
+      out.add(
+        _Line(
+          e.medicine,
+          [...?first?.inputs, input],
+          units: unitsOfBatch(e.medicine.medicine, e.batch),
+          batches: [...?first?.batches, e.batch.batchId],
+          used: (first?.used ?? 0) + e.used,
+          locked: e.locked,
+        ),
+      );
+      prev = e;
+    }
+    return out;
+  }
 
   Money get _total => _lines.fold(const Money.zero(), (s, l) => s + l.total);
 
@@ -60,6 +145,41 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       builder: (_) => _LineSheet(medicine: m),
     );
     if (input != null) setState(() => _lines.add(_Line(m, input)));
+  }
+
+  Future<void> _editLine(int i) async {
+    final l = _lines[i];
+    if (l.locked) {
+      await showErrorDialog(
+        context,
+        '"${l.medicine.medicine.tradeName}" قُسمت علبته بعد هذه الفاتورة، '
+        'فلا تتغير كميته هنا. لتغييره احذفه من الفاتورة وأضفه من جديد '
+        'بالوحدة الحالية',
+      );
+      return;
+    }
+    final input = await showModalBottomSheet<List<PurchaseLineInput>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _LineSheet(medicine: l.medicine, line: l),
+    );
+    if (input != null) setState(() => _lines[i] = l.edited(input));
+  }
+
+  void _removeLine(int i) {
+    final l = _lines[i];
+    final name = l.medicine.medicine.tradeName;
+    if (!l.locked && l.used > 0) {
+      showErrorDialog(
+        context,
+        'لا يمكن حذف "$name": خرج من كميته '
+        '${describeQty(l.used, l.medicine.medicine.saleUnits)} '
+        '(بيع أو تلف). عدّل الكمية بدل الحذف',
+      );
+      return;
+    }
+    setState(() => _lines.removeAt(i));
   }
 
   Future<void> _save() async {
@@ -76,14 +196,14 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     final remaining = _total - paid;
     if (!await confirmDialog(
       context,
-      title: 'ترحيل فاتورة الشراء',
+      title: _old == null ? 'ترحيل فاتورة الشراء' : 'حفظ التعديل',
       message:
           'الإجمالي: ${_total.format()}\n'
           'المدفوع: ${paid.format()}'
           '${paid.isPositive ? ' (${paymentMethodLabels[_method]})' : ''}\n'
           'المتبقي دين للمورد: ${remaining.format()}\n\n'
-          'بعد الترحيل لا يمكن تعديل الفاتورة، ويمكن إلغاؤها بقيد موثق.',
-      confirm: 'ترحيل',
+          '${_old == null ? 'تقدر تعدل الفاتورة أو تلغيها بعد الحفظ.' : 'ستتعدل كمية المخزون وحساب المورد والصندوق حسب الفاتورة الجديدة.'}',
+      confirm: _old == null ? 'ترحيل' : 'حفظ',
     )) {
       return;
     }
@@ -91,27 +211,32 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     setState(() => _saving = true);
+    final draft = PurchaseDraft(
+      id: _draftId,
+      supplierId: _supplierId!,
+      supplierInvoiceNo: _invNo.text,
+      invoiceDate: _date.text,
+      lines: [for (final l in _lines) ...l.inputs],
+      paidAmount: paid,
+      paidMethod: _method,
+      note: paid.isPositive ? _payer?.text : null,
+    );
     final ok = await runGuarded(
       context,
-      () => s.purchases.post(
-        ctx,
-        PurchaseDraft(
-          id: _draftId,
-          supplierId: _supplierId!,
-          supplierInvoiceNo: _invNo.text,
-          invoiceDate: _date.text,
-          lines: [for (final l in _lines) ...l.inputs],
-          paidAmount: paid,
-          paidMethod: _method,
-          note: paid.isPositive ? _payer?.text : null,
-        ),
-      ),
+      () => _old == null
+          ? s.purchases.post(ctx, draft)
+          : s.purchases.edit(ctx, _old.id, draft),
     );
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      showSuccess(context, 'تم ترحيل الفاتورة وإضافة الكميات للمخزون');
-      Navigator.pop(context);
+      showSuccess(
+        context,
+        _old == null
+            ? 'تم ترحيل الفاتورة وإضافة الكميات للمخزون'
+            : 'تم تعديل الفاتورة والمخزون',
+      );
+      Navigator.pop(context, _draftId);
     }
   }
 
@@ -119,7 +244,9 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('فاتورة شراء جديدة')),
+      appBar: AppBar(
+        title: Text(_old == null ? 'فاتورة شراء جديدة' : 'تعديل فاتورة الشراء'),
+      ),
       body: Form(
         key: _form,
         child: ListView(
@@ -196,12 +323,17 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                         title: Text(l.medicine.medicine.tradeName),
                         subtitle: Text(
                           'تشغيلة ${l.inputs.first.batchNo} • صلاحية ${parseExpiry(l.inputs.first.expiryInput)}\n'
-                          '${describeQty(l.baseQty, l.medicine.medicine.saleUnits)} = ${l.total.format()}',
+                          '${l.locked ? '${l.baseQty}' : describeQty(l.baseQty, l.medicine.medicine.saleUnits)} = ${l.total.format()}'
+                          '${l.locked ? '\nقُسمت علبته بعد الفاتورة. لتغييره احذفه وأضفه من جديد' : ''}',
                         ),
                         isThreeLine: true,
+                        onTap: () => _editLine(i),
+                        leading: Icon(
+                          l.locked ? Icons.lock_outline : Icons.edit_outlined,
+                        ),
                         trailing: IconButton(
                           icon: const Icon(Icons.delete_outline),
-                          onPressed: () => setState(() => _lines.removeAt(i)),
+                          onPressed: () => _removeLine(i),
                         ),
                       ),
                   ],
@@ -267,7 +399,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
             FilledButton.icon(
               onPressed: _saving ? null : _save,
               icon: const Icon(Icons.check),
-              label: const Text('ترحيل الفاتورة'),
+              label: Text(_old == null ? 'ترحيل الفاتورة' : 'حفظ التعديل'),
             ),
           ],
         ),
@@ -277,8 +409,11 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
 }
 
 class _LineSheet extends StatefulWidget {
-  const _LineSheet({required this.medicine});
+  const _LineSheet({required this.medicine, this.line});
   final MedicineStock medicine;
+
+  /// سطر موجود يُعدل، أو null لسطر جديد.
+  final _Line? line;
 
   @override
   State<_LineSheet> createState() => _LineSheetState();
@@ -286,15 +421,43 @@ class _LineSheet extends StatefulWidget {
 
 class _LineSheetState extends State<_LineSheet> {
   final _form = GlobalKey<FormState>();
-  final _batch = TextEditingController();
-  final _expiry = TextEditingController();
-  final _qty = TextEditingController();
-  late final _cost = TextEditingController(text: _costOf(_unit));
-  late final _sale = TextEditingController(text: _unit.price.toPlainString());
-  late final List<SaleUnit> _units = widget.medicine.medicine.saleUnits;
+  late final _first = widget.line?.inputs.first;
+  late final _batch = TextEditingController(text: _first?.batchNo);
+  late final _expiry = TextEditingController(text: _first?.expiryInput);
+  late final _qty = TextEditingController(
+    text: _first == null ? '' : '${widget.line!.baseQty ~/ _unit.factor}',
+  );
+  late final _cost = TextEditingController(
+    text: _first == null
+        ? _costOf(_unit)
+        : Money(
+            widget.line!.total.agorot ~/ (widget.line!.baseQty ~/ _unit.factor),
+          ).toPlainString(),
+  );
+  late final _sale = TextEditingController(
+    text: _priceNow(_unit).toPlainString(),
+  );
 
-  /// الشراء غالبًا بالعلبة، فتُختار أكبر وحدة أولًا.
-  late SaleUnit _unit = _units.last;
+  /// أسعار الكمية قبل فتح النافذة: أي سعر غيرها يُحفظ سعرًا جديدًا.
+  late final List<SaleUnit> _units =
+      widget.line?.units ?? widget.medicine.medicine.saleUnits;
+
+  /// سعر البيع المكتوب في السطر سابقًا، أو السعر الحالي.
+  Money _priceNow(SaleUnit u) =>
+      _first?.saleUnits
+          ?.firstWhere((x) => x.name == u.name && x.factor == u.factor)
+          .price ??
+      u.price;
+
+  /// الشراء غالبًا بالعلبة، فتُختار أكبر وحدة أولًا. والسطر الموجود بأكبر
+  /// وحدة تنقسم عليها كميته ومبلغه بلا كسر.
+  late SaleUnit _unit = _first == null
+      ? _units.last
+      : _units.lastWhere((u) {
+          final n = widget.line!.baseQty ~/ u.factor;
+          return widget.line!.baseQty % u.factor == 0 &&
+              widget.line!.total.agorot % n == 0;
+        }, orElse: () => _units.first);
 
   String _costOf(SaleUnit u) =>
       Money(widget.medicine.medicine.purchasePrice)
@@ -348,7 +511,11 @@ class _LineSheetState extends State<_LineSheet> {
                       validator: (v) {
                         final d = parseExpiry(v ?? '');
                         if (d == null) return 'غير صحيح';
-                        if (d.compareTo(todayLocal()) < 0) return 'منتهٍ';
+                        // انتهت بعد شرائها: تبقى كما كانت في الفاتورة.
+                        if (d.compareTo(todayLocal()) < 0 &&
+                            d != parseExpiry(_first?.expiryInput ?? '')) {
+                          return 'منتهٍ';
+                        }
                         return null;
                       },
                     ),
@@ -374,7 +541,7 @@ class _LineSheetState extends State<_LineSheet> {
                   onChanged: (u) => setState(() {
                     _unit = u!;
                     _cost.text = _costOf(u);
-                    _sale.text = u.price.toPlainString();
+                    _sale.text = _priceNow(u).toPlainString();
                   }),
                 ),
               ],
@@ -434,7 +601,7 @@ class _LineSheetState extends State<_LineSheet> {
                       ),
                   ]);
                 },
-                child: const Text('إضافة'),
+                child: Text(_first == null ? 'إضافة' : 'حفظ'),
               ),
               const SizedBox(height: 16),
             ],

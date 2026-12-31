@@ -11,6 +11,7 @@ import '../db/database.dart';
 import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
+import 'purchases_service.dart' show PurchasesService;
 import 'statement.dart';
 import 'user_names.dart';
 
@@ -265,7 +266,9 @@ class SuppliersRepo {
              ${userNameSql('purchase_invoices.created_by')} AS by_name
         FROM purchase_invoices WHERE supplier_id = ?1
       UNION ALL
-      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no, NULL,
+      SELECT v.created_at, 2,
+             CASE WHEN v.reason = '${PurchasesService.editReason}'
+                  THEN 'edit' ELSE 'void' END, p.total, p.id, p.supplier_invoice_no, NULL,
              ${userNameSql('v.created_by')}
         FROM purchase_invoice_voids v
         JOIN purchase_invoices p ON p.id = v.purchase_invoice_id
@@ -290,6 +293,10 @@ class SuppliersRepo {
       final (desc, debit) = switch (kind) {
         'purchase' => ('فاتورة شراء${ref == null ? '' : ' رقم $ref'}', true),
         'void' => ('إلغاء فاتورة شراء${ref == null ? '' : ' رقم $ref'}', false),
+        'edit' => (
+          'تعديل فاتورة شراء${ref == null ? '' : ' رقم $ref'} (قبل التعديل)',
+          false,
+        ),
         'payment' => (
           'دفعة (${paymentMethodLabels[ref] ?? ref})'
               '${who == null ? '' : ' – $who'}',

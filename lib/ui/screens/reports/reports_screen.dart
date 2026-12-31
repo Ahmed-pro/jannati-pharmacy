@@ -7,12 +7,14 @@ import '../../../data/reports/report.dart';
 import '../../../data/reports/reports_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
+import '../inventory/health_screen.dart';
 import 'report_view_screen.dart';
 
 const _icons = {
   ReportKind.sales: Icons.point_of_sale,
   ReportKind.profit: Icons.trending_up,
   ReportKind.inventory: Icons.inventory_2_outlined,
+  ReportKind.stockAt: Icons.history,
   ReportKind.nearExpiry: Icons.schedule,
   ReportKind.expired: Icons.event_busy,
   ReportKind.debts: Icons.account_balance_outlined,
@@ -38,6 +40,24 @@ class ReportsScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        if (can(ctx, Permission.manageInventory) &&
+            can(ctx, Permission.viewCosts))
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.health_and_safety_outlined),
+              title: const Text(
+                'فحص الأرباح والمخزون',
+                style: TextStyle(fontSize: 17),
+              ),
+              subtitle: const Text(
+                'سبب الربح بالسالب، والكميات الغلط، وتصحيحها',
+              ),
+              trailing: const Icon(Icons.chevron_left),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const HealthScreen()),
+              ),
+            ),
+          ),
         for (final k in ReportKind.values)
           Card(
             child: ListTile(
@@ -62,6 +82,12 @@ Future<void> openReport(BuildContext context, ReportKind kind) async {
     if (period == null) return;
   }
   if (!context.mounted) return;
+  if (kind == ReportKind.stockAt) {
+    final pick = await _pickStockDay(context);
+    if (pick == null) return;
+    period = pick.$1;
+  }
+  if (!context.mounted) return;
   if (kind.needsCustomer || kind.needsSupplier) {
     entityId = await _pickAccount(context, customers: kind.needsCustomer);
     if (entityId == null) return;
@@ -71,6 +97,44 @@ Future<void> openReport(BuildContext context, ReportKind kind) async {
     MaterialPageRoute(
       builder: (_) =>
           ReportViewScreen(kind: kind, period: period, entityId: entityId),
+    ),
+  );
+}
+
+/// أول كمية (فترة فارغة) أو يوم محدد. null = أُلغي الاختيار.
+Future<(ReportPeriod?,)?> _pickStockDay(BuildContext context) {
+  final today = DateTime.now();
+  return showModalBottomSheet<(ReportPeriod?,)>(
+    context: context,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.flag_outlined),
+            title: const Text('أول ما رفعت الأدوية'),
+            subtitle: const Text('أول كمية سُجلت لكل صنف، قبل البيع'),
+            onTap: () => Navigator.pop(ctx, (null,)),
+          ),
+          ListTile(
+            leading: const Icon(Icons.calendar_month_outlined),
+            title: const Text('يوم محدد…'),
+            subtitle: const Text('الكمية في نهاية ذلك اليوم'),
+            onTap: () async {
+              final d = await showDatePicker(
+                context: ctx,
+                initialDate: today,
+                firstDate: DateTime(2020),
+                lastDate: today,
+              );
+              if (d != null && ctx.mounted) {
+                Navigator.pop(ctx, (ReportPeriod.day(formatDate(d)),));
+              }
+            },
+          ),
+        ],
+      ),
     ),
   );
 }

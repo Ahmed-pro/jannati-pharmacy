@@ -142,8 +142,16 @@ void main() {
       '10',
     );
     await go(tester);
-    expect(find.text('المخزون: 2 علبة = 40 حبة'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.widgetWithText(FilledButton, 'حفظ'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await go(tester);
+    expect(find.text('= 40 حبة'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await go(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ').last);
     await go(tester);
     await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
     await go(tester);
@@ -152,12 +160,15 @@ void main() {
     await go(tester);
 
     await push(MedicineFormScreen(existing: med));
-    expect(find.text('كم حبة؟'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, '28'), findsOneWidget);
-    await tester.ensureVisible(find.textContaining('إضافة وحدة بيع أكبر'));
-    await tester.tap(find.textContaining('إضافة وحدة بيع أكبر'));
-    await go(tester);
-    expect(find.text('كم حبة؟'), findsNWidgets(2));
+    // صنف مقسّم يُعدل بخانات العلبة نفسها.
+    expect(find.text('بيع العلبة *'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(TextFormField, 'كم حبة بالشريط؟'),
+        matching: find.text('28'),
+      ),
+      findsOneWidget,
+    );
     nav.pop();
     await go(tester);
 

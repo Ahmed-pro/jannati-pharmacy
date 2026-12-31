@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show mapEquals;
 
 import '../../core/clock.dart';
 import '../../core/dates.dart';
@@ -11,11 +14,13 @@ import '../../core/session.dart';
 import '../../core/units.dart';
 import '../db/database.dart';
 import 'audit.dart';
+import 'cart.dart';
 import 'cashbox_service.dart';
 import 'customers_repo.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
 import 'price_tiers.dart';
+import 'record_marks.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
 import 'stock_service.dart';
 import 'user_names.dart';
@@ -29,6 +34,10 @@ class SaleLineRequest {
     this.factor = 1,
     this.priceKey,
   });
+
+  /// بداية مفتاح سطر جاء من فاتورة تُعدّل: يبقى على تشغيلاته الأصلية ما أمكن.
+  static const keptKey = 'inv#';
+  bool get isKept => priceKey?.startsWith(keptKey) ?? false;
 
   /// الكمية التي يُصرف منها السطر (PriceTier.key)، null = أي كمية.
   final String? priceKey;
@@ -51,16 +60,26 @@ class SaleRequest {
     required this.lines,
     required this.method,
     this.discount = const Money.zero(),
+    this.extra = const Money.zero(),
     this.customerId,
     this.electronicConfirmed = false,
     this.note,
+    this.soldAt,
   });
+
+  /// وقت البيع لفاتورة قديمة (ملّي ثانية)، null = الآن، أو وقت الفاتورة
+  /// الأصلي عند التعديل.
+  final int? soldAt;
 
   /// معرّف الفاتورة المحجوز من السلة.
   final String id;
   final List<SaleLineRequest> lines;
   final String method;
   final Money discount;
+
+  /// زيادة لتدوير الإجمالي. تدخل في سعر أكبر سطر، فيبقى مجموع الأسطر
+  /// والأرباح والتقارير مطابقة لما دفعه الزبون.
+  final Money extra;
   final String? customerId;
 
   /// true فقط بعد ضغط "وصلني الإشعار – إتمام الدفع".
@@ -123,8 +142,20 @@ class InvoiceSummary {
     required this.cost,
     this.sellerName,
     this.voidedByName,
+    this.edited = false,
+    this.deleted = false,
+    this.items = '',
   });
   final SalesInvoice invoice;
+
+  /// أسماء الأدوية المباعة، بترتيب الفاتورة.
+  final String items;
+
+  /// حُذفت: لا تظهر في القوائم ولا التقارير.
+  final bool deleted;
+
+  /// نسخة قديمة حلّت محلها نسخة معدّلة (voided أيضًا).
+  final bool edited;
 
   /// الموظف الذي سجّل البيع، والذي ألغى الفاتورة إن أُلغيت.
   final String? sellerName;
@@ -163,6 +194,24 @@ class InvoiceLineView {
   }
 }
 
+/// من عدّل الفاتورة ومتى، ومعرّف النسخة التي قبلها.
+class InvoiceEdit {
+  const InvoiceEdit(this.fromId, this.byName, this.at);
+  final String fromId;
+  final String? byName;
+  final int at;
+}
+
+/// الفاتورة التي تحل محلها نسخة جديدة، وما صُرف لها من كل تشغيلة.
+class _Replaced {
+  _Replaced(this.invoice, this.kept, this.same);
+  final SalesInvoice invoice;
+  final Map<String, Map<String, int>> kept;
+
+  /// أصناف لم تتغير كميتها ولا وحدتها: تبقى على تشغيلاتها كما هي.
+  final Set<String> same;
+}
+
 class DaySummary {
   const DaySummary({
     required this.count,
@@ -198,8 +247,25 @@ class SalesService {
     return '$prefix-${seq.toString().padLeft(6, '0')}';
   }
 
-  Future<SaleResult> post(SessionContext ctx, SaleRequest r) async {
+  Future<SaleResult> post(SessionContext ctx, SaleRequest r) => _post(ctx, r);
+
+  Future<SaleResult> _post(
+    SessionContext ctx,
+    SaleRequest r, [
+    _Replaced? old,
+  ]) async {
     requirePermission(ctx, Permission.sell);
+    final soldAt = r.soldAt ?? old?.invoice.createdAt;
+    if (soldAt != null) {
+      final day = formatDate(DateTime.fromMillisecondsSinceEpoch(soldAt));
+      final today = todayLocal();
+      if (day.compareTo(today) > 0) {
+        throw const BusinessException(
+          'تاريخ البيع لا يمكن أن يكون في المستقبل',
+        );
+      }
+      if (day != today) requirePermission(ctx, Permission.voidInvoices);
+    }
     if (r.lines.isEmpty) throw const BusinessException('السلة فارغة');
     if (!saleMethods.contains(r.method)) {
       throw const BusinessException('اختر طريقة الدفع');
@@ -213,7 +279,13 @@ class SalesService {
       );
     }
     if (r.discount.isNegative) throw const BusinessException('الخصم غير صحيح');
-    if (r.discount.isPositive) requirePermission(ctx, Permission.giveDiscount);
+    if (r.extra.isNegative) throw const BusinessException('الزيادة غير صحيحة');
+    // خصم موجود في الفاتورة قبل تعديلها، وكسور تقسيم السعر، ليست خصمًا جديدًا.
+    if (r.discount > Money(old?.invoice.discount ?? 0) ||
+        r.extra >
+            Money(old == null ? 0 : r.lines.fold(0, (s, l) => s + l.qty))) {
+      requirePermission(ctx, Permission.giveDiscount);
+    }
 
     // دمج الأسطر المكررة لنفس الصنف ونفس الوحدة.
     final merged = <(String, String?, int, String?), SaleLineRequest>{};
@@ -264,7 +336,9 @@ class SalesService {
       for (final l in ordered) {
         final med = await medicines.get(l.medicineId);
         // قُسمت العلبة بعد وضع الصنف في السلة: معنى الوحدة تغيّر.
-        if (l.saleUnit != null &&
+        final same = old != null && old.same.contains(med.id);
+        if (!same &&
+            l.saleUnit != null &&
             med.unit != null &&
             !med.saleUnits.any(
               (u) => u.name == l.saleUnit && u.factor == l.factor,
@@ -283,7 +357,7 @@ class SalesService {
         ];
         stockBefore[med.id] ??= (med, usable);
         final tiers = priceTiers(med, usable, policy);
-        final from = l.priceKey == null || tiers.length == 1
+        final from = l.priceKey == null || l.isKept || tiers.length == 1
             ? tiers
             : tiers.where((t) => t.key == l.priceKey).toList();
         if (from.isEmpty && tiers.isNotEmpty) {
@@ -294,10 +368,27 @@ class SalesService {
         final alloc = <Allocation>[];
         try {
           var left = l.baseQty;
-          for (final t in from) {
+          // تعديل: من نفس تشغيلات الفاتورة أولًا، ولو انتهت صلاحيتها بعد البيع.
+          final mine = <String, int>{};
+          final kept = l.isKept ? old?.kept[med.id] : null;
+          for (final b in batches) {
+            final can = [
+              left,
+              kept?[b.batchId] ?? 0,
+              b.qty - (taken[b.batchId] ?? 0),
+            ].reduce((a, b) => a < b ? a : b);
+            if (can <= 0) continue;
+            alloc.add(Allocation(b, can));
+            mine[b.batchId] = can;
+            kept![b.batchId] = kept[b.batchId]! - can;
+            left -= can;
+          }
+          for (final t in same ? const <PriceTier>[] : from) {
             final free = [
               for (final b in t.batches)
-                b.withQty(b.qty - (taken[b.batchId] ?? 0)),
+                b.withQty(
+                  b.qty - (taken[b.batchId] ?? 0) - (mine[b.batchId] ?? 0),
+                ),
             ];
             final has = free.fold(0, (s, b) => s + (b.qty > 0 ? b.qty : 0));
             final n = left < has ? left : has;
@@ -329,13 +420,27 @@ class SalesService {
           'الخصم أكبر من المسموح (${discountable.format()})',
         );
       }
+      subtotal += r.extra;
       final total = subtotal - r.discount;
+      var biggest = 0;
+      for (var i = 1; i < plan.length; i++) {
+        final (_, a, _) = plan[i];
+        final (_, b, _) = plan[biggest];
+        if (a.unitPrice.times(a.qty) > b.unitPrice.times(b.qty)) biggest = i;
+      }
 
       if (r.method == 'credit') {
         final c = await customers.get(r.customerId!);
         if (c.creditLimit != null) {
           final bal = await customers.balance(c.id);
-          if (bal + total > Money(c.creditLimit!)) {
+          // تعديل لا يزيد دين الفاتورة نفسها لا يوقفه السقف.
+          final was = old?.invoice;
+          final more =
+              was == null ||
+              was.paymentMethod != 'credit' ||
+              was.customerId != c.id ||
+              total > Money(was.total);
+          if (more && bal + total > Money(c.creditLimit!)) {
             throw BusinessException(
               'تجاوز سقف الدين للزبون ${c.name}: الرصيد ${bal.format()} '
               'والسقف ${Money(c.creditLimit!).format()}',
@@ -344,15 +449,19 @@ class SalesService {
         }
       }
 
-      final now = clock.nowMs();
-      final invoiceNo = await _nextInvoiceNo();
+      final now = soldAt ?? clock.nowMs();
+      final invoiceNo = old == null
+          ? await _nextInvoiceNo()
+          : await _editedNo(old.invoice.invoiceNo);
+      // البيع يبقى محسوبًا للموظف الذي باع، والتعديل مسجل باسم من عدّل.
+      final seller = old?.invoice.createdBy ?? ctx.userId;
       await db
           .into(db.salesInvoices)
           .insert(
             SalesInvoicesCompanion.insert(
               id: r.id,
               createdAt: now,
-              createdBy: ctx.userId,
+              createdBy: seller,
               deviceId: ctx.deviceId,
               invoiceNo: invoiceNo,
               customerId: Value(r.customerId),
@@ -364,10 +473,12 @@ class SalesService {
             ),
           );
       var lineNo = 0;
-      for (final (med, l, alloc) in plan) {
+      for (final (i, (med, l, alloc)) in plan.indexed) {
         // سعر العلبة قد لا ينقسم على حباتها: يُحفظ سعر الحبة مقرّبًا لأعلى
         // والفرق في خصم السطر، فيبقى مجموع الأسطر مساويًا للسعر بالضبط.
-        final lineTotal = l.unitPrice.times(l.qty).agorot;
+        final lineTotal =
+            l.unitPrice.times(l.qty).agorot +
+            (i == biggest ? r.extra.agorot : 0);
         final basePrice = (lineTotal + l.baseQty - 1) ~/ l.baseQty;
         var doneQty = 0;
         var doneTotal = 0;
@@ -383,7 +494,7 @@ class SalesService {
                 SalesInvoiceLinesCompanion.insert(
                   id: newId(),
                   createdAt: now,
-                  createdBy: ctx.userId,
+                  createdBy: seller,
                   deviceId: ctx.deviceId,
                   invoiceId: r.id,
                   lineNo: lineNo,
@@ -402,7 +513,10 @@ class SalesService {
             ctx,
             medicineId: med.id,
             batchId: a.batch.batchId,
-            type: 'sale',
+            // بيع تشغيلة منتهية ممنوع؛ وهذه بيعت قبل انتهائها.
+            type: a.batch.expiryDate.compareTo(today) < 0
+                ? 'adjustment'
+                : 'sale',
             qtyDelta: -a.qty,
             unitCost: a.batch.unitCost,
             sourceTable: 'sales_invoices',
@@ -433,22 +547,295 @@ class SalesService {
       }
       await audit.log(
         ctx,
-        'sale_post',
+        old == null ? 'sale_post' : 'sale_edit',
         entityTable: 'sales_invoices',
         entityId: r.id,
         details: {
           'no': invoiceNo,
+          if (old != null) 'from': old.invoice.id,
+          if (r.soldAt != null) 'sold_at': r.soldAt,
           'total': total.agorot,
           'method': r.method,
           if (r.discount.isPositive) 'discount': r.discount.agorot,
+          if (r.extra.isPositive) 'extra': r.extra.agorot,
         },
       );
       final notices = [
         for (final (med, before) in stockBefore.values)
           ?await _afterStockChange(ctx, med, before, taken, policy),
       ];
-      return SaleResult(r.id, invoiceNo, priceNotices: notices);
+      return SaleResult(
+        r.id,
+        invoiceNo,
+        priceNotices: old == null ? notices : const [],
+      );
     });
+  }
+
+  /// سبب إلغاء النسخة القديمة عند التعديل، وبه تُخفى من القوائم.
+  static const editReason = saleEditReason;
+
+  /// A1B2-000012 تصير A1B2-000012-2 ثم 3. جهاز آخر يضيف رمزه كي لا يتكرر
+  /// الرقم إن عدّلها جهازان.
+  Future<String> _editedNo(String no) async {
+    final base = RegExp(r'^[^-]*-\d+').stringMatch(no) ?? no;
+    final dev = await db.deviceId();
+    final me = dev.substring(dev.length - 4).toUpperCase();
+    final prefix = base.startsWith('$me-') ? '$base-' : '$base-$me';
+    for (var n = 2; ; n++) {
+      final next = '$prefix$n';
+      final used = await (db.select(
+        db.salesInvoices,
+      )..where((t) => t.invoiceNo.equals(next))).getSingleOrNull();
+      if (used == null) return next;
+    }
+  }
+
+  Future<SalesInvoice> _active(String invoiceId) async {
+    final inv = await (db.select(
+      db.salesInvoices,
+    )..where((t) => t.id.equals(invoiceId))).getSingleOrNull();
+    if (inv == null) throw const BusinessException('الفاتورة غير موجودة');
+    if (await voidOf(invoiceId) != null) {
+      throw const BusinessException(
+        'هذه الفاتورة أُلغيت أو عُدّلت من قبل. افتحها من جديد',
+      );
+    }
+    return inv;
+  }
+
+  Future<List<SalesInvoiceLine>> _linesOf(String invoiceId) =>
+      (db.select(db.salesInvoiceLines)
+            ..where((t) => t.invoiceId.equals(invoiceId))
+            ..orderBy([(t) => OrderingTerm.asc(t.lineNo)]))
+          .get();
+
+  /// ما خرج من المخزون لهذه الفاتورة.
+  Future<List<StockMovement>> _saleMoves(String invoiceId) =>
+      (db.select(db.stockMovements)..where(
+            (t) =>
+                t.sourceTable.equals('sales_invoices') &
+                t.sourceId.equals(invoiceId) &
+                t.reversesId.isNull(),
+          ))
+          .get();
+
+  /// تعديل فاتورة بيع: تُسجل نسخة جديدة وتُلغى القديمة في معاملة واحدة.
+  /// الإلغاء وعكس الدفعة بتاريخ الفاتورة نفسها، فتتصحح أرقام يومها فقط.
+  Future<SaleResult> edit(
+    SessionContext ctx,
+    String invoiceId,
+    SaleRequest r,
+  ) async {
+    requirePermission(ctx, Permission.sell);
+    requirePermission(ctx, Permission.voidInvoices);
+    return db.transaction(() async {
+      final done = await (db.select(
+        db.salesInvoices,
+      )..where((t) => t.id.equals(r.id))).getSingleOrNull();
+      if (done != null) {
+        return SaleResult(done.id, done.invoiceNo, alreadyPosted: true);
+      }
+      final inv = await _active(invoiceId);
+      final debtor = inv.paymentMethod == 'credit' ? inv.customerId : null;
+      final cashBefore = await cashBalance(db);
+      final debtBefore = debtor == null
+          ? const Money.zero()
+          : await customers.balance(debtor);
+
+      Map<String, Map<(String?, int), int>> shape(
+        Iterable<(String, String?, int, int)> lines,
+      ) {
+        final out = <String, Map<(String?, int), int>>{};
+        for (final (med, unit, factor, qty) in lines) {
+          (out[med] ??= {}).update(
+            (unit, factor),
+            (v) => v + qty,
+            ifAbsent: () => qty,
+          );
+        }
+        return out;
+      }
+
+      final was = shape([
+        for (final l in await lines(invoiceId))
+          (
+            l.line.medicineId,
+            l.line.saleUnit,
+            l.line.saleUnitQty ?? 1,
+            l.line.qty,
+          ),
+      ]);
+      final now = shape([
+        for (final l in r.lines)
+          (l.medicineId, clean(l.saleUnit), l.factor, l.baseQty),
+      ]);
+      final same = {
+        for (final e in was.entries)
+          if (mapEquals(e.value, now[e.key]) &&
+              r.lines.every((l) => l.medicineId != e.key || l.isKept))
+            e.key,
+      };
+
+      await db
+          .into(db.salesInvoiceVoids)
+          .insert(
+            SalesInvoiceVoidsCompanion.insert(
+              id: newId(),
+              createdAt: inv.createdAt,
+              createdBy: ctx.userId,
+              deviceId: ctx.deviceId,
+              invoiceId: invoiceId,
+              reason: editReason,
+            ),
+          );
+      for (final s in await stock.soldNow(await _linesOf(invoiceId))) {
+        if (s.path.split) same.remove(s.line.medicineId);
+      }
+      final kept = await stock.returnSale(
+        ctx,
+        await _saleMoves(invoiceId),
+        await _linesOf(invoiceId),
+        editReason,
+      );
+      await reversePaymentsFor(
+        ctx,
+        db,
+        'sales_invoices',
+        invoiceId,
+        inv.createdAt,
+      );
+      final result = await _post(ctx, r, _Replaced(inv, kept, same));
+
+      final cash = await cashBalance(db);
+      if (cash.isNegative && cash < cashBefore) {
+        throw BusinessException(
+          'رصيد الصندوق النقدي لا يكفي لإرجاع ${(cashBefore - cash).format()} '
+          '(المتوفر ${cashBefore.format()})',
+        );
+      }
+      if (debtor != null) {
+        final debt = await customers.balance(debtor);
+        if (debt.isNegative && debt < debtBefore) {
+          throw BusinessException(
+            'الزبون دفع من دينه أكثر مما سيبقى عليه بعد التعديل '
+            '(المتبقي الآن ${debtBefore.format()}). اعكس دفعة التحصيل أولًا '
+            'من كشف حساب الزبون ثم عدّل الفاتورة',
+          );
+        }
+      }
+      return result;
+    });
+  }
+
+  /// سلة فيها أصناف الفاتورة بأسعارها، جاهزة للتعديل في شاشة البيع.
+  Future<Cart> editCart(String invoiceId) async {
+    final inv = await _active(invoiceId);
+    final sold = await stock.soldNow(await _linesOf(invoiceId));
+    final freed = <String, Map<String, int>>{};
+    final split = <String>{};
+    for (final s in sold) {
+      if (s.path.split) split.add(s.line.medicineId);
+      (freed[s.line.medicineId] ??= {}).update(
+        s.path.batchId ?? s.line.batchId,
+        (v) => v + s.qty,
+        ifAbsent: () => s.qty,
+      );
+    }
+    // السطر الواحد قد يكون صُرف من أكثر من تشغيلة.
+    final groups = <(String, String?, int, int), (int, int)>{};
+    for (final s in sold) {
+      final l = s.line;
+      final key = (l.medicineId, l.saleUnit, l.saleUnitQty ?? 1, l.unitPrice);
+      final (q, t) = groups[key] ?? (0, 0);
+      groups[key] = (q + s.qty, t + l.lineTotal);
+    }
+    var rest = 0;
+    final out = <CartLine>[];
+    for (final (i, MapEntry(:key, :value)) in groups.entries.indexed) {
+      final (med, unit, was, _) = key;
+      final st = await medicines.stockOf(med);
+      final name = st.medicine.tradeName;
+      final total = value.$2;
+      // قُسم الصنف بعد البيع: السطر يصير بوحداته الحالية.
+      final changed = split.contains(med);
+      final qty = changed && value.$1 == 0 ? 1 : value.$1;
+      final factor = !changed
+          ? was
+          : st.medicine.saleUnits
+                    .where((u) => u.name == unit)
+                    .firstOrNull
+                    ?.factor ??
+                qty + 1;
+      final whole = qty % factor == 0;
+      final n = whole ? qty ~/ factor : qty;
+      rest += total % n;
+      final own = freed[med]!.values.fold(0, (s, q) => s + q);
+      out.add(
+        CartLine(
+          medicineId: med,
+          name: name,
+          unit: whole ? unit : st.medicine.unit,
+          factor: whole ? factor : 1,
+          unitPrice: Money(total ~/ n),
+          qty: n,
+          allowDiscount: st.medicine.allowDiscount,
+          available: st.sellableQty + own,
+          priceKey: '${SaleLineRequest.keptKey}$i',
+        ),
+      );
+    }
+    final customer = inv.customerId == null
+        ? null
+        : await customers.get(inv.customerId!);
+    return Cart.ofInvoice(
+      out,
+      discount: Money(inv.discount),
+      extra: Money(rest),
+      customerId: customer?.id,
+      customerName: customer?.name,
+      freed: freed,
+    );
+  }
+
+  /// آخر نسخة من فاتورة عُدّلت، أو هي نفسها.
+  Future<String> latestVersion(String invoiceId) async {
+    var id = invoiceId;
+    final seen = {id};
+    while (true) {
+      final rows = await db
+          .customSelect(
+            'SELECT a.entity_id AS id, EXISTS (SELECT 1 FROM '
+            'sales_invoice_voids v WHERE v.invoice_id = a.entity_id) AS gone '
+            "FROM audit_log a WHERE a.action = 'sale_edit' "
+            r"AND json_extract(a.details, '$.from') = ? "
+            'ORDER BY gone, a.created_at DESC LIMIT 1',
+            variables: [Variable.withString(id)],
+          )
+          .get();
+      if (rows.isEmpty) return id;
+      final next = rows.single.read<String>('id');
+      if (!seen.add(next)) return id;
+      id = next;
+    }
+  }
+
+  /// بيانات آخر تعديل إن كانت هذه الفاتورة نسخة معدّلة.
+  Future<InvoiceEdit?> editOf(String invoiceId) async {
+    final r = await db
+        .customSelect(
+          'SELECT a.created_at, a.details, ${userNameSql('a.created_by')} AS n '
+          "FROM audit_log a WHERE a.action = 'sale_edit' AND a.entity_id = ?",
+          variables: [Variable.withString(invoiceId)],
+        )
+        .getSingleOrNull();
+    if (r == null) return null;
+    final d = jsonDecode(r.read<String>('details')) as Map;
+    return InvoiceEdit(
+      d['from'] as String,
+      r.readNullable<String>('n'),
+      r.read<int>('created_at'),
+    );
   }
 
   /// بعد البيع: إن خلصت الكمية على السعر الحالي يعيد تنبيهًا بالسعر التالي،
@@ -481,12 +868,35 @@ class SalesService {
         'من الآن تبيع بسعر ${now.label}.';
   }
 
+  /// حذف فاتورة بيع: ترجع بضاعتها ودفعتها بتاريخها هي، ولا تظهر بعدها في
+  /// القوائم ولا التقارير. تعمل أيضًا على فاتورة ملغاة.
+  Future<void> deleteInvoice(SessionContext ctx, String invoiceId) =>
+      db.transaction(() async {
+        requirePermission(ctx, Permission.voidInvoices);
+        if (await voidOf(invoiceId) == null) {
+          await _void(ctx, invoiceId, saleDeleteReason, delete: true);
+        }
+        await audit.log(
+          ctx,
+          saleDelete,
+          entityTable: 'sales_invoices',
+          entityId: invoiceId,
+        );
+      });
+
   /// إلغاء فاتورة بيع: الفاتورة تبقى، ويُضاف سجل إلغاء وعكس للحركات والدفعات.
   Future<void> voidInvoice(
     SessionContext ctx,
     String invoiceId,
     String reason,
-  ) async {
+  ) => _void(ctx, invoiceId, reason);
+
+  Future<void> _void(
+    SessionContext ctx,
+    String invoiceId,
+    String reason, {
+    bool delete = false,
+  }) async {
     requirePermission(ctx, Permission.voidInvoices);
     final why = requireText(reason, 'سبب الإلغاء');
     await db.transaction(() async {
@@ -521,7 +931,7 @@ class SalesService {
           )
           .getSingle();
       await ensureCashAvailable(db, Money(cashRefund.read<int>('t')));
-      final now = clock.nowMs();
+      final now = delete ? inv.createdAt : clock.nowMs();
       await db
           .into(db.salesInvoiceVoids)
           .insert(
@@ -534,17 +944,12 @@ class SalesService {
               reason: why,
             ),
           );
-      final moves =
-          await (db.select(db.stockMovements)..where(
-                (t) =>
-                    t.sourceTable.equals('sales_invoices') &
-                    t.sourceId.equals(invoiceId) &
-                    t.type.equals('sale'),
-              ))
-              .get();
-      for (final m in moves) {
-        await stock.reverseMovement(ctx, m, 'إلغاء فاتورة بيع: $why');
-      }
+      await stock.returnSale(
+        ctx,
+        await _saleMoves(invoiceId),
+        await _linesOf(invoiceId),
+        delete ? why : 'إلغاء فاتورة بيع: $why',
+      );
       await reversePaymentsFor(ctx, db, 'sales_invoices', invoiceId, now);
       await audit.log(
         ctx,
@@ -565,7 +970,15 @@ class SalesService {
       COALESCE((SELECT SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
                 FROM payments WHERE source_table = 'sales_invoices' AND source_id = i.id), 0) AS paid,
       EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided,
-      COALESCE((SELECT SUM(qty * unit_cost) FROM sales_invoice_lines WHERE invoice_id = i.id), 0) AS cost
+      EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id
+              AND v.reason = '$editReason') AS edited,
+      ${saleHiddenSql('i.id')} AS hidden,
+      (SELECT group_concat(n, ' + ') FROM (SELECT m.trade_name AS n
+         FROM sales_invoice_lines l JOIN medicines m ON m.id = l.medicine_id
+         WHERE l.invoice_id = i.id GROUP BY l.medicine_id
+         ORDER BY MIN(l.line_no))) AS items,
+      COALESCE((SELECT SUM(${lineCostSql('l')}) FROM sales_invoice_lines l
+                WHERE l.invoice_id = i.id), 0) AS cost
     FROM sales_invoices i LEFT JOIN customers c ON c.id = i.customer_id
   ''';
 
@@ -576,6 +989,9 @@ class SalesService {
     voidedByName: r.readNullable<String>('voided_by_name'),
     paid: Money(r.read<int>('paid')),
     voided: r.read<bool>('voided'),
+    edited: r.read<bool>('edited'),
+    deleted: r.read<bool>('hidden') && !r.read<bool>('edited'),
+    items: r.readNullable<String>('items') ?? '',
     cost: Money(r.read<int>('cost')),
   );
 
@@ -586,20 +1002,29 @@ class SalesService {
     db.salesInvoiceVoids,
     db.salesInvoiceLines,
     db.appUsers,
+    db.medicines,
+    db.auditLog,
   };
 
-  /// الفواتير بين وقتين (ملّي ثانية).
+  /// الفواتير بين وقتين (ملّي ثانية). البحث يشمل كل الأيام، ويجد الفاتورة
+  /// برقمها أو باسم دواء فيها (أو باركوده) أو الزبون أو البائع أو الملاحظة.
   Stream<List<InvoiceSummary>> watchBetween(
     int fromMs,
     int toMs, {
     String query = '',
   }) => db
       .customSelect(
-        '$_summarySql WHERE i.created_at >= ?1 AND i.created_at < ?2 '
+        "$_summarySql WHERE (?3 <> '' OR (i.created_at >= ?1 AND i.created_at < ?2)) "
+        'AND NOT hidden '
         "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4 "
         "OR IFNULL(i.note, '') LIKE ?4 "
-        "OR IFNULL($_seller, '') LIKE ?4) "
-        'ORDER BY i.created_at DESC',
+        "OR IFNULL($_seller, '') LIKE ?4 "
+        'OR EXISTS (SELECT 1 FROM sales_invoice_lines l '
+        'JOIN medicines m ON m.id = l.medicine_id WHERE l.invoice_id = i.id '
+        "AND (m.trade_name LIKE ?4 OR IFNULL(m.scientific_name, '') LIKE ?4 "
+        'OR m.barcode = ?3))) '
+        "ORDER BY i.created_at DESC LIMIT CASE WHEN ?3 = '' THEN -1 ELSE 200 END",
+
         variables: [
           Variable.withInt(fromMs),
           Variable.withInt(toMs),

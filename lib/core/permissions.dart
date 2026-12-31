@@ -7,7 +7,7 @@ enum Permission {
   giveDiscount('منح خصم'),
   manageInventory('إدارة الأصناف والمخزون'),
   managePurchases('المشتريات والموردون'),
-  voidInvoices('إلغاء الفواتير'),
+  voidInvoices('إلغاء وتعديل الفواتير وتسجيل فاتورة قديمة'),
   viewPurchasePrice('عرض سعر الشراء'),
   viewCosts('عرض التكاليف والأرباح'),
   collectDebts('تحصيل الديون'),

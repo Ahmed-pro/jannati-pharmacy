@@ -62,8 +62,9 @@ void main() {
     await settle(tester);
 
     expect(find.text('أهلًا أحمد'), findsOneWidget);
-    // عملية تسجيل الدخول نفسها (سجل التدقيق) بانتظار المزامنة
-    expect(find.text('عمليات بانتظار الرفع: 1'), findsOneWidget);
+    // غير مربوط: لا يظهر عدد عمليات رفع.
+    expect(find.textContaining('عمليات بانتظار الرفع'), findsNothing);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('البيع'),
       300,
@@ -114,7 +115,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('التقارير'));
     await settle(tester);
-    expect(find.text('كشف حساب زبون'), findsOneWidget);
+    expect(find.text('فحص الأرباح والمخزون'), findsOneWidget);
 
     // تقرير المخزون لا يحتاج فترة.
     await tester.tap(find.text('المخزون'));
@@ -299,7 +300,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await settle(tester);
     await settle(tester);
-    expect(find.text('تشغيلة A1'), findsOneWidget);
+    expect(find.textContaining('تشغيلة A1'), findsOneWidget);
 
     Future<void> go() async {
       await tester.pump();

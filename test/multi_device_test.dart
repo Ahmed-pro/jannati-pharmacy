@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/money.dart';
+import 'package:pharmaflow/core/units.dart';
+import 'package:pharmaflow/data/integrity.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/purchases_service.dart';
+import 'package:pharmaflow/data/repo/sales_service.dart';
 import 'package:pharmaflow/data/repo/suppliers_repo.dart';
 import 'package:pharmaflow/sync/remote_store.dart';
 import 'package:pharmaflow/sync/sync_engine.dart';
@@ -84,6 +87,112 @@ void main() {
     return med;
   }
 
+  test('تعديل فاتورة شراء على جهاز يصل للثاني بنفس الكميات والديون', () async {
+    final med = await seed();
+    await b.sync();
+    // بيع على B وصل إلى A قبل التعديل، وبيع آخر بعده دون إنترنت.
+    await b.env.sales.post(b.env.ctx, b.env.sale(newId(), [(med, 2, '10')]));
+    await b.sync();
+    await a.sync();
+    await b.env.sales.post(b.env.ctx, b.env.sale(newId(), [(med, 1, '10')]));
+    final p = a.env.purchases;
+    final old = (await p.watchAll().first).single.invoice;
+    final line = (await p.editLines(old.id)).single;
+    expect(line.used, 2);
+    await p.edit(
+      a.env.ctx,
+      old.id,
+      PurchaseDraft(
+        supplierId: old.supplierId,
+        invoiceDate: old.invoiceDate,
+        lines: [
+          PurchaseLineInput(
+            medicineId: med,
+            batchNo: 'L1',
+            expiryInput: '12/2099',
+            qty: 12,
+            unitCost: Money.parse('5'),
+            batchId: line.batch.batchId,
+          ),
+        ],
+      ),
+    );
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(await d.stock(med), 9);
+      expect(await d.env.suppliers.balance(old.supplierId), Money.parse('60'));
+      expect(await d.env.purchases.watchAll().first, hasLength(1));
+      expect(await d.count('sync_conflicts WHERE resolved_at IS NULL'), 0);
+      expect(await d.env.db.integrityProblems(), isEmpty);
+    }
+  });
+
+  test(
+    'تعديل فاتورة بيع على جهاز يصل للثاني، وتعديلها من الجهازين معًا',
+    () async {
+      final med = await seed();
+      await b.sync();
+      final id = newId();
+      await a.env.sales.post(a.env.ctx, a.env.sale(id, [(med, 4, '10')]));
+      await a.sync();
+      await b.sync();
+
+      Future<SaleResult> edit(dynamic d, String from, int qty) async {
+        final c = await (d.env.sales as SalesService).editCart(from);
+        c.setQty(c.lines.single.key, qty);
+        final l = c.lines.single;
+        return (d.env.sales as SalesService).edit(
+          d.env.ctx,
+          from,
+          SaleRequest(
+            id: c.id,
+            lines: [
+              SaleLineRequest(
+                medicineId: med,
+                qty: qty,
+                unitPrice: l.unitPrice,
+                saleUnit: l.unit,
+                factor: l.factor,
+                priceKey: l.priceKey,
+              ),
+            ],
+            method: 'cash',
+          ),
+        );
+      }
+
+      // B يعدّل فاتورة سجّلها A.
+      final r = await edit(b, id, 1);
+      await b.sync();
+      await a.sync();
+      for (final d in [a, b]) {
+        expect(await d.stock(med), 9);
+        expect(await d.env.cashBalance(), Money.parse('10'));
+        final (f, t) = dayRangeMs(DateTime.now());
+        final list = await d.env.sales.watchBetween(f, t).first;
+        expect(list.single.invoice.id, r.invoiceId);
+        expect(await d.count('sync_conflicts WHERE resolved_at IS NULL'), 0);
+        expect(await d.env.db.integrityProblems(), isEmpty);
+      }
+
+      // الجهازان عدّلا نفس الفاتورة قبل المزامنة: رقمان مختلفان، ولا يتوقف
+      // أي جهاز عن المزامنة.
+      final ra = await edit(a, r.invoiceId, 2);
+      final rb = await edit(b, r.invoiceId, 3);
+      expect(ra.invoiceNo, isNot(rb.invoiceNo));
+      await a.sync();
+      await b.sync();
+      await a.sync();
+      for (final d in [a, b]) {
+        expect(await d.count('sales_invoices'), 4);
+        expect(await d.count("sync_outbox WHERE status = 'pending'"), 0);
+      }
+      expect(await a.stock(med), await b.stock(med));
+    },
+  );
+
   test(
     'بيع على جهازين دون إنترنت: كل العمليات تصل للجهازين بلا تكرار',
     () async {
@@ -156,6 +265,57 @@ void main() {
       }
     },
   );
+
+  test('تقسيم وتصحيح تكلفة وحذف على جهاز يصل للثاني كما هو', () async {
+    final med = await seed();
+    final keep = await a.env.sales.post(
+      a.env.ctx,
+      a.env.sale(newId(), [(med, 1, '10')]),
+    );
+    final gone = await a.env.sales.post(
+      a.env.ctx,
+      a.env.sale(newId(), [(med, 2, '10')]),
+    );
+    await a.sync();
+    await b.sync();
+    await Future<void>.delayed(const Duration(milliseconds: 4));
+    await a.env.stock.saveCard(
+      a.env.ctx,
+      await a.env.meds.get(med),
+      MedicineInput(
+        tradeName: 'Panadol',
+        unit: 'حبة',
+        packs: [SaleUnit(name: 'علبة', factor: 10, price: Money.parse('10'))],
+        purchasePrice: Money.parse('0.4'),
+        salePrice: Money.parse('1'),
+      ),
+      applyCost: true,
+    );
+    await a.sync();
+    await b.sync();
+    expect(await b.stock(med), 70);
+    // الحذف على B لفاتورة قبل التقسيم، ثم يصل إلى A.
+    await b.env.sales.deleteInvoice(b.env.ctx, gone.invoiceId);
+    await b.sync();
+    await a.sync();
+    for (final d in [a, b]) {
+      expect(await d.stock(med), 90);
+      expect(
+        (await d.env.meds.batches(med)).map((x) => x.unitCost).toSet(),
+        contains(Money.parse('0.4')),
+      );
+      final (from, to) = dayRangeMs(DateTime.now());
+      final list = await d.env.sales.watchBetween(from, to).first;
+      expect(list.single.invoice.id, keep.invoiceId);
+      expect((await checkIntegrity(d.env.db)).ok, isTrue);
+    }
+    // وحذف الصنف كذلك.
+    await a.env.stock.deleteMedicine(a.env.ctx, med);
+    await a.sync();
+    await b.sync();
+    expect(await b.env.meds.searchStock('Panadol'), isEmpty);
+    expect(await b.stock(med), 0);
+  });
 
   test('إلغاء نفس الفاتورة على الجهازين: لا يرجع المخزون مرتين', () async {
     final med = await seed();

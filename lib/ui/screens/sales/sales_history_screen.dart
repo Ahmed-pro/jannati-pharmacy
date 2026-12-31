@@ -3,9 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/payment_methods.dart';
+import '../../../core/permissions.dart';
+import '../../../data/repo/cart.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/method_picker.dart';
 import 'invoice_detail_screen.dart';
+import 'pos_screen.dart';
 
 class SalesHistoryScreen extends StatefulWidget {
   const SalesHistoryScreen({super.key});
@@ -18,13 +22,50 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
   DateTime _day = DateTime.now();
   final _q = TextEditingController();
 
+  /// طريقة الدفع المعروضة، أو null للكل.
+  String? _method;
+
+  Future<void> _pickDay() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _day,
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+    );
+    if (d != null) setState(() => _day = d);
+  }
+
+  /// تسجيل فاتورة لليوم المعروض.
+  Future<void> _addOld() async {
+    final cart = Cart()..soldOn = formatDate(_day);
+    final saved = await Navigator.of(context).push<SaleResult>(
+      MaterialPageRoute(
+        builder: (_) => SaleEntryScreen(title: 'فاتورة قديمة', cart: cart),
+      ),
+    );
+    cart.dispose();
+    if (saved == null || !mounted) return;
+    showSuccess(context, 'تم التسجيل – فاتورة رقم ${saved.invoiceNo}');
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final (from, to) = dayRangeMs(_day);
+    final searching = _q.text.trim().isNotEmpty;
     final isToday = formatDate(_day) == todayLocal();
     return Scaffold(
       appBar: AppBar(title: const Text('فواتير البيع')),
+      floatingActionButton:
+          !isToday &&
+              can(SessionScope.of(context), Permission.sell) &&
+              can(SessionScope.of(context), Permission.voidInvoices)
+          ? FloatingActionButton.extended(
+              onPressed: _addOld,
+              icon: const Icon(Icons.add),
+              label: const Text('فاتورة بهذا التاريخ'),
+            )
+          : null,
       body: Column(
         children: [
           Padding(
@@ -39,8 +80,10 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                   ),
                 ),
                 Expanded(
-                  child: Center(
-                    child: Text(
+                  child: TextButton.icon(
+                    onPressed: _pickDay,
+                    icon: const Icon(Icons.calendar_month_outlined),
+                    label: Text(
                       isToday
                           ? 'اليوم – ${formatDate(_day)}'
                           : formatDate(_day),
@@ -64,46 +107,75 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
               ],
             ),
           ),
-          StreamBuilder<DaySummary>(
-            stream: s.sales.watchSummary(from, to),
-            builder: (context, snap) {
-              final d = snap.data;
-              if (d == null) return const SizedBox(height: 8);
-              return Card(
-                margin: const EdgeInsets.all(12),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      InfoRow('عدد الفواتير', '${d.count}'),
-                      InfoRow('إجمالي المبيعات', d.total.format(), bold: true),
-                      for (final e in d.byMethod.entries)
+          if (!searching)
+            StreamBuilder<DaySummary>(
+              stream: s.sales.watchSummary(from, to),
+              builder: (context, snap) {
+                final d = snap.data;
+                if (d == null) return const SizedBox(height: 8);
+                return Card(
+                  margin: const EdgeInsets.all(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      children: [
+                        InfoRow('عدد الفواتير', '${d.count}'),
                         InfoRow(
-                          paymentMethodLabels[e.key] ?? e.key,
-                          e.value.format(),
+                          'إجمالي المبيعات',
+                          d.total.format(),
+                          bold: true,
                         ),
-                    ],
+                        for (final e in d.byMethod.entries)
+                          InfoRow(
+                            paymentMethodLabels[e.key] ?? e.key,
+                            e.value.format(),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                );
+              },
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: TextField(
               controller: _q,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'رقم الفاتورة أو اسم الزبون أو الموظف',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: 'اسم الدواء أو رقم الفاتورة أو الزبون',
+                helperText: searching ? 'البحث في كل الأيام' : null,
+                prefixIcon: const Icon(Icons.search),
               ),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Row(
+              children: [
+                for (final m in [null, ...saleMethods])
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(
+                      label: Text(m == null ? 'الكل' : paymentMethodLabels[m]!),
+                      selected: _method == m,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() => _method = m),
+                    ),
+                  ),
+              ],
             ),
           ),
           Expanded(
             child: StreamBuilder<List<InvoiceSummary>>(
               stream: s.sales.watchBetween(from, to, query: _q.text),
               builder: (context, snap) {
-                final list = snap.data;
+                final list = snap.data
+                    ?.where(
+                      (x) =>
+                          _method == null || x.invoice.paymentMethod == _method,
+                    )
+                    .toList();
                 if (list == null) {
                   return const Center(child: CircularProgressIndicator());
                 }
@@ -126,18 +198,30 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         ),
                       ),
                       title: Text(
-                        inv.invoice.invoiceNo,
-                        textDirection: TextDirection.ltr,
-                        textAlign: TextAlign.start,
+                        inv.items.isEmpty ? 'بدون أصناف' : inv.items,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
-                      subtitle: Text(
-                        [
-                          formatDateTime(inv.invoice.createdAt).substring(11),
-                          paymentMethodLabels[inv.invoice.paymentMethod]!,
-                          if (inv.customerName != null) inv.customerName!,
-                          if (inv.sellerName != null)
-                            'البائع: ${inv.sellerName}',
-                        ].join(' • '),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            [
+                              formatDateTime(inv.invoice.createdAt)
+                                  .substring(searching ? 0 : 11),
+                              if (inv.customerName != null) inv.customerName!,
+                              if (inv.invoice.note != null) inv.invoice.note!,
+                              if (inv.sellerName != null)
+                                'البائع: ${inv.sellerName}',
+                            ].join(' • '),
+                          ),
+                          const SizedBox(height: 4),
+                          MethodBadge(inv.invoice.paymentMethod),
+                        ],
                       ),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -146,11 +230,20 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           Text(
                             inv.total.format(),
                             style: TextStyle(
+                              fontSize: 16,
                               fontWeight: FontWeight.bold,
                               decoration: inv.voided
                                   ? TextDecoration.lineThrough
                                   : null,
                             ),
+                          ),
+                          Text(
+                            inv.invoice.invoiceNo,
+                            textDirection: TextDirection.ltr,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: Theme.of(context).colorScheme.outline,
+                                ),
                           ),
                           if (inv.voided)
                             Text(

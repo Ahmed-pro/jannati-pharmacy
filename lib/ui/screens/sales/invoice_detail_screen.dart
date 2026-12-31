@@ -5,10 +5,13 @@ import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
+import '../../../data/repo/cart.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../../data/repo/user_names.dart';
 import '../../widgets/common.dart';
+import '../../widgets/method_picker.dart';
 import '../../widgets/print_actions.dart';
+import 'pos_screen.dart';
 
 class InvoiceDetailScreen extends StatelessWidget {
   const InvoiceDetailScreen({super.key, required this.invoiceId});
@@ -29,6 +32,7 @@ class InvoiceDetailScreen extends StatelessWidget {
           );
         }
         final i = inv.invoice;
+        if (inv.edited) return _OpenLatest(invoiceId);
         return Scaffold(
           appBar: AppBar(
             title: Text('فاتورة ${i.invoiceNo}'),
@@ -56,9 +60,13 @@ class InvoiceDetailScreen extends StatelessWidget {
                     color: Theme.of(context).colorScheme.errorContainer,
                     child: ListTile(
                       leading: const Icon(Icons.block),
-                      title: const Text('هذه الفاتورة ملغاة'),
+                      title: Text(
+                        inv.deleted
+                            ? 'هذه الفاتورة محذوفة'
+                            : 'هذه الفاتورة ملغاة',
+                      ),
                       subtitle: Text(
-                        v.data == null
+                        v.data == null || inv.deleted
                             ? ''
                             : 'السبب: ${v.data!.reason}\n'
                                   'ألغاها: ${inv.voidedByName ?? unknownUser}'
@@ -74,9 +82,29 @@ class InvoiceDetailScreen extends StatelessWidget {
                     children: [
                       InfoRow('التاريخ', formatDateTime(i.createdAt)),
                       InfoRow('البائع', inv.sellerName ?? unknownUser),
-                      InfoRow(
-                        'طريقة الدفع',
-                        paymentMethodLabels[i.paymentMethod]!,
+                      FutureBuilder<InvoiceEdit?>(
+                        future: s.sales.editOf(invoiceId),
+                        builder: (context, e) => e.data == null
+                            ? const SizedBox.shrink()
+                            : InfoRow(
+                                'آخر تعديل',
+                                '${e.data!.byName ?? unknownUser}'
+                                    ' • ${formatDateTime(e.data!.at)}',
+                              ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'طريقة الدفع',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                            ),
+                            MethodBadge(i.paymentMethod),
+                          ],
+                        ),
                       ),
                       if (i.note != null) InfoRow('صاحب الدفعة', i.note!),
                       if (inv.customerName != null)
@@ -121,6 +149,14 @@ class InvoiceDetailScreen extends StatelessWidget {
               ),
               if (!inv.voided && can(ctx, Permission.voidInvoices)) ...[
                 const SizedBox(height: 16),
+                if (can(ctx, Permission.sell)) ...[
+                  FilledButton.icon(
+                    onPressed: () => _edit(context, i),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('تعديل الفاتورة'),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Theme.of(context).colorScheme.error,
@@ -130,10 +166,50 @@ class InvoiceDetailScreen extends StatelessWidget {
                   label: const Text('إلغاء الفاتورة'),
                 ),
               ],
+              if (!inv.deleted && can(ctx, Permission.voidInvoices)) ...[
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: () => _delete(context, inv),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف الفاتورة نهائيًا'),
+                ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+
+  Future<void> _edit(BuildContext context, SalesInvoice inv) async {
+    final s = AppScope.of(context);
+    Cart? cart;
+    if (!await runGuarded(
+          context,
+          () async => cart = await s.sales.editCart(inv.id),
+        ) ||
+        !context.mounted) {
+      return;
+    }
+    final saved = await Navigator.of(context).push<SaleResult>(
+      MaterialPageRoute(
+        builder: (_) => SaleEntryScreen(
+          title: 'تعديل ${inv.invoiceNo}',
+          cart: cart!,
+          editing: inv,
+        ),
+      ),
+    );
+    cart!.dispose();
+    if (saved == null || !context.mounted) return;
+    showSuccess(context, 'تم حفظ التعديل – فاتورة رقم ${saved.invoiceNo}');
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (_) => InvoiceDetailScreen(invoiceId: saved.invoiceId),
+      ),
     );
   }
 
@@ -166,4 +242,78 @@ class InvoiceDetailScreen extends StatelessWidget {
     );
     if (ok && context.mounted) showSuccess(context, 'تم إلغاء الفاتورة');
   }
+
+  Future<void> _delete(BuildContext context, InvoiceSummary inv) async {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final back = inv.voided
+        ? ''
+        : 'ستُعاد الكميات للمخزون. '
+              '${inv.invoice.paymentMethod == 'credit' ? 'ويُشطب الدين من حساب الزبون. ' : 'ويُخصم ${inv.paid.format()} (${paymentMethodLabels[inv.invoice.paymentMethod]}). '}';
+    if (!await confirmDialog(
+      context,
+      title: 'حذف الفاتورة',
+      message:
+          '$backلن تظهر الفاتورة في القوائم ولا التقارير، ولا يمكن استرجاعها.',
+      confirm: 'حذف',
+      danger: true,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final ok = await runGuarded(
+      context,
+      () => s.sales.deleteInvoice(ctx, invoiceId),
+    );
+    if (!ok || !context.mounted) return;
+    showSuccess(context, 'تم حذف الفاتورة');
+    Navigator.pop(context);
+  }
+}
+
+/// فاتورة عُدّلت: تُفتح آخر نسخة منها مباشرة بدل القديمة.
+class _OpenLatest extends StatefulWidget {
+  const _OpenLatest(this.invoiceId);
+  final String invoiceId;
+
+  @override
+  State<_OpenLatest> createState() => _OpenLatestState();
+}
+
+class _OpenLatestState extends State<_OpenLatest> {
+  bool _missing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final id = await AppScope.of(context).sales
+          .latestVersion(widget.invoiceId);
+      if (!mounted) return;
+      if (id == widget.invoiceId) {
+        setState(() => _missing = true);
+        return;
+      }
+      // قد تكون شاشة التعديل مفتوحة فوقها، وهي تفتح النسخة الجديدة بنفسها.
+      if (ModalRoute.of(context)?.isCurrent ?? false) {
+        await Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) => InvoiceDetailScreen(invoiceId: id),
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(),
+    body: _missing
+        ? const EmptyState(
+            icon: Icons.sync,
+            text:
+                'عُدّلت هذه الفاتورة على جهاز آخر، والنسخة الجديدة لم تصل بعد',
+          )
+        : const Center(child: CircularProgressIndicator()),
+  );
 }

@@ -14,6 +14,18 @@ class SyncBadge extends StatelessWidget {
     final s = AppScope.of(context);
     // نسخة العرض لا ترتبط بأجهزة أخرى.
     if (s.isDemo) return const SizedBox.shrink();
+    // غير مربوط: لا شيء يُرفع، فلا معنى لعدد العمليات.
+    if (s.syncRunner == null) {
+      return IconButton(
+        tooltip: 'غير مربوط بأجهزة أخرى',
+        onPressed: () => Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const SyncQueueScreen())),
+        icon: Icon(
+          Icons.cloud_off_outlined,
+          color: Theme.of(context).colorScheme.outline,
+        ),
+      );
+    }
     return StreamBuilder<SyncCounts>(
       stream: s.watchSyncCounts(),
       builder: (context, snap) {

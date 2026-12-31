@@ -61,7 +61,8 @@ class SyncStatusCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 8),
-                      Text('عمليات بانتظار الرفع: ${c.pending}'),
+                      if (runner != null)
+                        Text('عمليات بانتظار الرفع: ${c.pending}'),
                       if (c.conflicts > 0)
                         Text(
                           'تعارضات تحتاج مراجعة: ${c.conflicts}',

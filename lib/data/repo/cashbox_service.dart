@@ -10,6 +10,7 @@ import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
+import 'record_marks.dart';
 import 'user_names.dart';
 
 /// رصيد الصندوق = صافي الحركات النقدية فقط (قبض − صرف، والعكوس تدخل
@@ -260,7 +261,8 @@ class CashboxService {
     final created = await db
         .customSelect(
           'SELECT $salesCols FROM sales_invoices i '
-          'WHERE i.created_at >= ? AND i.created_at < ?',
+          'WHERE i.created_at >= ? AND i.created_at < ? '
+          'AND NOT ${saleHiddenSql('i.id')}',
           variables: range,
         )
         .getSingle();
@@ -268,7 +270,8 @@ class CashboxService {
         .customSelect(
           'SELECT $salesCols FROM sales_invoice_voids v '
           'JOIN sales_invoices i ON i.id = v.invoice_id '
-          'WHERE v.created_at >= ? AND v.created_at < ?',
+          'WHERE v.created_at >= ? AND v.created_at < ? '
+          'AND NOT ${saleHiddenSql('i.id')}',
           variables: range,
         )
         .getSingle();
@@ -278,12 +281,14 @@ class CashboxService {
     final cogs = await db
         .customSelect(
           'SELECT '
-          '(SELECT COALESCE(SUM(l.qty * l.unit_cost), 0) FROM sales_invoice_lines l '
+          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
           ' JOIN sales_invoices i ON i.id = l.invoice_id '
-          ' WHERE i.created_at >= ?1 AND i.created_at < ?2) - '
-          '(SELECT COALESCE(SUM(l.qty * l.unit_cost), 0) FROM sales_invoice_lines l '
+          ' WHERE i.created_at >= ?1 AND i.created_at < ?2 '
+          ' AND NOT ${saleHiddenSql('i.id')}) - '
+          '(SELECT COALESCE(SUM(${lineCostSql('l')}), 0) FROM sales_invoice_lines l '
           ' JOIN sales_invoice_voids v ON v.invoice_id = l.invoice_id '
-          ' WHERE v.created_at >= ?1 AND v.created_at < ?2) AS c',
+          ' WHERE v.created_at >= ?1 AND v.created_at < ?2 '
+          ' AND NOT ${saleHiddenSql('l.invoice_id')}) AS c',
           variables: range,
         )
         .getSingle();
@@ -381,6 +386,7 @@ class CashboxService {
         db.payments,
         db.expenses,
         db.employeeLedger,
+        db.auditLog,
       ]),
     )) {
       yield await summary(fromMs, toMs);

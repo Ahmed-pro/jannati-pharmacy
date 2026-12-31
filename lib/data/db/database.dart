@@ -100,6 +100,11 @@ class AppDatabase extends _$AppDatabase {
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
+      // تصحيحات التكلفة والحذف تُقرأ من سجل التدقيق لكل سطر (record_marks).
+      await customStatement(
+        'CREATE INDEX IF NOT EXISTS ix_audit_entity '
+        'ON audit_log(entity_id, action)',
+      );
       // معرّف الجهاز يُنشأ مرة واحدة ولا يتغير. يجب أن يوجد قبل أي
       // كتابة لأن مُشغّلات طابور المزامنة تعتمد عليه.
       await customStatement(

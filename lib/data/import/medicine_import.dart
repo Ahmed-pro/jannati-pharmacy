@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show CustomExpression;
 
 import '../../core/clock.dart';
 import '../../core/dates.dart';
@@ -12,6 +13,7 @@ import '../../core/units.dart';
 import '../db/database.dart';
 import '../repo/medicines_repo.dart';
 import '../repo/price_tiers.dart';
+import '../repo/record_marks.dart';
 import '../repo/stock_service.dart';
 import 'xlsx.dart';
 
@@ -204,7 +206,14 @@ class MedicineImporter {
       );
     }
 
-    final existing = await db.select(db.medicines).get();
+    // صنف محذوف لا يُضاف له مخزون: يُسجل صنفًا جديدًا بنفس الاسم.
+    final existing =
+        await (db.select(db.medicines)..where(
+              (t) => CustomExpression<bool>(
+                'NOT ${medicineDeletedSql('medicines.id')}',
+              ),
+            ))
+            .get();
     final byId = {for (final m in existing) m.id: m};
     final byBarcode = {
       for (final m in existing)
@@ -318,8 +327,8 @@ class MedicineImporter {
             units.factor != box.factor) {
           rowErrors.add(
             'العلبة في الملف ${units.factor} ${old.unit} وفي البرنامج '
-            '${box.factor}. صحّح الملف، أو غيّرها من شاشة الصنف بزر '
-            '«إعادة التقسيم»',
+            '${box.factor}. صحّح الملف، أو غيّرها من زر '
+            '«تعديل الصنف»',
           );
         }
         if (match != null) {
