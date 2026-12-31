@@ -115,6 +115,33 @@ void main() {
     }
   });
 
+  test('اسم علمي مبدئي نفس التجاري: لا يصير مادة فعالة', () async {
+    final a = await e.medicine('Acnefree');
+    final b = await e.medicine('Apixaban');
+    final c = MedicineClassifier(e.db);
+    final sheet = readXlsx(await c.export());
+    for (final row in sheet.skip(1)) {
+      row[1] = row[0];
+      row[5] = 'المضادات الحيوية';
+    }
+    // مع تركيز: كُتب عن قصد، والاسم التجاري هو اسم المادة.
+    sheet[2][2] = '5mg';
+    final plan = await c.plan(sheet);
+    expect(plan.errors, isEmpty);
+    expect((plan.categories, plan.compositions), (2, 1));
+    expect(plan.newSubstances, ['Apixaban']);
+    await c.apply(e.ctx, plan);
+    final m = await e.meds.get(a);
+    expect((m.scientificName, m.category), ('Acnefree', 'antiinfective'));
+    expect(m.ingredientList, isEmpty);
+    expect((await e.meds.get(b)).ingredientList, hasLength(1));
+
+    // يرجع كما خرج: الاسم مكتوب في الملف، ولا تغيير.
+    final again = readXlsx(await c.export());
+    expect(again[1][1], 'Acnefree');
+    expect((await c.plan(again)).rows, isEmpty);
+  });
+
   test('النموذج وملف التصنيف فيهما قائمتا اختيار', () async {
     await e.medicine('Panadol');
     final files = {

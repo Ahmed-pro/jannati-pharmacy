@@ -177,15 +177,9 @@ class InvoiceSummary {
   Money get total => Money(invoice.total);
   Money get profit => voided ? const Money.zero() : total - cost;
 
-  /// ما تضيفه الفاتورة لمبيعات الفترة: قيمتها إن سُجلت فيها، وتُطرح إن
-  /// أُلغيت فيها ([periodSalesSql]). مجموع القائمة = إجمالي الفترة.
-  Money countedIn(int fromMs, int toMs) {
-    bool inside(int? at) => at != null && at >= fromMs && at < toMs;
-    return Money(
-      (inside(invoice.createdAt) ? invoice.total : 0) -
-          (inside(voidedAt) ? invoice.total : 0),
-    );
-  }
+  /// ما تضيفه الفاتورة لمبيعات يومها ([periodSalesSql]): الملغاة لا تضيف
+  /// شيئًا. مجموع قائمة أي فترة = إجمالي الفترة.
+  Money get counted => voided ? const Money.zero() : total;
 }
 
 class InvoiceLineView {
@@ -1014,13 +1008,10 @@ class SalesService {
 
   /// الفواتير بين وقتين (ملّي ثانية). البحث يشمل كل الأيام، ويجد الفاتورة
   /// برقمها أو باسم دواء فيها (أو باركوده) أو الزبون أو البائع أو الملاحظة.
-  /// [withVoids] يضيف فواتير سُجلت قبل الفترة وأُلغيت فيها، فيساوي مجموع
-  /// [InvoiceSummary.countedIn] إجمالي الفترة.
   Stream<List<InvoiceSummary>> watchBetween(
     int fromMs,
     int toMs, {
     String query = '',
-    bool withVoids = false,
   }) {
     final words = SearchWords(query, first: 4);
     final head = searchSql(['i.invoice_no', 'c.name', 'i.note', _seller]);
@@ -1031,21 +1022,12 @@ class SalesService {
     const day =
         'SELECT id FROM sales_invoices '
         'WHERE created_at >= ?1 AND created_at < ?2';
-    const voidedIn =
-        ' UNION SELECT invoice_id FROM sales_invoice_voids '
-        'WHERE created_at >= ?1 AND created_at < ?2';
-    // إلغاء فاتورة سابقة يقع في القائمة عند وقت الإلغاء.
-    final order = withVoids && words.words.isEmpty
-        ? 'CASE WHEN i.created_at >= ?1 AND i.created_at < ?2 '
-              'THEN i.created_at ELSE voided_at END'
-        : 'i.created_at';
     return db
         .customSelect(
-          "$_summarySql WHERE (?3 <> '' OR i.id IN "
-          "($day${withVoids ? voidedIn : ''})) "
+          "$_summarySql WHERE (?3 <> '' OR i.id IN ($day)) "
           "AND NOT hidden AND (?3 = '' OR ${sold('m.barcode = ?3')} "
           'OR (${words.where((like) => '$head $like OR ${sold('$name $like')}')})) '
-          'ORDER BY $order DESC '
+          'ORDER BY i.created_at DESC '
           "LIMIT CASE WHEN ?3 = '' THEN -1 ELSE 200 END",
           variables: [
             Variable.withInt(fromMs),

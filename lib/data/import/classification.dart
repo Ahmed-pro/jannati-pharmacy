@@ -119,13 +119,10 @@ class MedicineClassifier {
     );
   }
 
-  /// المواد كما في البطاقة. اسم علمي هو نفسه الاسم التجاري ليس مادة فعالة،
-  /// فتخرج خانته فارغة ليكتبها المستخدم.
+  /// المواد كما في البطاقة، وإلا الاسم العلمي كما كُتب.
   static String _substances(Medicine m, Map<String, String> names) {
     final made = [for (final i in m.ingredientList) ?names[i.substanceId]];
-    if (made.isNotEmpty) return made.join(' + ');
-    final sci = m.scientificName ?? '';
-    return nameKey(sci) == nameKey(m.tradeName) ? '' : sci;
+    return made.isEmpty ? m.scientificName ?? '' : made.join(' + ');
   }
 
   static String _strengths(Medicine m) {
@@ -191,7 +188,11 @@ class MedicineClassifier {
         errors.add('$where: اختر الشكل الدوائي من القائمة');
         continue;
       }
-      final (parts, error) = _parts(cell(1), cell(2));
+      // اسم علمي هو نفسه التجاري وبلا تركيز اسم مبدئي، لا مادة فعالة: لا
+      // تُنشأ مادة باسم تجاري، فلا تُبنى عليه بدائل ولا تداخلات.
+      final initial =
+          cell(2).isEmpty && nameKey(cell(1)) == nameKey(m.tradeName);
+      final (parts, error) = initial ? (null, null) : _parts(cell(1), cell(2));
       if (error != null) {
         errors.add('$where: $error');
         continue;

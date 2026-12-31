@@ -417,14 +417,6 @@ class _Hero extends StatelessWidget {
                     ),
                   ],
                 ),
-                if (summary case final x? when x.earlierVoids > 0)
-                  Text(
-                    'بعد طرح فواتير سابقة أُلغيت اليوم: '
-                    '${x.earlierVoided.format()}',
-                    style: t.bodySmall?.copyWith(
-                      color: Colors.white.withValues(alpha: 0.85),
-                    ),
-                  ),
                 if (onSell != null) ...[
                   const SizedBox(height: 18),
                   FilledButton.icon(

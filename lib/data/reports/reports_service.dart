@@ -186,24 +186,14 @@ class ReportsService {
       ];
       final buckets = _buckets(p);
       final rows = <List<String>>[];
-      var count = 0;
       for (final (label, from, to) in buckets) {
         final d = await periodSales(db, from, to);
         if (d.isEmpty) continue;
-        count += d.count;
         rows.add([
           label,
           '${d.count}',
           amountCell(d.total),
           for (final m in used) amountCell(d.methods[m]?.total ?? zero),
-        ]);
-      }
-      // محسوبة في يومها، ومبلغها مطروح يوم إلغائها.
-      if (count > s.sales.count) {
-        rows.add([
-          'أُلغيت بعد يومها',
-          '-${count - s.sales.count}',
-          for (var i = 0; i <= used.length; i++) amountCell(zero),
         ]);
       }
       tables.add(
@@ -229,27 +219,18 @@ class ReportsService {
       );
     }
 
-    final invoices = await sales
-        .watchBetween(p.fromMs, p.toMs, withVoids: true)
-        .first;
+    final invoices = await sales.watchBetween(p.fromMs, p.toMs).first;
     // المبلغ كما يدخل في الصافي، فمجموع العمود هو صافي المبيعات.
     List<String> row(InvoiceSummary i) {
-      final amount = i.countedIn(p.fromMs, p.toMs);
-      final at = amount.isNegative ? i.voidedAt! : i.invoice.createdAt;
+      final at = i.invoice.createdAt;
       return [
         i.invoice.invoiceNo,
         p.isSingleDay ? timeOf(at) : dateTimeOf(at),
         i.sellerName ?? unknownUser,
         i.customerName ?? '—',
         methodLabel(i.invoice.paymentMethod),
-        amountCell(amount),
-        !i.voided
-            ? 'مرحّلة'
-            : amount.isNegative
-            ? 'إلغاء فاتورة ${localDateOf(i.invoice.createdAt)}'
-            : amount.isZero
-            ? 'ملغاة (${amountCell(i.total)})'
-            : 'أُلغيت ${localDateOf(i.voidedAt!)}',
+        amountCell(i.counted),
+        i.voided ? 'ملغاة (${amountCell(i.total)})' : 'مرحّلة',
       ];
     }
 
@@ -306,11 +287,6 @@ class ReportsService {
           ReportLine('فواتير ملغاة (غير محسوبة)', '${s.sales.voided}'),
         ReportLine('إجمالي المبيعات قبل الخصم', s.sales.gross.format()),
         ReportLine('الخصومات', s.sales.discounts.format()),
-        if (s.sales.earlierVoids > 0)
-          ReportLine(
-            'إلغاء فواتير سابقة (${s.sales.earlierVoids})',
-            (-s.sales.earlierVoided).format(),
-          ),
         ReportLine('صافي المبيعات', s.netSales.format(), emphasis: true),
         ReportLine('محصّل نقدًا', s.saleCash.format()),
         ReportLine('محصّل إلكترونيًا', s.saleElectronic.format()),
@@ -325,13 +301,14 @@ class ReportsService {
         if (invoices.length > listed.length)
           'القائمة تعرض آخر ${listed.length} فاتورة من ${invoices.length}؛ '
               'اختر فترة أقصر لعرض الباقي. المجاميع تشمل كل الفواتير.',
-        'الفاتورة تُحسب يوم تسجيلها، والإلغاء يُطرح يوم الإلغاء. الفاتورة '
-            'المحذوفة لا تُحسب أبدًا.',
+        'الفاتورة تُحسب يوم البيع. الملغاة والمحذوفة لا تُحسب في أي يوم، '
+            'ولو أُلغيت بعد أيام.',
         'تعديل فاتورة أو تسجيل فاتورة قديمة يُحسب في يوم البيع نفسه.',
         'هذه نفس أرقام شاشة «فواتير البيع» والرئيسية والصندوق.',
         'المبيعات الآجلة لا تدخل الصندوق حتى تُحصّل.',
-        '«الواصل» = المبيعات بهذه الطريقة + الديون المحصّلة بها − المردود '
-            'للزبائن. قارنه بكشف المحفظة أو البنك.',
+        '«الواصل» = المبيعات بهذه الطريقة + الديون المحصّلة بها. قارنه بكشف '
+            'المحفظة أو البنك، وما رجّعته لزبون بعد إلغاء فاتورة يظهر في '
+            'تقرير الصندوق.',
       ],
     );
   }
@@ -349,7 +326,7 @@ class ReportsService {
           " CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END AS amt"
           ' FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id'
           ' WHERE p.created_at >= ?1 AND p.created_at < ?2'
-          ' AND NOT ${salePaymentHiddenSql('p')}) '
+          ' AND NOT ${salePaymentVoidedSql('p')}) '
           "WHERE purpose IN ('sale', 'debt_collection') GROUP BY m",
           variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         )
@@ -363,18 +340,18 @@ class ReportsService {
     };
   }
 
-  /// مبيعات كل موظف. الإلغاء يُطرح من البائع الأصلي يوم الإلغاء.
+  /// مبيعات كل موظف.
   Future<ReportTable> _salesByEmployee(ReportPeriod p) async {
     String sumOf(String cond) =>
-        'COALESCE(SUM(CASE WHEN $cond THEN sg * total END), 0)';
+        'COALESCE(SUM(CASE WHEN $cond THEN total END), 0)';
     final rows = await db
         .customSelect(
-          'SELECT ${userNameSql('x.created_by')} AS name, SUM(n) AS n, '
-          'SUM(sg * total) AS t, '
+          'SELECT ${userNameSql('x.created_by')} AS name, COUNT(*) AS n, '
+          'SUM(total) AS t, '
           "${sumOf("payment_method = 'cash'")} AS cash, "
           "${sumOf("payment_method = 'credit'")} AS credit "
           'FROM ($periodSalesSql) x GROUP BY x.created_by '
-          'HAVING SUM(n) <> 0 OR SUM(sg * total) <> 0 ORDER BY t DESC',
+          'ORDER BY t DESC',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
         .get();
@@ -464,11 +441,11 @@ class ReportsService {
     final items = await db
         .customSelect(
           'SELECT m.trade_name AS n, m.unit, m.pack_units, m.category AS cat, '
-          'SUM(x.sg * l.qty) AS q, SUM(x.sg * l.line_total) AS sales, '
-          'SUM(x.sg * ${lineCostSql('l')}) AS cost FROM ($periodSalesSql) x '
+          'SUM(l.qty) AS q, SUM(l.line_total) AS sales, '
+          'SUM(${lineCostSql('l')}) AS cost FROM ($periodSalesSql) x '
           'JOIN sales_invoice_lines l ON l.invoice_id = x.id '
           'JOIN medicines m ON m.id = l.medicine_id '
-          'GROUP BY l.medicine_id HAVING q <> 0 OR sales <> 0 OR cost <> 0 '
+          'GROUP BY l.medicine_id '
           'ORDER BY (sales - cost) DESC, m.trade_name',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )

@@ -285,38 +285,22 @@ void main() {
       expect(line(r, 'عدد الفواتير'), '${screen.count}', reason: why);
       expect(line(r, 'صافي المبيعات'), screen.total.format(), reason: why);
       expect(line(profit, 'صافي المبيعات'), screen.total.format());
-      expect(
-        screen.gross - screen.discounts - screen.earlierVoided,
-        screen.total,
-        reason: why,
-      );
+      expect(screen.gross - screen.discounts, screen.total, reason: why);
 
       // قائمة الشاشة: ما يُحسب منها = الإجمالي، والعدد = الفواتير المحسوبة.
-      final list = await e.sales
-          .watchBetween(p.fromMs, p.toMs, withVoids: true)
-          .first;
+      final list = await e.sales.watchBetween(p.fromMs, p.toMs).first;
       expect(
-        list.fold(
-          const Money.zero(),
-          (s, i) => s + i.countedIn(p.fromMs, p.toMs),
-        ),
+        list.fold(const Money.zero(), (s, i) => s + i.counted),
         screen.total,
         reason: why,
       );
-      expect(
-        list.where((i) => i.countedIn(p.fromMs, p.toMs).isPositive).length,
-        screen.count,
-        reason: why,
-      );
+      expect(list.where((i) => !i.voided).length, screen.count, reason: why);
 
       // قائمة التقرير هي نفس الفواتير بنفس المبالغ.
       final rows = table(r, from == to ? 'فواتير اليوم' : 'الفواتير');
       expect(
         [for (final x in rows.rows) (x[0], cell(x[5]))],
-        [
-          for (final i in list.reversed)
-            (i.invoice.invoiceNo, i.countedIn(p.fromMs, p.toMs)),
-        ],
+        [for (final i in list.reversed) (i.invoice.invoiceNo, i.counted)],
         reason: why,
       );
       expect(column(rows, 5), screen.total, reason: why);
@@ -360,33 +344,40 @@ void main() {
       }
     }
 
-    test('إلغاء في يوم لاحق: يُطرح يومها ويظهر في قائمته', () async {
-      final id = await sell(1, [(a, 2, '10')]);
-      await sell(0, [(a, 1, '10')]);
-      await e.sales.voidInvoice(e.ctx, id, 'مرتجع');
+    test('إلغاء فاتورة قديمة: تخرج من يومها ولا تنقص مبيعات اليوم', () async {
+      for (final method in ['cash', 'palpay']) {
+        final id = await sell(1, [(a, 2, '10')], method: method);
+        await sell(1, [(a, 3, '10')], method: method);
+        await sell(0, [(a, 1, '10')], method: method);
+        await e.sales.voidInvoice(e.ctx, id, 'مرتجع');
+      }
+      for (final (d, total, voided) in [(1, '60', 2), (0, '20', 0)]) {
+        final (f, t) = day(d);
+        final s = await e.cashbox.summary(f, t);
+        expect((s.sales.count, s.sales.voided), (2, voided));
+        expect(s.sales.total, m(total));
+        expect(s.saleCash + s.saleElectronic, m(total));
+        final r = await reports.salesReport(period(d, d));
+        // «الواصل» لكل طريقة = مبيعاتها.
+        for (final x in table(r, 'حسب طريقة الدفع').rows) {
+          expect(x[5], x[2]);
+        }
+      }
+      // النقد نفسه يبقى في حركة الصندوق: دخل أمس وخرج اليوم.
       final (f1, t1) = day(1);
       final (f0, t0) = day(0);
-      final yesterday = await e.sales.watchSummary(f1, t1).first;
-      expect((yesterday.count, yesterday.total), (1, m('20')));
-      final today = await e.sales.watchSummary(f0, t0).first;
-      expect((today.count, today.total), (1, m('-10')));
-      expect((today.earlierVoids, today.earlierVoided), (1, m('20')));
-      final r = await reports.salesReport(period(0, 0));
-      expect(line(r, 'إلغاء فواتير سابقة (1)'), m('-20').format());
+      expect((await e.cashbox.summary(f1, t1)).cashIn, m('50'));
+      final today = await e.cashbox.summary(f0, t0);
+      expect((today.cashIn - m('1000'), today.cashOut), (m('10'), m('20')));
+
+      final r = await reports.salesReport(period(1, 1));
       expect(
         r.tables.last.rows.map((x) => (x[5], x[6])),
-        containsAll([
-          ('10.00', 'مرحّلة'),
-          ('-20.00', 'إلغاء فاتورة ${formatDate(ago(1))}'),
-        ]),
+        containsAll([('30.00', 'مرحّلة'), ('0.00', 'ملغاة (20.00)')]),
       );
       final both = await reports.salesReport(period(1, 0));
-      expect(line(both, 'عدد الفواتير'), '1');
-      expect(table(both, 'حسب اليوم').rows.last.take(3), [
-        'أُلغيت بعد يومها',
-        '-1',
-        '0.00',
-      ]);
+      expect(line(both, 'عدد الفواتير'), '4');
+      expect(table(both, 'حسب اليوم').rows, hasLength(2));
       await reconcile(0, 0);
       await reconcile(1, 1);
       await reconcile(1, 0);
