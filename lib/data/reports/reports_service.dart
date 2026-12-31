@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart';
 
+import '../../core/categories.dart';
 import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../core/money.dart';
@@ -19,6 +20,8 @@ import '../repo/suppliers_repo.dart';
 import '../repo/user_names.dart';
 import '../repo/record_marks.dart';
 import 'report.dart';
+
+const _noCategory = 'بلا تصنيف';
 
 /// أنواع التقارير المتاحة.
 enum ReportKind {
@@ -460,7 +463,7 @@ class ReportsService {
     final s = await cashbox.summary(p.fromMs, p.toMs);
     final items = await db
         .customSelect(
-          'SELECT m.trade_name AS n, m.unit, m.pack_units, '
+          'SELECT m.trade_name AS n, m.unit, m.pack_units, m.category AS cat, '
           'SUM(x.sg * l.qty) AS q, SUM(x.sg * l.line_total) AS sales, '
           'SUM(x.sg * ${lineCostSql('l')}) AS cost FROM ($periodSalesSql) x '
           'JOIN sales_invoice_lines l ON l.invoice_id = x.id '
@@ -475,6 +478,8 @@ class ReportsService {
     var sales = const Money.zero();
     var cost = const Money.zero();
     final rows = <List<String>>[];
+    // مبيعات وتكلفة كل تصنيف رئيسي، وما لم يُصنّف في سطر وحده.
+    final byCategory = <String, (Money, Money)>{};
     for (final r in items) {
       final q = r.read<int>('q');
       final sa = Money(r.read<int>('sales'));
@@ -482,6 +487,12 @@ class ReportsService {
       qty += q;
       sales += sa;
       cost += c;
+      final cat =
+          MedicineCategory.parse(r.readNullable<String>('cat'))?.mainLabel ??
+          _noCategory;
+      final (cs, cc) =
+          byCategory[cat] ?? (const Money.zero(), const Money.zero());
+      byCategory[cat] = (cs + sa, cc + c);
       rows.add([
         r.read<String>('n'),
         _qtyCell(r, q),
@@ -490,6 +501,19 @@ class ReportsService {
         amountCell(sa - c),
       ]);
     }
+    final categoryRows = [
+      for (final e
+          in byCategory.entries.toList()..sort(
+            (a, b) =>
+                (b.value.$1 - b.value.$2).compareTo(a.value.$1 - a.value.$2),
+          ))
+        [
+          e.key,
+          amountCell(e.value.$1),
+          amountCell(e.value.$2),
+          amountCell(e.value.$1 - e.value.$2),
+        ],
+    ];
     // الفرق بين مجموع الأسطر وصافي الفواتير هو خصم الفاتورة كلها.
     final discounts = sales - s.netSales;
     if (!discounts.isZero) {
@@ -497,6 +521,12 @@ class ReportsService {
       rows.add([
         'خصومات الفواتير',
         '',
+        amountCell(-discounts),
+        '',
+        amountCell(-discounts),
+      ]);
+      categoryRows.add([
+        'خصومات الفواتير',
         amountCell(-discounts),
         '',
         amountCell(-discounts),
@@ -518,6 +548,23 @@ class ReportsService {
         ReportLine('صافي الربح', s.netProfit.format(), emphasis: true),
       ],
       tables: [
+        if (byCategory.keys.any((k) => k != _noCategory))
+          ReportTable(
+            title: 'ربح التصنيفات',
+            columns: const [
+              ReportColumn('التصنيف', flex: 5),
+              ReportColumn('المبيعات ₪', numeric: true, flex: 3),
+              ReportColumn('التكلفة ₪', numeric: true, flex: 3),
+              ReportColumn('الربح ₪', numeric: true, flex: 3),
+            ],
+            rows: categoryRows,
+            footer: [
+              'الإجمالي',
+              amountCell(sales),
+              amountCell(cost),
+              amountCell(sales - cost),
+            ],
+          ),
         ReportTable(
           title: 'ربح الأصناف',
           columns: const [

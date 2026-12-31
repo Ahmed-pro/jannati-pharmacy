@@ -181,7 +181,12 @@ void main() {
     late Medicine card;
     await tester.runAsync(() async => card = await meds.get(med));
     await push(MedicineFormScreen(existing: card));
-    await tap(find.byType(DropdownButtonFormField<String?>).first);
+    await tap(
+      find.ancestor(
+        of: find.textContaining('نوع الوحدة'),
+        matching: find.byType(DropdownButtonFormField<String?>),
+      ),
+    );
     await tester.drag(find.text('حبة').last, const Offset(0, 150));
     await go(tester);
     await tester.tap(find.text('شريط').last);

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 
 import '../../../app_services.dart';
+import '../../../core/categories.dart';
 import '../../../core/money.dart';
 import '../../../core/units.dart';
 import '../../../core/permissions.dart';
@@ -33,6 +34,21 @@ class _InventoryScreenState extends State<InventoryScreen> {
   final _search = TextEditingController();
   late StockFilter _filter = widget.initialFilter;
   bool _archived = false;
+
+  /// رمز رئيسي أو فرعي، أو [uncategorized]، أو null للكل.
+  String? _category;
+
+  Future<void> _pickCategory() async {
+    final used = await AppScope.of(context).medicines.usedCategories();
+    if (!mounted) return;
+    final picked = await showModalBottomSheet<(String?,)>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => _CategorySheet(selected: _category, used: used),
+    );
+    if (picked != null && mounted) setState(() => _category = picked.$1);
+  }
 
   @override
   void dispose() {
@@ -130,6 +146,22 @@ class _InventoryScreenState extends State<InventoryScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: FilterChip(
+                    avatar: const Icon(Icons.category_outlined, size: 18),
+                    label: Text(
+                      _category == null
+                          ? 'التصنيف'
+                          : MedicineCategory.parse(_category)?.subLabel ??
+                                categoryLabel(_category) ??
+                                'بلا تصنيف',
+                    ),
+                    showCheckmark: false,
+                    selected: _category != null,
+                    onSelected: (_) => _pickCategory(),
+                  ),
+                ),
                 for (final f in StockFilter.values)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -156,6 +188,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 query: _search.text,
                 filter: _filter,
                 includeArchived: _archived,
+                category: _category,
               ),
               builder: (context, snap) {
                 final items = snap.data;
@@ -183,6 +216,56 @@ class _InventoryScreenState extends State<InventoryScreen> {
               },
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// اختيار التصنيف للفلتر: الرئيسي يعرض كل فروعه، أو فرع واحد منه.
+class _CategorySheet extends StatelessWidget {
+  const _CategorySheet({required this.selected, required this.used});
+  final String? selected;
+  final List<String> used;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option(String? code, String label, {bool sub = false}) => ListTile(
+      dense: sub,
+      contentPadding: EdgeInsetsDirectional.only(start: sub ? 32 : 16, end: 16),
+      title: Text(label),
+      selected: selected == code,
+      trailing: selected == code ? const Icon(Icons.check) : null,
+      onTap: () => Navigator.pop(context, (code,)),
+    );
+    final open = MedicineCategory.parse(selected)?.main;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.8,
+      maxChildSize: 0.95,
+      builder: (_, scroll) => ListView(
+        controller: scroll,
+        children: [
+          option(null, 'كل التصنيفات'),
+          option(uncategorized, 'بلا تصنيف'),
+          const Divider(height: 1),
+          for (final m in medicineCategories)
+            ExpansionTile(
+              key: ValueKey(m.code),
+              initiallyExpanded: m.code == open,
+              title: Text(m.label),
+              children: [
+                option(m.code, 'الكل من هذا التصنيف', sub: true),
+                for (final s in m.subs.entries)
+                  option('${m.code}/${s.key}', s.value, sub: true),
+                for (final code in used)
+                  if (MedicineCategory.parse(code) case final c?
+                      when c.main == m.code &&
+                          c.sub != null &&
+                          !m.subs.containsKey(c.sub))
+                    option(code, c.subLabel!, sub: true),
+              ],
+            ),
         ],
       ),
     );
@@ -229,7 +312,13 @@ class _MedicineTile extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (m.scientificName != null) Text(m.scientificName!),
+          if (m.scientificName != null && m.scientificName != m.tradeName)
+            Text(m.scientificName!),
+          if (MedicineCategory.parse(m.category) case final c?)
+            Text(
+              c.subLabel ?? c.mainLabel,
+              style: TextStyle(color: t.colorScheme.primary, fontSize: 12),
+            ),
           if (warn.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),

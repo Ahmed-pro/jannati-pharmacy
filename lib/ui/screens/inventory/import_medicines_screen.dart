@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,7 +7,10 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../../app_services.dart';
+import '../../../data/import/classification.dart';
 import '../../../data/import/medicine_import.dart';
+import '../../../data/import/xlsx.dart';
+import '../../../data/db/database.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../widgets/common.dart';
 import 'inventory_screen.dart';
@@ -21,6 +25,7 @@ class ImportMedicinesScreen extends StatefulWidget {
 
 class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
   ImportPlan? _plan;
+  ClassificationPlan? _classes;
   String? _fileName;
   bool _busy = false;
 
@@ -29,11 +34,41 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
   Future<void> _shareTemplate() async {
     await runGuarded(context, () async {
       final f = File(p.join(Directory.systemTemp.path, 'نموذج-الأدوية.xlsx'));
-      await f.writeAsBytes(importTemplate(), flush: true);
+      final used = await AppScope.of(context).medicines.usedCategories();
+      await f.writeAsBytes(importTemplate(used), flush: true);
       await SharePlus.instance.share(
         ShareParams(files: [XFile(f.path)], subject: 'نموذج استيراد الأدوية'),
       );
     });
+  }
+
+  /// ملف بأسماء الأدوية الموجودة، يختار المستخدم تصنيفها ويرفعه من هنا.
+  Future<void> _shareClassification() async {
+    setState(() => _busy = true);
+    await runGuarded(context, () async {
+      final bytes = await MedicineClassifier(AppScope.of(context).db).export();
+      final f = File(p.join(Directory.systemTemp.path, 'تصنيف-الأدوية.xlsx'));
+      await f.writeAsBytes(bytes, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(f.path)], subject: 'تصنيف الأدوية'),
+      );
+    });
+    if (mounted) setState(() => _busy = false);
+  }
+
+  Future<void> _applyClasses() async {
+    final ctx = SessionScope.of(context);
+    final db = AppScope.of(context).db;
+    setState(() => _busy = true);
+    var n = 0;
+    final ok = await runGuarded(context, () async {
+      n = await MedicineClassifier(db).apply(ctx, _classes!);
+    });
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (!ok) return;
+    showSuccess(context, 'تم تصنيف $n صنف');
+    Navigator.pop(context);
   }
 
   Future<void> _pick() async {
@@ -41,13 +76,33 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
     if (picked == null || !mounted) return;
     setState(() => _busy = true);
     await runGuarded(context, () async {
-      final plan = await _importer.plan(await picked.readAsBytes());
+      final db = AppScope.of(context).db;
+      final bytes = await picked.readAsBytes();
+      final classes = await _readClasses(db, bytes);
+      final plan = classes == null ? await _importer.plan(bytes) : null;
+      if (!mounted) return;
       setState(() {
         _plan = plan;
+        _classes = classes;
         _fileName = picked.name;
       });
     });
     if (mounted) setState(() => _busy = false);
+  }
+
+  /// ملف تصنيف، أو null إن كان ملف أدوية (أو ليس Excel، ورسالته من الاستيراد).
+  static Future<ClassificationPlan?> _readClasses(
+    AppDatabase db,
+    Uint8List bytes,
+  ) async {
+    final List<List<String>> sheet;
+    try {
+      sheet = readXlsx(bytes);
+    } on XlsxException {
+      return null;
+    }
+    if (!MedicineClassifier.matches(sheet)) return null;
+    return MedicineClassifier(db).plan(sheet);
   }
 
   Future<void> _apply() async {
@@ -102,6 +157,25 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
     }
   }
 
+  Widget _errors(ThemeData t, List<String> errors) => Card(
+    color: t.colorScheme.errorContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'صحّح هذه الأخطاء في الملف ثم ارفعه مرة ثانية:',
+            style: t.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 8),
+          for (final e in errors.take(30)) Text('• $e'),
+          if (errors.length > 30) Text('… و${errors.length - 30} أخطاء أخرى'),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -118,7 +192,9 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
             'تكتب الكمية 3، وليس عدد الحبات.\n'
             '4. اكتب كم شريط بالعلبة وكم حبة بالشريط، والتطبيق يحسب سعر الشريط '
             'والحبة من سعر العلبة (أو اكتب السعر بنفسك).\n'
-            '5. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
+            '5. اختر التصنيف الرئيسي ثم الفرعي من القائمة في كل سطر '
+            '(اختياري).\n'
+            '6. ارفع الملف هنا. يفحص التطبيق كل الأسطر أولًا، ولا يُدخل '
             'شيئًا إن وُجد خطأ واحد.',
           ),
           const SizedBox(height: 16),
@@ -139,11 +215,65 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
             icon: const Icon(Icons.upload_file),
             label: const Text('اختيار ملف Excel'),
           ),
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'تصنيف الأدوية الموجودة',
+                    style: t.textTheme.titleMedium,
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'ملف بأدويتك كلها: اختر لكل دواء تصنيفه من القائمة، '
+                    'واكتب مادته الفعالة، ثم ارفعه من زر «اختيار ملف Excel». '
+                    'الكميات والأسعار لا تتغير.',
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : _shareClassification,
+                    icon: const Icon(Icons.category_outlined),
+                    label: const Text('تنزيل ملف التصنيف'),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_busy)
             const Padding(
               padding: EdgeInsets.all(16),
               child: Center(child: CircularProgressIndicator()),
             ),
+          if (_classes case final c?) ...[
+            const SizedBox(height: 16),
+            Text(_fileName ?? '', style: t.textTheme.titleMedium),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    InfoRow('أدوية يتغير تصنيفها', '${c.categories}'),
+                    InfoRow('أدوية يتغير اسمها العلمي', '${c.names}'),
+                    InfoRow('بلا تغيير', '${c.unchanged}'),
+                  ],
+                ),
+              ),
+            ),
+            if (c.errors.isNotEmpty)
+              _errors(t, c.errors)
+            else if (c.rows.isNotEmpty)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: _busy ? null : _applyClasses,
+                icon: const Icon(Icons.check),
+                label: Text('حفظ تصنيف ${c.rows.length} صنف'),
+              ),
+          ],
           if (plan != null) ...[
             const SizedBox(height: 16),
             Text(_fileName ?? '', style: t.textTheme.titleMedium),
@@ -248,25 +378,7 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                 ),
               ),
             if (plan.errors.isNotEmpty)
-              Card(
-                color: t.colorScheme.errorContainer,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'صحّح هذه الأخطاء في الملف ثم ارفعه مرة ثانية:',
-                        style: t.textTheme.titleSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      for (final e in plan.errors.take(30)) Text('• $e'),
-                      if (plan.errors.length > 30)
-                        Text('… و${plan.errors.length - 30} أخطاء أخرى'),
-                    ],
-                  ),
-                ),
-              )
+              _errors(t, plan.errors)
             else
               FilledButton.icon(
                 style: FilledButton.styleFrom(

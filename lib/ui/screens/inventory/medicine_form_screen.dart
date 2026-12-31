@@ -11,6 +11,7 @@ import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/stock_service.dart';
 import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/box_split_fields.dart';
+import '../../widgets/category_fields.dart';
 import '../../widgets/common.dart';
 import '../barcode_scanner_screen.dart';
 
@@ -146,6 +147,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   bool _fixSales = true;
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
+  late String? _category = widget.existing?.category;
   late final List<_PackRow> _packs = [
     if (_top == null)
       for (final p in decodePackUnits(widget.existing?.packUnits))
@@ -387,6 +389,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
           : (min * link.to.factor * 2 + link.from.factor) ~/
                 (link.from.factor * 2),
       allowDiscount: _allowDiscount,
+      category: _category,
     );
     final loss = [
       if (price < cost) units.last.name.isEmpty ? 'الصنف' : units.last.name,
@@ -668,7 +671,14 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _sci,
-                decoration: const InputDecoration(labelText: 'الاسم العلمي'),
+                decoration: const InputDecoration(
+                  labelText: 'الاسم العلمي (المادة الفعالة)',
+                ),
+              ),
+              const SizedBox(height: 12),
+              CategoryFields(
+                value: _category,
+                onChanged: (v) => setState(() => _category = v),
               ),
               const SizedBox(height: 12),
               TextFormField(

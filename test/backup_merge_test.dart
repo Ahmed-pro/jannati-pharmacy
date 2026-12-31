@@ -286,6 +286,7 @@ void main() {
     final snap = File(p.join(dir.path, 'v4.sqlite'));
     await a.db.customStatement('VACUUM INTO ?', [snap.path]);
     final d = sqlite3.open(snap.path)
+      ..execute('ALTER TABLE medicines DROP COLUMN category')
       ..execute('ALTER TABLE medicines DROP COLUMN price_set_at')
       ..execute('ALTER TABLE batches DROP COLUMN sale_units')
       ..userVersion = 4;

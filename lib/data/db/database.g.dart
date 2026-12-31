@@ -3988,6 +3988,17 @@ class $MedicinesTable extends Medicines
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _categoryMeta = const VerificationMeta(
+    'category',
+  );
+  @override
+  late final GeneratedColumn<String> category = GeneratedColumn<String>(
+    'category',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4011,6 +4022,7 @@ class $MedicinesTable extends Medicines
     minStock,
     allowDiscount,
     priceSetAt,
+    category,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4185,6 +4197,12 @@ class $MedicinesTable extends Medicines
         ),
       );
     }
+    if (data.containsKey('category')) {
+      context.handle(
+        _categoryMeta,
+        category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
+      );
+    }
     return context;
   }
 
@@ -4278,6 +4296,10 @@ class $MedicinesTable extends Medicines
         DriftSqlType.int,
         data['${effectivePrefix}price_set_at'],
       ),
+      category: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}category'],
+      ),
     );
   }
 
@@ -4321,6 +4343,10 @@ class Medicine extends DataClass implements Insertable<Medicine> {
   /// متى حُدد سعر البيع يدويًا من بطاقة الصنف: يلغي أسعار التشغيلات الأقدم
   /// (أُضيف في نسخة الجداول 5).
   final int? priceSetAt;
+
+  /// رمز التصنيف العلاجي، انظر core/categories.dart. null = لم يُصنّف
+  /// (أُضيف في نسخة الجداول 6).
+  final String? category;
   const Medicine({
     required this.id,
     required this.createdAt,
@@ -4343,6 +4369,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     required this.minStock,
     required this.allowDiscount,
     this.priceSetAt,
+    this.category,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4382,6 +4409,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     if (!nullToAbsent || priceSetAt != null) {
       map['price_set_at'] = Variable<int>(priceSetAt);
     }
+    if (!nullToAbsent || category != null) {
+      map['category'] = Variable<String>(category);
+    }
     return map;
   }
 
@@ -4420,6 +4450,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       priceSetAt: priceSetAt == null && nullToAbsent
           ? const Value.absent()
           : Value(priceSetAt),
+      category: category == null && nullToAbsent
+          ? const Value.absent()
+          : Value(category),
     );
   }
 
@@ -4450,6 +4483,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       minStock: serializer.fromJson<int>(json['minStock']),
       allowDiscount: serializer.fromJson<bool>(json['allowDiscount']),
       priceSetAt: serializer.fromJson<int?>(json['priceSetAt']),
+      category: serializer.fromJson<String?>(json['category']),
     );
   }
   @override
@@ -4477,6 +4511,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       'minStock': serializer.toJson<int>(minStock),
       'allowDiscount': serializer.toJson<bool>(allowDiscount),
       'priceSetAt': serializer.toJson<int?>(priceSetAt),
+      'category': serializer.toJson<String?>(category),
     };
   }
 
@@ -4502,6 +4537,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     int? minStock,
     bool? allowDiscount,
     Value<int?> priceSetAt = const Value.absent(),
+    Value<String?> category = const Value.absent(),
   }) => Medicine(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -4526,6 +4562,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     minStock: minStock ?? this.minStock,
     allowDiscount: allowDiscount ?? this.allowDiscount,
     priceSetAt: priceSetAt.present ? priceSetAt.value : this.priceSetAt,
+    category: category.present ? category.value : this.category,
   );
   Medicine copyWithCompanion(MedicinesCompanion data) {
     return Medicine(
@@ -4564,6 +4601,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       priceSetAt: data.priceSetAt.present
           ? data.priceSetAt.value
           : this.priceSetAt,
+      category: data.category.present ? data.category.value : this.category,
     );
   }
 
@@ -4590,7 +4628,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ..write('salePrice: $salePrice, ')
           ..write('minStock: $minStock, ')
           ..write('allowDiscount: $allowDiscount, ')
-          ..write('priceSetAt: $priceSetAt')
+          ..write('priceSetAt: $priceSetAt, ')
+          ..write('category: $category')
           ..write(')'))
         .toString();
   }
@@ -4618,6 +4657,7 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     minStock,
     allowDiscount,
     priceSetAt,
+    category,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4643,7 +4683,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           other.salePrice == this.salePrice &&
           other.minStock == this.minStock &&
           other.allowDiscount == this.allowDiscount &&
-          other.priceSetAt == this.priceSetAt);
+          other.priceSetAt == this.priceSetAt &&
+          other.category == this.category);
 }
 
 class MedicinesCompanion extends UpdateCompanion<Medicine> {
@@ -4668,6 +4709,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   final Value<int> minStock;
   final Value<bool> allowDiscount;
   final Value<int?> priceSetAt;
+  final Value<String?> category;
   final Value<int> rowid;
   const MedicinesCompanion({
     this.id = const Value.absent(),
@@ -4691,6 +4733,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.minStock = const Value.absent(),
     this.allowDiscount = const Value.absent(),
     this.priceSetAt = const Value.absent(),
+    this.category = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MedicinesCompanion.insert({
@@ -4715,6 +4758,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.minStock = const Value.absent(),
     this.allowDiscount = const Value.absent(),
     this.priceSetAt = const Value.absent(),
+    this.category = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -4748,6 +4792,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Expression<int>? minStock,
     Expression<bool>? allowDiscount,
     Expression<int>? priceSetAt,
+    Expression<String>? category,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4772,6 +4817,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       if (minStock != null) 'min_stock': minStock,
       if (allowDiscount != null) 'allow_discount': allowDiscount,
       if (priceSetAt != null) 'price_set_at': priceSetAt,
+      if (category != null) 'category': category,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4798,6 +4844,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Value<int>? minStock,
     Value<bool>? allowDiscount,
     Value<int?>? priceSetAt,
+    Value<String?>? category,
     Value<int>? rowid,
   }) {
     return MedicinesCompanion(
@@ -4822,6 +4869,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       minStock: minStock ?? this.minStock,
       allowDiscount: allowDiscount ?? this.allowDiscount,
       priceSetAt: priceSetAt ?? this.priceSetAt,
+      category: category ?? this.category,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4892,6 +4940,9 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     if (priceSetAt.present) {
       map['price_set_at'] = Variable<int>(priceSetAt.value);
     }
+    if (category.present) {
+      map['category'] = Variable<String>(category.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4922,6 +4973,7 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
           ..write('minStock: $minStock, ')
           ..write('allowDiscount: $allowDiscount, ')
           ..write('priceSetAt: $priceSetAt, ')
+          ..write('category: $category, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -17923,6 +17975,7 @@ typedef $$MedicinesTableCreateCompanionBuilder = MedicinesCompanion Function({
   Value<int> minStock,
   Value<bool> allowDiscount,
   Value<int?> priceSetAt,
+  Value<String?> category,
   Value<int> rowid,
 });
 typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
@@ -17947,6 +18000,7 @@ typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
   Value<int> minStock,
   Value<bool> allowDiscount,
   Value<int?> priceSetAt,
+  Value<String?> category,
   Value<int> rowid,
 });
 
@@ -18160,6 +18214,11 @@ class $$MedicinesTableFilterComposer
 
   ColumnFilters<int> get priceSetAt => $composableBuilder(
     column: $table.priceSetAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get category => $composableBuilder(
+    column: $table.category,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18396,6 +18455,11 @@ class $$MedicinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get category => $composableBuilder(
+    column: $table.category,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SuppliersTableOrderingComposer get supplierId {
     final $$SuppliersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -18500,6 +18564,9 @@ class $$MedicinesTableAnnotationComposer
     column: $table.priceSetAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get category =>
+      $composableBuilder(column: $table.category, builder: (column) => column);
 
   $$SuppliersTableAnnotationComposer get supplierId {
     final $$SuppliersTableAnnotationComposer composer = $composerBuilder(
@@ -18682,6 +18749,7 @@ class $$MedicinesTableTableManager
                 Value<int> minStock = const Value.absent(),
                 Value<bool> allowDiscount = const Value.absent(),
                 Value<int?> priceSetAt = const Value.absent(),
+                Value<String?> category = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion(
                 id: id,
@@ -18705,6 +18773,7 @@ class $$MedicinesTableTableManager
                 minStock: minStock,
                 allowDiscount: allowDiscount,
                 priceSetAt: priceSetAt,
+                category: category,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -18730,6 +18799,7 @@ class $$MedicinesTableTableManager
                 Value<int> minStock = const Value.absent(),
                 Value<bool> allowDiscount = const Value.absent(),
                 Value<int?> priceSetAt = const Value.absent(),
+                Value<String?> category = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion.insert(
                 id: id,
@@ -18753,6 +18823,7 @@ class $$MedicinesTableTableManager
                 minStock: minStock,
                 allowDiscount: allowDiscount,
                 priceSetAt: priceSetAt,
+                category: category,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

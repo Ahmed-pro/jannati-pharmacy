@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 
 import '../../../app_services.dart';
+import '../../../core/categories.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
 import '../../../core/units.dart';
@@ -86,6 +87,28 @@ class MedicineDetailScreen extends StatelessWidget {
                         const InfoRow('الحالة', 'مؤرشف', bold: true),
                       if (m.scientificName != null)
                         InfoRow('الاسم العلمي', m.scientificName!),
+                      if (categoryLabel(m.category) case final c?)
+                        // الاسمان معًا طويلان: ينزلان لسطر ثانٍ بدل أن يُقصّا.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'التصنيف',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  c,
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(fontSize: 15),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (m.unit != null) InfoRow('نوع الوحدة', m.unit!),
                       if (m.barcode != null) InfoRow('الباركود', m.barcode!),
                       if (m.manufacturer != null)

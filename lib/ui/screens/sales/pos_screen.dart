@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 
 import '../../../app_services.dart';
+import '../../../core/categories.dart';
 import '../../../core/dates.dart';
 import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
@@ -372,6 +373,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
           subtitle: Text(
             [
               if (m.medicine.scientificName != null) m.medicine.scientificName!,
+              ?categoryLabel(m.medicine.category),
               if (m.medicine.manufacturer != null)
                 'الشركة: ${m.medicine.manufacturer}',
               if (m.medicine.barcode != null) 'الباركود: ${m.medicine.barcode}',

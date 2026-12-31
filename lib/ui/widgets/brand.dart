@@ -7,7 +7,7 @@ import '../theme.dart';
 const brandName = isDemoBuild ? 'صيدليتي' : 'صيدلية جنتي';
 
 /// رقم النسخة الظاهر تحت اسم المبرمج، كما في pubspec.yaml (يطابقه اختبار).
-const appVersion = '2.0.1';
+const appVersion = '2.1.0';
 
 /// رمز الشعار بلا كتابة، للأحجام الصغيرة والتقارير.
 const brandEmblemAsset = 'assets/brand/jannati_emblem.png';
