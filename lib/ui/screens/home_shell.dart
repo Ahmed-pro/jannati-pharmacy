@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../auth/auth_service.dart';
+import '../../core/clock.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
@@ -28,15 +31,21 @@ import '../../core/permissions.dart';
 import '../theme.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.user});
+  const HomeShell({super.key, required this.user, this.clock = const Clock()});
 
   final AppUser user;
+  final Clock clock;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+  /// يوم الأرقام المعروضة. التطبيق يبقى مفتوحًا بعد منتصف الليل، فتنتقل
+  /// «مبيعات اليوم» وبقية الشاشات لليوم الجديد وحدها.
+  late String _today = widget.clock.todayLocal();
+  Timer? _midnight;
+
   Section _section = Section.dashboard;
   StockFilter _inventoryFilter = StockFilter.all;
 
@@ -44,9 +53,40 @@ class _HomeShellState extends State<HomeShell> {
   final _cart = Cart();
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _waitMidnight();
+  }
+
+  @override
   void dispose() {
+    _midnight?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _cart.dispose();
     super.dispose();
+  }
+
+  void _waitMidnight() {
+    _midnight?.cancel();
+    final now = DateTime.fromMillisecondsSinceEpoch(widget.clock.nowMs());
+    final next = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(
+      next.difference(now) + const Duration(seconds: 1),
+      _checkDay,
+    );
+  }
+
+  void _checkDay() {
+    final day = widget.clock.todayLocal();
+    if (day != _today) setState(() => _today = day);
+    _waitMidnight();
+  }
+
+  /// المؤقت يتوقف والجوال نائم.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkDay();
   }
 
   void _open(Section s, {StockFilter filter = StockFilter.all}) => setState(() {
@@ -55,18 +95,22 @@ class _HomeShellState extends State<HomeShell> {
   });
 
   Widget _body() => switch (_section) {
-    Section.dashboard => DashboardScreen(user: widget.user, onOpen: _open),
+    Section.dashboard => DashboardScreen(
+      user: widget.user,
+      onOpen: _open,
+      day: DateTime.parse(_today),
+    ),
     Section.sales => PosScreen(cart: _cart),
     Section.inventory => InventoryScreen(
-      key: ValueKey(_inventoryFilter),
+      key: ValueKey((_inventoryFilter, _today)),
       initialFilter: _inventoryFilter,
     ),
     Section.purchases => const PurchasesScreen(),
     Section.suppliers => const SuppliersScreen(),
     Section.customers => const CustomersScreen(),
-    Section.cashbox => const CashboxScreen(),
-    Section.expenses => const ExpensesScreen(),
-    Section.employees => const EmployeesScreen(),
+    Section.cashbox => CashboxScreen(key: ValueKey(_today)),
+    Section.expenses => ExpensesScreen(key: ValueKey(_today)),
+    Section.employees => EmployeesScreen(key: ValueKey(_today)),
     Section.reports => const ReportsScreen(),
     Section.settings => SettingsScreen(user: widget.user),
   };

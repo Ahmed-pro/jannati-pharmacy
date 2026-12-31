@@ -12,6 +12,7 @@ import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'record_marks.dart';
+import 'search.dart';
 import 'statement.dart';
 import 'user_names.dart';
 
@@ -109,18 +110,17 @@ class CustomersRepo {
     return Money(r.read<int>('b'));
   }
 
+  static String _matches(String like) =>
+      '${searchSql(['c.name', 'c.phone'])} $like';
+
   Future<List<CustomerSummary>> search(String query, {int limit = 30}) async {
-    final like = '%${query.trim()}%';
+    final words = SearchWords(query, first: 2);
     final rows = await db
         .customSelect(
           'SELECT c.*, ($balanceSql) AS balance FROM customers c '
-          "WHERE c.archived = 0 AND (c.name LIKE ? OR IFNULL(c.phone, '') LIKE ?) "
-          'ORDER BY c.name LIMIT ?',
-          variables: [
-            Variable.withString(like),
-            Variable.withString(like),
-            Variable.withInt(limit),
-          ],
+          'WHERE c.archived = 0 AND (${words.where(_matches)}) '
+          'ORDER BY c.name LIMIT ?1',
+          variables: [Variable.withInt(limit), ...words.variables],
         )
         .get();
     return rows
@@ -207,16 +207,16 @@ class CustomersRepo {
     bool onlyWithDebt = false,
     bool includeArchived = false,
   }) {
-    final like = '%${query.trim()}%';
+    final words = SearchWords(query, first: 3);
     return db
         .customSelect(
           'SELECT * FROM (SELECT c.*, ($balanceSql) AS balance FROM customers c '
-          "WHERE (?1 OR c.archived = 0) AND (c.name LIKE ?2 OR IFNULL(c.phone, '') LIKE ?2)) "
-          'WHERE (NOT ?3 OR balance <> 0) ORDER BY archived, balance DESC, name',
+          'WHERE (?1 OR c.archived = 0) AND (${words.where(_matches)})) '
+          'WHERE (NOT ?2 OR balance <> 0) ORDER BY archived, balance DESC, name',
           variables: [
             Variable.withBool(includeArchived),
-            Variable.withString(like),
             Variable.withBool(onlyWithDebt),
+            ...words.variables,
           ],
           readsFrom: {
             db.customers,

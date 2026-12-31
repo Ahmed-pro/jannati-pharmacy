@@ -38,6 +38,11 @@ String saleHiddenSql(String id) =>
     'OR EXISTS (SELECT 1 FROM audit_log h WHERE h.entity_id = $id '
     "AND h.action = '$saleDelete'))";
 
+/// دفعة [p] (أو عكسها) لفاتورة بيع مخفية، فلا تظهر في حركات الصندوق ولا في
+/// المحصّل. الدفعة وعكسها يُخفيان معًا، فالرصيد لا يتغير.
+String salePaymentHiddenSql(String p) =>
+    "($p.source_table = 'sales_invoices' AND ${saleHiddenSql('$p.source_id')})";
+
 String medicineDeletedSql(String id) =>
     '(EXISTS (SELECT 1 FROM audit_log h WHERE h.entity_id = $id '
     "AND h.action = '$medicineDelete'))";

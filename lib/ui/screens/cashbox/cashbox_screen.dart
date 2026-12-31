@@ -10,6 +10,7 @@ import '../../../data/repo/cashbox_service.dart';
 import '../../widgets/common.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/payment_dialog.dart';
+import '../../widgets/period_sales_rows.dart';
 
 enum Period {
   today('اليوم'),
@@ -283,12 +284,9 @@ class SummaryCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             head('المبيعات'),
-            InfoRow(
-              'عدد الفواتير',
-              '${x.invoiceCount}${x.voidCount > 0 ? ' (ملغاة: ${x.voidCount})' : ''}',
-            ),
-            if (x.discounts.isPositive)
-              InfoRow('الخصومات', x.discounts.format()),
+            ...salesCountRows(x.sales),
+            if (x.sales.discounts.isPositive)
+              InfoRow('الخصومات', x.sales.discounts.format()),
             InfoRow('إجمالي المبيعات', x.netSales.format(), bold: true),
             InfoRow('منها آجل (غير محصّل)', x.creditSales.format()),
             head('المبالغ المحصّلة'),
@@ -308,8 +306,10 @@ class SummaryCard extends StatelessWidget {
               head('الأرباح'),
               InfoRow('تكلفة البضاعة المباعة', x.cogs.format()),
               InfoRow('مجمل الربح', x.grossProfit.format()),
+              if (!x.damage.isZero)
+                InfoRow('التالف والمنتهي', x.damage.format()),
               InfoRow(
-                'صافي الربح (بعد المصروفات والرواتب)',
+                'صافي الربح (بعد المصروفات والرواتب والتالف)',
                 x.netProfit.format(),
                 bold: true,
                 color: x.netProfit.isNegative ? t.colorScheme.error : null,

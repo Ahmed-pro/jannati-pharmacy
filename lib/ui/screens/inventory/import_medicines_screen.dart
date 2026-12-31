@@ -52,11 +52,14 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
 
   Future<void> _apply() async {
     final plan = _plan!;
+    final back = plan.restored.length;
     if (!await confirmDialog(
       context,
       title: 'تأكيد الاستيراد',
       message:
-          'إضافة ${plan.newCount} صنف جديد، وتسجيل ${plan.totalQty} وحدة '
+          'إضافة ${plan.newCount} صنف جديد، '
+          '${back == 0 ? '' : 'وإرجاع $back من المؤرشف، '}'
+          'وتسجيل ${plan.totalQty} وحدة '
           'كرصيد افتتاحي بتكلفة ${plan.totalCost.format()}؟',
       confirm: 'استيراد',
     )) {
@@ -169,6 +172,32 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                 ),
               ),
             ),
+            if (plan.restored.isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'أدوية مؤرشفة ترجع للمخزون (${plan.restored.length}):',
+                        style: t.textTheme.titleSmall,
+                      ),
+                      const Text(
+                        'أرشفتها من قبل وهي في الملف، فترجع تظهر في البيع.',
+                      ),
+                      const SizedBox(height: 8),
+                      for (final r in plan.restored.take(10))
+                        InfoRow(
+                          r.input.tradeName,
+                          r.leftover == null ? '' : 'فيه من قبل ${r.leftover}',
+                        ),
+                      if (plan.restored.length > 10)
+                        Text('… و${plan.restored.length - 10} غيرها'),
+                    ],
+                  ),
+                ),
+              ),
             if (plan.priceChanges.isNotEmpty)
               Card(
                 child: Padding(

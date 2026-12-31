@@ -92,7 +92,10 @@ void main() {
     await open('الصندوق');
     expect(find.text('رصيد الصندوق النقدي'), findsOneWidget);
     expect(find.text('إجمالي المبيعات'), findsOneWidget);
-    expect(find.text('صافي الربح (بعد المصروفات والرواتب)'), findsOneWidget);
+    expect(
+      find.text('صافي الربح (بعد المصروفات والرواتب والتالف)'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('هذا الشهر'));
     await go(tester);
 

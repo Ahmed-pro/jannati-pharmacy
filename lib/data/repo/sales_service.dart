@@ -19,9 +19,11 @@ import 'cashbox_service.dart';
 import 'customers_repo.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
+import 'period_sales.dart';
 import 'price_tiers.dart';
-import 'record_marks.dart';
 import 'purchases_service.dart' show reversePaymentsFor;
+import 'record_marks.dart';
+import 'search.dart';
 import 'stock_service.dart';
 import 'user_names.dart';
 
@@ -142,6 +144,7 @@ class InvoiceSummary {
     required this.cost,
     this.sellerName,
     this.voidedByName,
+    this.voidedAt,
     this.edited = false,
     this.deleted = false,
     this.items = '',
@@ -166,10 +169,23 @@ class InvoiceSummary {
   final Money paid;
   final bool voided;
 
+  /// وقت الإلغاء، أو null.
+  final int? voidedAt;
+
   /// تكلفة البضاعة المباعة لهذه الفاتورة.
   final Money cost;
   Money get total => Money(invoice.total);
   Money get profit => voided ? const Money.zero() : total - cost;
+
+  /// ما تضيفه الفاتورة لمبيعات الفترة: قيمتها إن سُجلت فيها، وتُطرح إن
+  /// أُلغيت فيها ([periodSalesSql]). مجموع القائمة = إجمالي الفترة.
+  Money countedIn(int fromMs, int toMs) {
+    bool inside(int? at) => at != null && at >= fromMs && at < toMs;
+    return Money(
+      (inside(invoice.createdAt) ? invoice.total : 0) -
+          (inside(voidedAt) ? invoice.total : 0),
+    );
+  }
 }
 
 class InvoiceLineView {
@@ -210,17 +226,6 @@ class _Replaced {
 
   /// أصناف لم تتغير كميتها ولا وحدتها: تبقى على تشغيلاتها كما هي.
   final Set<String> same;
-}
-
-class DaySummary {
-  const DaySummary({
-    required this.count,
-    required this.total,
-    required this.byMethod,
-  });
-  final int count;
-  final Money total;
-  final Map<String, Money> byMethod;
 }
 
 /// المبيعات: ترحيل الفاتورة (FEFO + حركات + دفعة) في معاملة واحدة،
@@ -969,7 +974,7 @@ class SalesService {
         WHERE v.invoice_id = i.id) AS voided_by_name,
       COALESCE((SELECT SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END)
                 FROM payments WHERE source_table = 'sales_invoices' AND source_id = i.id), 0) AS paid,
-      EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided,
+      (SELECT v.created_at FROM sales_invoice_voids v WHERE v.invoice_id = i.id) AS voided_at,
       EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id
               AND v.reason = '$editReason') AS edited,
       ${saleHiddenSql('i.id')} AS hidden,
@@ -988,7 +993,8 @@ class SalesService {
     sellerName: r.readNullable<String>('seller_name'),
     voidedByName: r.readNullable<String>('voided_by_name'),
     paid: Money(r.read<int>('paid')),
-    voided: r.read<bool>('voided'),
+    voided: r.readNullable<int>('voided_at') != null,
+    voidedAt: r.readNullable<int>('voided_at'),
     edited: r.read<bool>('edited'),
     deleted: r.read<bool>('hidden') && !r.read<bool>('edited'),
     items: r.readNullable<String>('items') ?? '',
@@ -1008,33 +1014,50 @@ class SalesService {
 
   /// الفواتير بين وقتين (ملّي ثانية). البحث يشمل كل الأيام، ويجد الفاتورة
   /// برقمها أو باسم دواء فيها (أو باركوده) أو الزبون أو البائع أو الملاحظة.
+  /// [withVoids] يضيف فواتير سُجلت قبل الفترة وأُلغيت فيها، فيساوي مجموع
+  /// [InvoiceSummary.countedIn] إجمالي الفترة.
   Stream<List<InvoiceSummary>> watchBetween(
     int fromMs,
     int toMs, {
     String query = '',
-  }) => db
-      .customSelect(
-        "$_summarySql WHERE (?3 <> '' OR (i.created_at >= ?1 AND i.created_at < ?2)) "
-        'AND NOT hidden '
-        "AND (?3 = '' OR i.invoice_no LIKE ?4 OR IFNULL(c.name, '') LIKE ?4 "
-        "OR IFNULL(i.note, '') LIKE ?4 "
-        "OR IFNULL($_seller, '') LIKE ?4 "
-        'OR EXISTS (SELECT 1 FROM sales_invoice_lines l '
-        'JOIN medicines m ON m.id = l.medicine_id WHERE l.invoice_id = i.id '
-        "AND (m.trade_name LIKE ?4 OR IFNULL(m.scientific_name, '') LIKE ?4 "
-        'OR m.barcode = ?3))) '
-        "ORDER BY i.created_at DESC LIMIT CASE WHEN ?3 = '' THEN -1 ELSE 200 END",
-
-        variables: [
-          Variable.withInt(fromMs),
-          Variable.withInt(toMs),
-          Variable.withString(query.trim()),
-          Variable.withString('%${query.trim()}%'),
-        ],
-        readsFrom: _reads,
-      )
-      .watch()
-      .map((rows) => rows.map(_map).toList());
+    bool withVoids = false,
+  }) {
+    final words = SearchWords(query, first: 4);
+    final head = searchSql(['i.invoice_no', 'c.name', 'i.note', _seller]);
+    final name = searchSql(['m.trade_name', 'm.scientific_name']);
+    String sold(String where) =>
+        'i.id IN (SELECT l.invoice_id FROM sales_invoice_lines l '
+        'WHERE l.medicine_id IN (SELECT m.id FROM medicines m WHERE $where))';
+    const day =
+        'SELECT id FROM sales_invoices '
+        'WHERE created_at >= ?1 AND created_at < ?2';
+    const voidedIn =
+        ' UNION SELECT invoice_id FROM sales_invoice_voids '
+        'WHERE created_at >= ?1 AND created_at < ?2';
+    // إلغاء فاتورة سابقة يقع في القائمة عند وقت الإلغاء.
+    final order = withVoids && words.words.isEmpty
+        ? 'CASE WHEN i.created_at >= ?1 AND i.created_at < ?2 '
+              'THEN i.created_at ELSE voided_at END'
+        : 'i.created_at';
+    return db
+        .customSelect(
+          "$_summarySql WHERE (?3 <> '' OR i.id IN "
+          "($day${withVoids ? voidedIn : ''})) "
+          "AND NOT hidden AND (?3 = '' OR ${sold('m.barcode = ?3')} "
+          'OR (${words.where((like) => '$head $like OR ${sold('$name $like')}')})) '
+          'ORDER BY $order DESC '
+          "LIMIT CASE WHEN ?3 = '' THEN -1 ELSE 200 END",
+          variables: [
+            Variable.withInt(fromMs),
+            Variable.withInt(toMs),
+            Variable.withString(query.trim()),
+            ...words.variables,
+          ],
+          readsFrom: _reads,
+        )
+        .watch()
+        .map((rows) => rows.map(_map).toList());
+  }
 
   Stream<InvoiceSummary> watchOne(String id) => db
       .customSelect(
@@ -1070,29 +1093,9 @@ class SalesService {
     db.salesInvoiceVoids,
   )..where((t) => t.invoiceId.equals(invoiceId))).getSingleOrNull();
 
-  /// ملخص مبيعات فترة (غير الملغاة)، مقسم حسب طريقة الدفع.
-  Stream<DaySummary> watchSummary(int fromMs, int toMs) => db
-      .customSelect(
-        'SELECT payment_method AS m, COUNT(*) AS n, SUM(total) AS t FROM sales_invoices i '
-        'WHERE created_at >= ? AND created_at < ? '
-        'AND NOT EXISTS (SELECT 1 FROM sales_invoice_voids v WHERE v.invoice_id = i.id) '
-        'GROUP BY payment_method',
-        variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
-        readsFrom: {db.salesInvoices, db.salesInvoiceVoids},
-      )
-      .watch()
-      .map((rows) {
-        var count = 0;
-        var total = const Money.zero();
-        final by = <String, Money>{};
-        for (final r in rows) {
-          count += r.read<int>('n');
-          final t = Money(r.read<int>('t'));
-          total += t;
-          by[r.read<String>('m')] = t;
-        }
-        return DaySummary(count: count, total: total, byMethod: by);
-      });
+  /// ملخص مبيعات فترة، بنفس أرقام الصندوق والتقارير.
+  Stream<PeriodSales> watchSummary(int fromMs, int toMs) =>
+      watchPeriodSales(db, fromMs, toMs);
 }
 
 /// بداية ونهاية يوم محلي بالملّي ثانية UTC.

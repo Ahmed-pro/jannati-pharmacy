@@ -89,7 +89,7 @@ void main() {
       await old(3);
       final (f, t) = day(3);
       final s = await e.cashbox.summary(f, t);
-      expect((s.invoiceCount, s.netSales, s.saleCash), (1, m('20'), m('20')));
+      expect((s.sales.count, s.netSales, s.saleCash), (1, m('20'), m('20')));
       expect(s.cogs, m('12'));
       final (f0, t0) = day(0);
       expect((await e.cashbox.summary(f0, t0)).netSales, m('0'));
@@ -130,7 +130,7 @@ void main() {
       expect(await e.electronicBalance(), m('13.4'));
       final (f, t) = day(2);
       final s = await e.cashbox.summary(f, t);
-      expect((s.invoiceCount, s.voidCount), (1, 0));
+      expect((s.sales.count, s.sales.voided), (1, 0));
       expect((s.netSales, s.cogs), (m('13.4'), m('8')));
       expect((s.saleCash, s.saleElectronic), (m('0'), m('13.4')));
       final (f0, t0) = day(0);
@@ -166,8 +166,9 @@ void main() {
       final (f0, t0) = day(0);
       final (f5, t5) = day(5);
       expect((await e.cashbox.summary(f0, t0)).netSales, m('0'));
-      expect((await e.cashbox.summary(f0, t0)).cashIn, m('20'));
-      expect((await e.cashbox.summary(f0, t0)).cashOut, m('20'));
+      expect((await e.cashbox.summary(f0, t0)).cashIn, m('0'));
+      expect((await e.cashbox.summary(f0, t0)).cashOut, m('0'));
+      expect(await e.cashbox.watchCashMovements(f0, t0).first, isEmpty);
       final s = await e.cashbox.summary(f5, t5);
       expect((s.netSales, s.saleCash), (m('20'), m('20')));
       expect(await stock(a), 8);

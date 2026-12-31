@@ -12,6 +12,7 @@ import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'purchases_service.dart' show PurchasesService;
+import 'search.dart';
 import 'statement.dart';
 import 'user_names.dart';
 
@@ -161,17 +162,15 @@ class SuppliersRepo {
     String query = '',
     bool includeArchived = false,
   }) {
-    final q = '%${query.trim()}%';
+    final words = SearchWords(query, first: 2);
+    final text = searchSql(['s.name', 's.phone']);
     return db
         .customSelect(
           'SELECT s.*, ($_balanceSql) AS balance FROM suppliers s '
-          'WHERE (? OR s.archived = 0) AND (s.name LIKE ? OR IFNULL(s.phone, \'\') LIKE ?) '
+          'WHERE (?1 OR s.archived = 0) '
+          'AND (${words.where((like) => '$text $like')}) '
           'ORDER BY s.archived, s.name',
-          variables: [
-            Variable.withBool(includeArchived),
-            Variable.withString(q),
-            Variable.withString(q),
-          ],
+          variables: [Variable.withBool(includeArchived), ...words.variables],
           readsFrom: {
             db.suppliers,
             db.purchaseInvoices,

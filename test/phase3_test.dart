@@ -337,9 +337,9 @@ void main() {
       );
       final t1 = DateTime.now().millisecondsSinceEpoch + 1;
       final s = await e.cashbox.summary(t0, t1);
-      expect(s.invoiceCount, 3);
-      expect(s.grossSales, m('85'));
-      expect(s.discounts, m('1'));
+      expect(s.sales.count, 3);
+      expect(s.sales.gross, m('85'));
+      expect(s.sales.discounts, m('1'));
       expect(s.netSales, m('84'));
       expect(s.creditSales, m('30'));
       expect(s.saleCash, m('44'));
@@ -374,7 +374,9 @@ void main() {
       expect(day1.saleCash, m('20'));
       expect(day1.cogs, m('12'));
       final day2 = await e.cashbox.summary(mid, t1);
-      expect(day2.voidCount, 1);
+      expect((day2.sales.count, day2.sales.voided), (0, 0));
+      expect(day2.sales.earlierVoids, 1);
+      expect(day2.sales.earlierVoided, m('20'));
       expect(day2.netSales, -m('20'));
       expect(day2.saleCash, -m('20'));
       expect(day2.cogs, -m('12'));

@@ -134,19 +134,22 @@ void main() {
       );
     });
 
-    test('جهاز محدّث من نسخة قديمة: موضعه بلا وقت، فيُعاد مرة ثم يهدأ', () async {
-      await a.env.medicine('Panadol');
-      await a.sync();
-      await b.sync();
-      await b.env.db.customStatement(
-        "DELETE FROM app_settings WHERE key IN "
-        "('${SyncPuller.movedKey}', '${SyncPuller.settledKey}')",
-      );
-      await b.sync();
-      clock.minute();
-      await b.sync();
-      expect(await readsOf(b), 1);
-    });
+    test(
+      'جهاز محدّث من نسخة قديمة: موضعه بلا وقت، فيُعاد مرة ثم يهدأ',
+      () async {
+        await a.env.medicine('Panadol');
+        await a.sync();
+        await b.sync();
+        await b.env.db.customStatement(
+          "DELETE FROM app_settings WHERE key IN "
+          "('${SyncPuller.movedKey}', '${SyncPuller.settledKey}')",
+        );
+        await b.sync();
+        clock.minute();
+        await b.sync();
+        expect(await readsOf(b), 1);
+      },
+    );
 
     test('سجل ينتظر أصله لا يكرر سطرًا كل دقيقة', () async {
       final m = await a.env.medicine('Panadol');
@@ -176,10 +179,7 @@ void main() {
       for (final (d, qty) in [(a, 10), (b, 7)]) {
         final m = await d.env.medicine('Panadol ${ids.length}', barcode: '111');
         await d.env.opening(m, qty);
-        await d.env.sales.post(
-          d.env.ctx,
-          d.env.sale(newId(), [(m, 2, '10')]),
-        );
+        await d.env.sales.post(d.env.ctx, d.env.sale(newId(), [(m, 2, '10')]));
         ids.add(m);
       }
       return (ids[0], ids[1]);

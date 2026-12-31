@@ -43,13 +43,47 @@ class _Root extends StatefulWidget {
   State<_Root> createState() => _RootState();
 }
 
-class _RootState extends State<_Root> {
+class _RootState extends State<_Root> with WidgetsBindingObserver {
   AppServices? _services;
+  Timer? _backupTimer;
+  bool _backingUp = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _backupTimer = Timer.periodic(
+      const Duration(hours: 1),
+      (_) => _autoBackup(),
+    );
     _load();
+  }
+
+  @override
+  void dispose() {
+    _backupTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _autoBackup();
+  }
+
+  /// نسخة احتياطية تلقائية يومية على الجهاز (في الخلفية)، ولو بقي التطبيق
+  /// مفتوحًا أيامًا دون إغلاق.
+  Future<void> _autoBackup() async {
+    final s = _services;
+    if (s == null || _backingUp) return;
+    _backingUp = true;
+    try {
+      await s.backups!.autoBackupIfDue(s.db);
+    } catch (_) {
+      // تُعاد المحاولة بعد ساعة أو عند الرجوع للتطبيق.
+    } finally {
+      _backingUp = false;
+    }
   }
 
   Future<void> _load() async {
@@ -59,12 +93,7 @@ class _RootState extends State<_Root> {
     setState(() {
       _services = services;
     });
-    // نسخة احتياطية تلقائية يومية على الجهاز (في الخلفية).
-    unawaited(
-      services.backups!.autoBackupIfDue(services.db).catchError((Object _) {
-        return null;
-      }),
-    );
+    unawaited(_autoBackup());
   }
 
   Future<void> _restart() async {

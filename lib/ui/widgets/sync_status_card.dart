@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../theme.dart';
 
 import '../../app_services.dart';
+import '../../core/dates.dart';
+import '../../core/permissions.dart';
 import '../../sync/sync_engine.dart';
 import '../../sync/sync_runner.dart';
+import '../screens/backup_screen.dart';
 import '../screens/sync_queue_screen.dart';
 
 /// حالة المزامنة بوضوح: كم عملية تنتظر، هل هناك أخطاء أو تعارضات.
@@ -61,6 +64,10 @@ class SyncStatusCard extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 8),
+                      if (runner == null &&
+                          s.backups != null &&
+                          can(SessionScope.of(context), Permission.backupData))
+                        const _OutsideCopy(),
                       if (runner != null)
                         Text('عمليات بانتظار الرفع: ${c.pending}'),
                       if (c.conflicts > 0)
@@ -134,6 +141,51 @@ class SyncStatusCard extends StatelessWidget {
       Icons.cloud_done_outlined,
       context.appColors.success,
       'كل البيانات متزامنة',
+    );
+  }
+}
+
+/// الجهاز غير المربوط تضيع بياناته بضياعه، والنسخة التلقائية عليه هو نفسه:
+/// تذكير بإرسال نسخة خارجه كل أسبوع.
+class _OutsideCopy extends StatelessWidget {
+  const _OutsideCopy();
+
+  static const _days = 7;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return StreamBuilder<({int? shared, int? since})>(
+      stream: s.backups!.watchOutsideCopy(s.db),
+      builder: (context, snap) {
+        final shared = snap.data?.shared;
+        final from = shared ?? snap.data?.since;
+        if (from == null) return const SizedBox.shrink();
+        final due = daysInclusive(localDateOf(from), todayLocal()) > _days;
+        if (!due && shared == null) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              shared == null
+                  ? 'لم ترسل أي نسخة احتياطية خارج الجوال. إن ضاع الجوال '
+                        'ضاعت بياناتك.'
+                  : 'آخر نسخة أرسلتها خارج الجوال: ${localDateOf(shared)}',
+              style: due ? TextStyle(color: context.appColors.warning) : null,
+            ),
+            if (due) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const BackupScreen()),
+                ),
+                icon: const Icon(Icons.share_outlined),
+                label: const Text('إرسال نسخة'),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

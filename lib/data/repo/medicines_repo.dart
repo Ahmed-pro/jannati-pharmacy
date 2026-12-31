@@ -12,6 +12,7 @@ import '../db/database.dart';
 import 'audit.dart';
 import 'master_support.dart';
 import 'record_marks.dart';
+import 'search.dart';
 import 'user_names.dart';
 
 class MedicineInput {
@@ -471,12 +472,18 @@ class MedicinesRepo {
     bool includeArchived = false,
     String? onlyId,
     int nearExpiryDays = defaultNearExpiryDays,
-    int limit = 200,
+    int limit = -1,
   }) {
     final today = todayLocal();
     final near = addDays(today, nearExpiryDays);
     final q = query.trim();
-    final like = '%$q%';
+    final words = SearchWords(q, first: 8);
+    // رقم الباركود يُبحث عنه وحده: «بنادول 500» لا تعني باركودًا فيه 500.
+    final text = searchSql([
+      'm.trade_name',
+      'm.scientific_name',
+      if (words.words.length == 1) 'm.barcode',
+    ]);
     final having = switch (filter) {
       StockFilter.all => '',
       StockFilter.lowStock =>
@@ -509,11 +516,11 @@ class MedicinesRepo {
       WHERE (?3 OR m.archived = 0)
         AND (?4 IS NOT NULL OR NOT ${medicineDeletedSql('m.id')})
         AND (?4 IS NULL OR m.id = ?4)
-        AND (?5 = '' OR m.trade_name LIKE ?6 OR IFNULL(m.scientific_name, '') LIKE ?6
-             OR IFNULL(m.barcode, '') LIKE ?6)
+        AND (${words.where((like) => '$text $like')})
       GROUP BY m.id
       $having
-      ORDER BY m.archived, (m.barcode IS NOT NULL AND m.barcode = ?5) DESC, m.trade_name
+      ORDER BY m.archived, (m.barcode IS NOT NULL AND m.barcode = ?5) DESC,
+        (${searchSql(['m.trade_name'])} ${likeSql(6)}) DESC, m.trade_name
       LIMIT ?7
       ''',
           variables: [
@@ -522,8 +529,9 @@ class MedicinesRepo {
             Variable.withBool(includeArchived),
             Variable<String>(onlyId),
             Variable.withString(q),
-            Variable.withString(like),
+            likeAnywhere(q),
             Variable.withInt(limit),
+            ...words.variables,
           ],
           readsFrom: {db.medicines, db.batches, db.stockMovements, db.auditLog},
         )
@@ -564,6 +572,10 @@ class MedicinesRepo {
   }) {
     final today = todayLocal();
     final near = addDays(today, nearExpiryDays);
+    // المؤرشف لا يظهر في قائمة المخزون، فلا يُعد في تنبيهاتها.
+    const active =
+        'SELECT v.* FROM v_batch_stock v JOIN medicines m '
+        'ON m.id = v.medicine_id WHERE m.archived = 0';
     return db
         .customSelect(
           '''
@@ -574,11 +586,11 @@ class MedicinesRepo {
             GROUP BY m.id
            HAVING COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 THEN b.qty END), 0) <= m.min_stock
         )) AS low,
-        (SELECT COUNT(DISTINCT medicine_id) FROM v_batch_stock
+        (SELECT COUNT(DISTINCT medicine_id) FROM ($active)
           WHERE qty > 0 AND expiry_date >= ?1 AND expiry_date <= ?2) AS near,
-        (SELECT COUNT(DISTINCT medicine_id) FROM v_batch_stock
+        (SELECT COUNT(DISTINCT medicine_id) FROM ($active)
           WHERE qty > 0 AND expiry_date < ?1) AS expired,
-        (SELECT COUNT(*) FROM v_batch_stock WHERE qty < 0) AS negative
+        (SELECT COUNT(*) FROM ($active) WHERE qty < 0) AS negative
       ''',
           variables: [Variable.withString(today), Variable.withString(near)],
           readsFrom: {db.medicines, db.batches, db.stockMovements},

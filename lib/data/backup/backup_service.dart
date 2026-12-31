@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
@@ -281,6 +282,30 @@ class BackupService {
     return info;
   }
 
+  static const _sharedKey = 'backup_shared_at';
+
+  /// أُرسلت نسخة خارج الجهاز.
+  Future<void> markShared(AppDatabase db) => db.setSetting(
+    _sharedKey,
+    '${DateTime.now().toUtc().millisecondsSinceEpoch}',
+  );
+
+  /// وقت آخر نسخة خرجت من الجهاز، ووقت أول دواء سُجل عليه (أو null).
+  Stream<({int? shared, int? since})> watchOutsideCopy(AppDatabase db) => db
+      .customSelect(
+        'SELECT (SELECT value FROM app_settings WHERE key = ?) AS shared, '
+        '(SELECT MIN(created_at) FROM medicines) AS since',
+        variables: [Variable.withString(_sharedKey)],
+        readsFrom: {db.appSettings, db.medicines},
+      )
+      .watchSingle()
+      .map(
+        (r) => (
+          shared: int.tryParse(r.readNullable<String>('shared') ?? ''),
+          since: r.readNullable<int>('since'),
+        ),
+      );
+
   /// يحدّث البيانات الحالية من نسخة: يضيف الناقص ويحدّث الأقدم ولا يحذف
   /// شيئًا ([BackupMerger]). تُحفظ قبله نسخة باسم before-merge للتراجع، وأي
   /// فشل يترك البيانات كما كانت.
@@ -446,7 +471,7 @@ class BackupService {
       key.startsWith('pull_cursor:') ||
       key.startsWith('cloud_') ||
       key.startsWith('last_') ||
-      const {BackupMerger.stateKey, 'auto_backup_at'}.contains(key);
+      const {BackupMerger.stateKey, 'auto_backup_at', _sharedKey}.contains(key);
 
   /// يضع [staged] مكان القاعدة الحالية، ويُبقي ملفها باسم آخر.
   static Future<void> _swap(
