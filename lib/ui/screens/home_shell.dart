@@ -17,6 +17,7 @@ import 'dashboard_screen.dart';
 import 'employees/employees_screen.dart';
 import 'expenses/expenses_screen.dart';
 import 'inventory/inventory_screen.dart';
+import 'medical/medical_screen.dart';
 import 'purchases/purchases_screen.dart';
 import 'sales/pos_screen.dart';
 import 'sales/sales_history_screen.dart';
@@ -107,6 +108,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     Section.cashbox => const CashboxScreen(),
     Section.expenses => const ExpensesScreen(),
     Section.employees => const EmployeesScreen(),
+    Section.medical => const MedicalScreen(),
     Section.reports => const ReportsScreen(),
     Section.settings => SettingsScreen(user: widget.user),
   };

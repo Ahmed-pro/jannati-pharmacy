@@ -14,6 +14,7 @@ enum Section {
   cashbox('الصندوق', Icons.account_balance_wallet_outlined, 3),
   expenses('المصروفات', Icons.receipt_long_outlined, 3),
   employees('الموظفون والرواتب', Icons.badge_outlined, 3),
+  medical('المعلومات الطبية', Icons.medical_information_outlined, 4),
   reports('التقارير', Icons.bar_chart_outlined, 4),
   settings('الإعدادات', Icons.settings_outlined, 1);
 
@@ -40,6 +41,8 @@ bool sectionAllowed(Section s, SessionContext ctx) => switch (s) {
   Section.expenses => can(ctx, Permission.manageExpenses),
   Section.employees =>
     can(ctx, Permission.manageAttendance) || can(ctx, Permission.managePayroll),
+  Section.medical =>
+    can(ctx, Permission.editMedical) || can(ctx, Permission.approveMedical),
   Section.reports => can(ctx, Permission.viewReports),
   _ => true,
 };

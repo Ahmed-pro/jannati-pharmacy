@@ -5,6 +5,7 @@ import 'schema_sql.dart';
 import 'tables/employees.dart';
 import 'tables/finance.dart';
 import 'tables/inventory.dart';
+import 'tables/medical.dart';
 import 'tables/purchases.dart';
 import 'tables/sales.dart';
 import 'tables/system.dart';
@@ -52,6 +53,8 @@ const systemDeviceId = 'system';
     EmployeePayTerms,
     AttendanceEvents,
     EmployeeLedger,
+    Substances,
+    MedicalInfo,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -97,7 +100,22 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(medicines, medicines.priceSetAt);
         await m.addColumn(batches, batches.saleUnits);
       }
-      if (from < 6) await m.addColumn(medicines, medicines.category);
+      if (from < 6) {
+        await m.addColumn(medicines, medicines.category);
+        await m.addColumn(medicines, medicines.form);
+        await m.addColumn(medicines, medicines.ingredients);
+        await m.createTable(substances);
+        await m.createTable(medicalInfo);
+        // كلها «إن لم توجد»: تُنشأ مُشغّلات وفهارس الجداول الجديدة فقط.
+        for (final stmt in buildSchemaStatements()) {
+          await customStatement(stmt);
+        }
+        // جهاز مربوط تجاوز ما لم يعرفه من جهاز أحدث: يقرأ السحابة من أولها
+        // مرة واحدة.
+        await customStatement(
+          "DELETE FROM app_settings WHERE key LIKE 'pull_cursor%'",
+        );
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');

@@ -229,7 +229,8 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                   const SizedBox(height: 4),
                   const Text(
                     'ملف بأدويتك كلها: اختر لكل دواء تصنيفه من القائمة، '
-                    'واكتب مادته الفعالة، ثم ارفعه من زر «اختيار ملف Excel». '
+                    'واكتب مادته الفعالة وتركيزها (بين المادتين +)، ثم ارفعه '
+                    'من زر «اختيار ملف Excel». '
                     'الكميات والأسعار لا تتغير.',
                   ),
                   const SizedBox(height: 8),
@@ -257,7 +258,16 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
                   children: [
                     InfoRow('أدوية يتغير تصنيفها', '${c.categories}'),
                     InfoRow('أدوية يتغير اسمها العلمي', '${c.names}'),
+                    InfoRow(
+                      'أدوية تُكتب مادتها أو تركيزها أو شكلها',
+                      '${c.compositions}',
+                    ),
                     InfoRow('بلا تغيير', '${c.unchanged}'),
+                    if (c.newSubstances.isNotEmpty)
+                      Text(
+                        'مواد فعالة جديدة، تأكد من كتابتها:\n'
+                        '${c.newSubstances.join('، ')}',
+                      ),
                   ],
                 ),
               ),

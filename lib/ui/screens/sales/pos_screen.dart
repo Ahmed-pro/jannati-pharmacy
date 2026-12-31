@@ -5,15 +5,18 @@ import '../../theme.dart';
 import '../../../app_services.dart';
 import '../../../core/categories.dart';
 import '../../../core/dates.dart';
+import '../../../core/errors.dart';
 import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/cart.dart';
+import '../../../data/repo/medical_index.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../widgets/common.dart';
+import '../../widgets/medical_widgets.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/payer_dialog.dart';
 import 'customer_picker.dart';
@@ -23,6 +26,7 @@ import '../../../core/sfx.dart';
 import '../../../core/units.dart';
 import '../barcode_scanner_screen.dart';
 import '../inventory/medicine_form_screen.dart';
+import '../medical/medicine_info_screen.dart';
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
@@ -390,6 +394,16 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
             ].join('\n'),
           ),
         ),
+        ListTile(
+          leading: const Icon(Icons.medical_information_outlined),
+          title: const Text('المعلومات والبدائل وجرعة الطفل'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(sheet).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MedicineInfoScreen(medicineId: m.medicine.id),
+            ),
+          ),
+        ),
         for (final u in units)
           ListTile(
             enabled: m.sellableQty >= u.factor,
@@ -570,6 +584,28 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     return ok == true;
   }
 
+  /// (أكمل البيع؟، التنبيهات التي تجاوزها البائع). فاتورة تُعدّل بنفس
+  /// أدويتها سُئل عنها وقت البيع.
+  Future<(bool, List<CartAlert>)> _checkAlerts() async {
+    final ids = {for (final l in cart.lines) l.medicineId};
+    if (widget.editing != null && ids.every(cart.freed.containsKey)) {
+      return (true, const <CartAlert>[]);
+    }
+    final List<CartAlert> stops;
+    try {
+      stops = [
+        for (final a in await AppScope.of(context).medical.cartAlerts(ids))
+          if (a.blocks) a,
+      ];
+    } catch (e) {
+      // لا يوقف البيع، لكن البائع يعرف أن الفحص لم يتم.
+      if (mounted) _toast('تعذر فحص تداخلات الأدوية: ${userMessage(e)}');
+      return (true, const <CartAlert>[]);
+    }
+    if (stops.isEmpty || !mounted) return (true, stops);
+    return (await confirmAlerts(context, stops), stops);
+  }
+
   Future<void> _checkout() async {
     if (cart.isEmpty || _saving) return;
     if (_method == 'credit' && cart.customerId == null) {
@@ -580,6 +616,12 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     final was = widget.editing;
     // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
+    // الزر مقفول أثناء الفحص، فلا تُحفظ الفاتورة مرتين بضغطتين.
+    setState(() => _saving = true);
+    final (go, warned) = await _checkAlerts();
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!go) return;
     var confirmed =
         was != null &&
         was.paymentMethod == _method &&
@@ -635,6 +677,15 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     setState(() => _saving = false);
     if (ok) {
       Sounds.instance.play(Sfx.sale);
+      if (warned.isNotEmpty) {
+        await runGuarded(
+          context,
+          () => s.medical.logOverride(ctx, result!.invoiceId, [
+            for (final a in warned) a.title,
+          ]),
+        );
+        if (!mounted) return;
+      }
       if (widget.onSaved != null) {
         widget.onSaved!(result!);
         return;
@@ -917,6 +968,10 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
                     },
                   ),
           ),
+          if (cart.lines.isNotEmpty && !_searching)
+            CartAlertStrip(
+              medicineIds: {for (final l in cart.lines) l.medicineId},
+            ),
           if (_searching)
             _compactBar(t)
           else

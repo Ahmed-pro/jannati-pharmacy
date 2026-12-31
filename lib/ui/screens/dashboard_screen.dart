@@ -212,6 +212,7 @@ Color sectionAccent(Section s, Brightness b) {
       dark ? const Color(0xFFFDA4AF) : const Color(0xFFE11D48),
     Section.employees =>
       dark ? const Color(0xFF67E8F9) : const Color(0xFF0891B2),
+    Section.medical => dark ? const Color(0xFF86EFAC) : const Color(0xFF047857),
     Section.reports => dark ? const Color(0xFFF9A8D4) : const Color(0xFFDB2777),
     _ => dark ? const Color(0xFFCBD5E1) : const Color(0xFF475569),
   };

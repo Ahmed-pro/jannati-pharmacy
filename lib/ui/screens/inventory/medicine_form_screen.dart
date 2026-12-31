@@ -3,16 +3,19 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
+import '../../../core/medical.dart';
 import '../../../core/money.dart';
 import '../../../core/sfx.dart';
 import '../../../core/units.dart';
 import '../../../data/db/database.dart';
+import '../../../data/repo/medical_index.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/stock_service.dart';
 import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/box_split_fields.dart';
 import '../../widgets/category_fields.dart';
 import '../../widgets/common.dart';
+import '../../widgets/medical_widgets.dart';
 import '../barcode_scanner_screen.dart';
 
 /// كل ما يخص الصنف في مكان واحد: بياناته وأسعاره، وكم شريط وحبة في العلبة،
@@ -148,6 +151,10 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late bool _allowDiscount = widget.existing?.allowDiscount ?? true;
   late String? _supplierId = widget.existing?.supplierId;
   late String? _category = widget.existing?.category;
+  late DrugForm? _drugForm = widget.existing?.drugForm;
+  late List<Ingredient> _ingredients =
+      widget.existing?.ingredientList ?? const [];
+  final Map<String, String> _substances = {};
   late final List<_PackRow> _packs = [
     if (_top == null)
       for (final p in decodePackUnits(widget.existing?.packUnits))
@@ -163,6 +170,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     _loadBox();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final s = AppScope.of(context);
+      if (_ingredients.isNotEmpty) {
+        for (final x in await s.medical.substances()) {
+          _substances[x.id] = x.name;
+        }
+      }
       final batches = await s.medicines.batches(m.id);
       final losses = await s.stock.lossLines(medicineId: m.id);
       if (!mounted) return;
@@ -325,6 +337,21 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     );
   }
 
+  /// الاسم العلمي يُكتب وحده من المواد ما لم يكتب المستخدم غيره.
+  void _setIngredients(List<Ingredient> list, Map<String, String> names) {
+    String joined(List<Ingredient> l) =>
+        [for (final i in l) ?_substances[i.substanceId]].join(' + ');
+    final before = joined(_ingredients);
+    setState(() {
+      _substances.addAll(names);
+      _ingredients = list;
+      final sci = _sci.text.trim();
+      if (sci.isEmpty || sci == before || sci == _trade.text.trim()) {
+        _sci.text = joined(list);
+      }
+    });
+  }
+
   @override
   void dispose() {
     for (final c in [_trade, _sci, _barcode, _maker, _cost, _price, _min]) {
@@ -390,6 +417,8 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 (link.from.factor * 2),
       allowDiscount: _allowDiscount,
       category: _category,
+      form: _drugForm,
+      ingredients: _ingredients,
     );
     final loss = [
       if (price < cost) units.last.name.isEmpty ? 'الصنف' : units.last.name,
@@ -679,6 +708,14 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               CategoryFields(
                 value: _category,
                 onChanged: (v) => setState(() => _category = v),
+              ),
+              const SizedBox(height: 12),
+              CompositionFields(
+                form: _drugForm,
+                ingredients: _ingredients,
+                names: _substances,
+                onForm: (v) => setState(() => _drugForm = v),
+                onIngredients: _setIngredients,
               ),
               const SizedBox(height: 12),
               TextFormField(

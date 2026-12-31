@@ -14,6 +14,8 @@ import '../widgets/common.dart';
 const tableLabels = {
   'suppliers': 'مورد',
   'medicines': 'صنف',
+  'substances': 'مادة فعالة',
+  'medical_info': 'معلومة طبية',
   'customers': 'زبون',
   'expense_categories': 'تصنيف مصروف',
   'employees': 'موظف',

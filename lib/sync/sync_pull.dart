@@ -19,7 +19,9 @@ const pullOrder = <String>[
   'suppliers',
   'customers',
   'employees',
+  'substances',
   'medicines',
+  'medical_info',
   'batches',
   'purchase_invoices',
   'purchase_invoice_lines',
@@ -198,6 +200,9 @@ class SyncPuller {
         return r;
       }
       final localRev = (local['rev'] as num).toInt();
+      if (remoteRev == localRev && payloadHash(local) != hash) {
+        return _fillNewColumns(table, id, local, row);
+      }
       if (remoteRev <= localRev) return ApplyOutcome.unchanged;
       final unsent = await db
           .customSelect(
@@ -230,6 +235,38 @@ class SyncPuller {
       await _setSynced(table, id, remoteRev);
       return ApplyOutcome.updated;
     });
+  }
+
+  /// نفس نسخة السجل، لكن هذا الجهاز استلمها وهو على إصدار قديم لا يعرف
+  /// بعض أعمدتها: تُملأ الفارغة فقط، حتى لا يرفعها ناقصة عند أول تعديل.
+  Future<ApplyOutcome> _fillNewColumns(
+    String table,
+    String id,
+    Map<String, Object?> local,
+    Map<String, Object?> row,
+  ) async {
+    final same = row.entries.every(
+      (e) => local[e.key] == null || local[e.key] == e.value,
+    );
+    final empty = [
+      for (final e in row.entries)
+        if (e.value != null && local[e.key] == null) e.key,
+    ];
+    // محتوى مختلف فعلًا: يبقى للتعارضات كما كان.
+    if (!same || empty.isEmpty) return ApplyOutcome.unchanged;
+    await db.customStatement('DROP TRIGGER IF EXISTS trg_${table}_rev');
+    await db.customUpdate(
+      'UPDATE "$table" SET ${empty.map((c) => '"$c" = ?').join(', ')} '
+      'WHERE id = ?',
+      variables: [
+        for (final c in empty) Variable<Object>(row[c]),
+        Variable.withString(id),
+      ],
+      updates: {_info(table)},
+      updateKind: UpdateKind.update,
+    );
+    await db.customStatement(revTrigger(table));
+    return ApplyOutcome.updated;
   }
 
   Future<ApplyOutcome> _insert(

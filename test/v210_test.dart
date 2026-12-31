@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmaflow/core/categories.dart';
 import 'package:pharmaflow/core/dates.dart';
 import 'package:pharmaflow/core/ids.dart';
+import 'package:pharmaflow/core/medical.dart';
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/import/classification.dart';
@@ -14,9 +15,11 @@ import 'package:pharmaflow/data/import/medicine_import.dart';
 import 'package:pharmaflow/data/import/xlsx.dart';
 import 'package:pharmaflow/data/reports/report.dart';
 import 'package:pharmaflow/data/reports/reports_service.dart';
+import 'package:pharmaflow/data/repo/medical_repo.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
 
+import 'helpers.dart';
 import 'phase2_helpers.dart';
 
 void main() {
@@ -61,12 +64,14 @@ void main() {
     final c = MedicineClassifier(e.db);
     final sheet = readXlsx(await c.export());
     expect(MedicineClassifier.matches(sheet), isTrue);
-    expect(sheet[2].sublist(3, 5), ['أدوية الجهاز الهضمي', 'أعشاب للمعدة']);
+    expect(sheet[2].sublist(5, 7), ['أدوية الجهاز الهضمي', 'أعشاب للمعدة']);
 
     expect((await c.plan(sheet)).rows, isEmpty);
     sheet[1] = [
       'A',
       'Ibuprofen',
+      '400mg',
+      'حبوب',
       '0123',
       'المسكنات وخافضات الحرارة',
       'مضاد التهاب ومسكن (NSAID)',
@@ -75,21 +80,39 @@ void main() {
     final plan = await c.plan(sheet);
     expect(plan.errors, isEmpty);
     expect((plan.categories, plan.names, plan.unchanged), (1, 1, 1));
+    expect(plan.newSubstances, ['Ibuprofen']);
     expect(await c.apply(e.ctx, plan), 1);
     final s = await e.meds.stockOf(a);
     expect(s.medicine.category, 'analgesic/nsaid');
     expect(s.medicine.scientificName, 'Ibuprofen');
     expect(s.medicine.salePrice, 1000);
+    expect(s.medicine.drugForm, DrugForm.tablet);
+    expect(s.medicine.ingredientList.single.strength, '400 ملغ');
     expect(s.totalQty, 7);
     expect((await c.plan(sheet)).rows, isEmpty);
 
     // فرعي من رئيسي آخر، وسطر لا يعرفه البرنامج.
-    sheet[1][4] = 'العيون';
-    sheet[2][5] = 'x';
+    sheet[1][6] = 'العيون';
+    sheet[2][7] = 'x';
     expect((await c.plan(sheet)).errors, [
       contains('ليس من'),
       contains('غير موجود'),
     ]);
+
+    // مادتان بتركيزين، وتركيز لا يُفهم أو عدده غير عدد المواد: خطأ لا تخمين.
+    final again = readXlsx(await c.export());
+    expect(again[1].sublist(1, 4), ['Ibuprofen', '400mg', 'حبوب']);
+    again[1].setRange(1, 4, ['Ibuprofen + X', '100mg + 5mg/5ml', 'شراب']);
+    final two = await c.plan(again);
+    expect(two.errors, isEmpty);
+    await c.apply(e.ctx, two);
+    final made = (await e.meds.get(a)).ingredientList;
+    expect([for (final i in made) i.strength], ['100 ملغ/5 مل', '5 ملغ/5 مل']);
+    expect((await c.plan(readXlsx(await c.export()))).rows, isEmpty);
+    for (final bad in ['100mg', 'خمسمية', '100']) {
+      again[1][2] = bad;
+      expect((await c.plan(again)).errors, hasLength(1), reason: bad);
+    }
   });
 
   test('النموذج وملف التصنيف فيهما قائمتا اختيار', () async {
@@ -106,7 +129,7 @@ void main() {
       String text(String n) => utf8.decode(zip.findFile(n)!.content);
       expect(
         'type="list"'.allMatches(text('xl/worksheets/sheet1.xml')),
-        hasLength(2),
+        hasLength(f.key == 'template' ? 2 : 3),
       );
       final lists = text('xl/worksheets/sheet2.xml');
       for (final m in medicineCategories) {
@@ -188,9 +211,18 @@ void main() {
     final db = AppDatabase(NativeDatabase.memory());
     await db.customSelect('SELECT 1').get();
     // نرجع بالقاعدة لشكل نسخة الجداول 5 ثم نشغّل الترقية نفسها.
-    await db.customStatement('ALTER TABLE medicines DROP COLUMN category');
+    for (final sql in undoSchema6) {
+      await db.customStatement(sql);
+    }
+    await db.setSetting('pull_cursor', '5');
     await db.migration.onUpgrade(db.createMigrator(), 5, 6);
     expect(await MedicinesRepo(db).usedCategories(), isEmpty);
+    // الجهاز المربوط يقرأ السحابة من أولها ليلتقط ما لم يعرفه من قبل.
+    expect(await db.getSetting('pull_cursor'), isNull);
+    final ctx = await localCtx(db);
+    final id = await MedicalRepo(db).saveSubstance(ctx, name: 'مادة');
+    final out = await db.select(db.syncOutbox).get();
+    expect(out.where((o) => o.entityId == id), hasLength(1));
     await db.close();
   });
 }

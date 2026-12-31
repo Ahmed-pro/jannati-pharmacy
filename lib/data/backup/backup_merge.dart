@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:sqlite3/sqlite3.dart' as raw;
 
 import '../../core/ids.dart';
+import '../../core/medical.dart';
 import '../../core/money.dart';
 import '../../core/session.dart';
 import '../../core/units.dart';
@@ -71,6 +72,8 @@ class BackupMerger {
     'employee_id',
     'pay_term_id',
     'party_id',
+    'subject_id',
+    'other_id',
   };
 
   /// سجل واحد فقط لكل قيمة؛ إن وُجد هنا يُترك الوارد.
@@ -256,6 +259,18 @@ class BackupMerger {
       final to = _ids[r[c]];
       if (to != null) r[c] = to;
     }
+    // المواد الفعالة داخل بطاقة الدواء.
+    if (r['ingredients'] case final String json) {
+      r['ingredients'] = encodeIngredients([
+        for (final i in decodeIngredients(json))
+          Ingredient(
+            _ids[i.substanceId] ?? i.substanceId,
+            amount: i.amount,
+            unit: i.unit,
+            per: i.per,
+          ),
+      ]);
+    }
   }
 
   // ───────────────────────── البطاقات ─────────────────────────
@@ -268,12 +283,26 @@ class BackupMerger {
     bool clash(String c) =>
         _key(a[c]).isNotEmpty && _key(b[c]).isNotEmpty && a[c] != b[c];
     if (a['archived'] != 0 || b['archived'] != 0) return false;
+    if (t == 'medical_info') return _medicalKey(a) == _medicalKey(b);
     if (t == 'medicines') {
       return _key(a['barcode']).isNotEmpty && a['barcode'] == b['barcode'] ||
           _key(a['trade_name']) == _key(b['trade_name']) && !clash('barcode');
     }
     return _key(a['name']) == _key(b['name']) && !clash('phone');
   }
+
+  /// المعلومة الطبية بلا قيمتها ومصدرها: عن ماذا، ولأي موضوع.
+  static String _medicalKey(Map<String, Object?> r) => [
+    for (final c in [
+      'kind',
+      'subject_id',
+      'other_id',
+      'topic',
+      'route',
+      'data',
+    ])
+      '${r[c]}',
+  ].join('|');
 
   /// نفس وحدات البيع وعددها، بغض النظر عن السعر.
   static bool _sameUnits(Map<String, Object?> a, Map<String, Object?> b) {
@@ -298,8 +327,9 @@ class BackupMerger {
             r['barcode']! as String: r['id']! as String,
     };
     final byName = <String, List<Map<String, Object?>>>{};
-    String nameOf(Map<String, Object?> r) =>
-        _key(r[t == 'medicines' ? 'trade_name' : 'name']);
+    String nameOf(Map<String, Object?> r) => t == 'medical_info'
+        ? _medicalKey(r)
+        : _key(r[t == 'medicines' ? 'trade_name' : 'name']);
     for (final r in local.values) {
       byName.putIfAbsent(nameOf(r), () => []).add(r);
     }
@@ -353,7 +383,9 @@ class BackupMerger {
       if (to != id) {
         // بطاقتان لنفس الشيء: الخانة الفارغة هناك لا تمحو المعبأة هنا.
         for (final c in r.keys.toList()) {
-          if (c != 'unit' && c != 'pack_units') r[c] ??= target[c];
+          if (c != 'unit' && c != 'pack_units' && !c.startsWith('approved_')) {
+            r[c] ??= target[c];
+          }
         }
       }
       _freeBarcode(r, to, byBarcode, target['barcode']);
@@ -361,6 +393,10 @@ class BackupMerger {
         (target['rev']! as int) + 1,
         r['rev']! as int,
       ].reduce((a, b) => a > b ? a : b);
+      // الاعتماد يخص رقم النسخة: ينتقل مع المعلومة نفسها إلى رقمها الجديد.
+      if (r['approved_rev'] != null && r['approved_rev'] == r['rev']) {
+        r['approved_rev'] = rev;
+      }
       final set = {...r, 'rev': rev}
         ..removeWhere(
           (c, _) =>

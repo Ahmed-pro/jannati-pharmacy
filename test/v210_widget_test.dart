@@ -252,7 +252,7 @@ void main() {
     await tester.runAsync(() async {
       id = await medicine('Brufen');
       final rows = readXlsx(await MedicineClassifier(db).export());
-      rows[1][3] = 'المسكنات وخافضات الحرارة';
+      rows[1][5] = 'المسكنات وخافضات الحرارة';
       bytes = writeXlsx(rows);
     });
     FilePickerPlatform.instance = _FakePicker(_Picked('تصنيف.xlsx', bytes));

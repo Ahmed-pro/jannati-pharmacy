@@ -3999,6 +3999,26 @@ class $MedicinesTable extends Medicines
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _formMeta = const VerificationMeta('form');
+  @override
+  late final GeneratedColumn<String> form = GeneratedColumn<String>(
+    'form',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ingredientsMeta = const VerificationMeta(
+    'ingredients',
+  );
+  @override
+  late final GeneratedColumn<String> ingredients = GeneratedColumn<String>(
+    'ingredients',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -4023,6 +4043,8 @@ class $MedicinesTable extends Medicines
     allowDiscount,
     priceSetAt,
     category,
+    form,
+    ingredients,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4203,6 +4225,21 @@ class $MedicinesTable extends Medicines
         category.isAcceptableOrUnknown(data['category']!, _categoryMeta),
       );
     }
+    if (data.containsKey('form')) {
+      context.handle(
+        _formMeta,
+        form.isAcceptableOrUnknown(data['form']!, _formMeta),
+      );
+    }
+    if (data.containsKey('ingredients')) {
+      context.handle(
+        _ingredientsMeta,
+        ingredients.isAcceptableOrUnknown(
+          data['ingredients']!,
+          _ingredientsMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -4300,6 +4337,14 @@ class $MedicinesTable extends Medicines
         DriftSqlType.string,
         data['${effectivePrefix}category'],
       ),
+      form: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}form'],
+      ),
+      ingredients: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}ingredients'],
+      ),
     );
   }
 
@@ -4347,6 +4392,11 @@ class Medicine extends DataClass implements Insertable<Medicine> {
   /// رمز التصنيف العلاجي، انظر core/categories.dart. null = لم يُصنّف
   /// (أُضيف في نسخة الجداول 6).
   final String? category;
+
+  /// الشكل الدوائي (DrugForm)، والمواد الفعالة بتراكيزها بصيغة JSON
+  /// (Ingredient). انظر core/medical.dart (أُضيفا في نسخة الجداول 6).
+  final String? form;
+  final String? ingredients;
   const Medicine({
     required this.id,
     required this.createdAt,
@@ -4370,6 +4420,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     required this.allowDiscount,
     this.priceSetAt,
     this.category,
+    this.form,
+    this.ingredients,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4412,6 +4464,12 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     if (!nullToAbsent || category != null) {
       map['category'] = Variable<String>(category);
     }
+    if (!nullToAbsent || form != null) {
+      map['form'] = Variable<String>(form);
+    }
+    if (!nullToAbsent || ingredients != null) {
+      map['ingredients'] = Variable<String>(ingredients);
+    }
     return map;
   }
 
@@ -4453,6 +4511,10 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       category: category == null && nullToAbsent
           ? const Value.absent()
           : Value(category),
+      form: form == null && nullToAbsent ? const Value.absent() : Value(form),
+      ingredients: ingredients == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ingredients),
     );
   }
 
@@ -4484,6 +4546,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       allowDiscount: serializer.fromJson<bool>(json['allowDiscount']),
       priceSetAt: serializer.fromJson<int?>(json['priceSetAt']),
       category: serializer.fromJson<String?>(json['category']),
+      form: serializer.fromJson<String?>(json['form']),
+      ingredients: serializer.fromJson<String?>(json['ingredients']),
     );
   }
   @override
@@ -4512,6 +4576,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
       'allowDiscount': serializer.toJson<bool>(allowDiscount),
       'priceSetAt': serializer.toJson<int?>(priceSetAt),
       'category': serializer.toJson<String?>(category),
+      'form': serializer.toJson<String?>(form),
+      'ingredients': serializer.toJson<String?>(ingredients),
     };
   }
 
@@ -4538,6 +4604,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     bool? allowDiscount,
     Value<int?> priceSetAt = const Value.absent(),
     Value<String?> category = const Value.absent(),
+    Value<String?> form = const Value.absent(),
+    Value<String?> ingredients = const Value.absent(),
   }) => Medicine(
     id: id ?? this.id,
     createdAt: createdAt ?? this.createdAt,
@@ -4563,6 +4631,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     allowDiscount: allowDiscount ?? this.allowDiscount,
     priceSetAt: priceSetAt.present ? priceSetAt.value : this.priceSetAt,
     category: category.present ? category.value : this.category,
+    form: form.present ? form.value : this.form,
+    ingredients: ingredients.present ? ingredients.value : this.ingredients,
   );
   Medicine copyWithCompanion(MedicinesCompanion data) {
     return Medicine(
@@ -4602,6 +4672,10 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ? data.priceSetAt.value
           : this.priceSetAt,
       category: data.category.present ? data.category.value : this.category,
+      form: data.form.present ? data.form.value : this.form,
+      ingredients: data.ingredients.present
+          ? data.ingredients.value
+          : this.ingredients,
     );
   }
 
@@ -4629,7 +4703,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           ..write('minStock: $minStock, ')
           ..write('allowDiscount: $allowDiscount, ')
           ..write('priceSetAt: $priceSetAt, ')
-          ..write('category: $category')
+          ..write('category: $category, ')
+          ..write('form: $form, ')
+          ..write('ingredients: $ingredients')
           ..write(')'))
         .toString();
   }
@@ -4658,6 +4734,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
     allowDiscount,
     priceSetAt,
     category,
+    form,
+    ingredients,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -4684,7 +4762,9 @@ class Medicine extends DataClass implements Insertable<Medicine> {
           other.minStock == this.minStock &&
           other.allowDiscount == this.allowDiscount &&
           other.priceSetAt == this.priceSetAt &&
-          other.category == this.category);
+          other.category == this.category &&
+          other.form == this.form &&
+          other.ingredients == this.ingredients);
 }
 
 class MedicinesCompanion extends UpdateCompanion<Medicine> {
@@ -4710,6 +4790,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
   final Value<bool> allowDiscount;
   final Value<int?> priceSetAt;
   final Value<String?> category;
+  final Value<String?> form;
+  final Value<String?> ingredients;
   final Value<int> rowid;
   const MedicinesCompanion({
     this.id = const Value.absent(),
@@ -4734,6 +4816,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.allowDiscount = const Value.absent(),
     this.priceSetAt = const Value.absent(),
     this.category = const Value.absent(),
+    this.form = const Value.absent(),
+    this.ingredients = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   MedicinesCompanion.insert({
@@ -4759,6 +4843,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     this.allowDiscount = const Value.absent(),
     this.priceSetAt = const Value.absent(),
     this.category = const Value.absent(),
+    this.form = const Value.absent(),
+    this.ingredients = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createdAt = Value(createdAt),
@@ -4793,6 +4879,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Expression<bool>? allowDiscount,
     Expression<int>? priceSetAt,
     Expression<String>? category,
+    Expression<String>? form,
+    Expression<String>? ingredients,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -4818,6 +4906,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       if (allowDiscount != null) 'allow_discount': allowDiscount,
       if (priceSetAt != null) 'price_set_at': priceSetAt,
       if (category != null) 'category': category,
+      if (form != null) 'form': form,
+      if (ingredients != null) 'ingredients': ingredients,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -4845,6 +4935,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     Value<bool>? allowDiscount,
     Value<int?>? priceSetAt,
     Value<String?>? category,
+    Value<String?>? form,
+    Value<String?>? ingredients,
     Value<int>? rowid,
   }) {
     return MedicinesCompanion(
@@ -4870,6 +4962,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
       allowDiscount: allowDiscount ?? this.allowDiscount,
       priceSetAt: priceSetAt ?? this.priceSetAt,
       category: category ?? this.category,
+      form: form ?? this.form,
+      ingredients: ingredients ?? this.ingredients,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -4943,6 +5037,12 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
     if (category.present) {
       map['category'] = Variable<String>(category.value);
     }
+    if (form.present) {
+      map['form'] = Variable<String>(form.value);
+    }
+    if (ingredients.present) {
+      map['ingredients'] = Variable<String>(ingredients.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -4974,6 +5074,8 @@ class MedicinesCompanion extends UpdateCompanion<Medicine> {
           ..write('allowDiscount: $allowDiscount, ')
           ..write('priceSetAt: $priceSetAt, ')
           ..write('category: $category, ')
+          ..write('form: $form, ')
+          ..write('ingredients: $ingredients, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -15523,6 +15625,1989 @@ class EmployeeLedgerCompanion extends UpdateCompanion<EmployeeLedgerData> {
   }
 }
 
+class $SubstancesTable extends Substances
+    with TableInfo<$SubstancesTable, Substance> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SubstancesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 36,
+      maxTextLength: 36,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedByMeta = const VerificationMeta(
+    'updatedBy',
+  );
+  @override
+  late final GeneratedColumn<String> updatedBy = GeneratedColumn<String>(
+    'updated_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedDeviceIdMeta = const VerificationMeta(
+    'updatedDeviceId',
+  );
+  @override
+  late final GeneratedColumn<String> updatedDeviceId = GeneratedColumn<String>(
+    'updated_device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _archivedMeta = const VerificationMeta(
+    'archived',
+  );
+  @override
+  late final GeneratedColumn<bool> archived = GeneratedColumn<bool>(
+    'archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 200,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _aliasesMeta = const VerificationMeta(
+    'aliases',
+  );
+  @override
+  late final GeneratedColumn<String> aliases = GeneratedColumn<String>(
+    'aliases',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    createdBy,
+    deviceId,
+    updatedAt,
+    updatedBy,
+    updatedDeviceId,
+    rev,
+    archived,
+    name,
+    aliases,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'substances';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Substance> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('updated_by')) {
+      context.handle(
+        _updatedByMeta,
+        updatedBy.isAcceptableOrUnknown(data['updated_by']!, _updatedByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedByMeta);
+    }
+    if (data.containsKey('updated_device_id')) {
+      context.handle(
+        _updatedDeviceIdMeta,
+        updatedDeviceId.isAcceptableOrUnknown(
+          data['updated_device_id']!,
+          _updatedDeviceIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedDeviceIdMeta);
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('archived')) {
+      context.handle(
+        _archivedMeta,
+        archived.isAcceptableOrUnknown(data['archived']!, _archivedMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('aliases')) {
+      context.handle(
+        _aliasesMeta,
+        aliases.isAcceptableOrUnknown(data['aliases']!, _aliasesMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Substance map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Substance(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      updatedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_by'],
+      )!,
+      updatedDeviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_device_id'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      archived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}archived'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      aliases: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}aliases'],
+      ),
+    );
+  }
+
+  @override
+  $SubstancesTable createAlias(String alias) {
+    return $SubstancesTable(attachedDatabase, alias);
+  }
+}
+
+class Substance extends DataClass implements Insertable<Substance> {
+  final String id;
+  final int createdAt;
+  final String createdBy;
+  final String deviceId;
+  final int updatedAt;
+  final String updatedBy;
+  final String updatedDeviceId;
+  final int rev;
+  final bool archived;
+  final String name;
+
+  /// أسماء أخرى لنفس المادة (عربي، Acetaminophen...) مفصولة بفاصلة.
+  final String? aliases;
+  const Substance({
+    required this.id,
+    required this.createdAt,
+    required this.createdBy,
+    required this.deviceId,
+    required this.updatedAt,
+    required this.updatedBy,
+    required this.updatedDeviceId,
+    required this.rev,
+    required this.archived,
+    required this.name,
+    this.aliases,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['created_at'] = Variable<int>(createdAt);
+    map['created_by'] = Variable<String>(createdBy);
+    map['device_id'] = Variable<String>(deviceId);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['updated_by'] = Variable<String>(updatedBy);
+    map['updated_device_id'] = Variable<String>(updatedDeviceId);
+    map['rev'] = Variable<int>(rev);
+    map['archived'] = Variable<bool>(archived);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || aliases != null) {
+      map['aliases'] = Variable<String>(aliases);
+    }
+    return map;
+  }
+
+  SubstancesCompanion toCompanion(bool nullToAbsent) {
+    return SubstancesCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      createdBy: Value(createdBy),
+      deviceId: Value(deviceId),
+      updatedAt: Value(updatedAt),
+      updatedBy: Value(updatedBy),
+      updatedDeviceId: Value(updatedDeviceId),
+      rev: Value(rev),
+      archived: Value(archived),
+      name: Value(name),
+      aliases: aliases == null && nullToAbsent
+          ? const Value.absent()
+          : Value(aliases),
+    );
+  }
+
+  factory Substance.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Substance(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      updatedBy: serializer.fromJson<String>(json['updatedBy']),
+      updatedDeviceId: serializer.fromJson<String>(json['updatedDeviceId']),
+      rev: serializer.fromJson<int>(json['rev']),
+      archived: serializer.fromJson<bool>(json['archived']),
+      name: serializer.fromJson<String>(json['name']),
+      aliases: serializer.fromJson<String?>(json['aliases']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'updatedBy': serializer.toJson<String>(updatedBy),
+      'updatedDeviceId': serializer.toJson<String>(updatedDeviceId),
+      'rev': serializer.toJson<int>(rev),
+      'archived': serializer.toJson<bool>(archived),
+      'name': serializer.toJson<String>(name),
+      'aliases': serializer.toJson<String?>(aliases),
+    };
+  }
+
+  Substance copyWith({
+    String? id,
+    int? createdAt,
+    String? createdBy,
+    String? deviceId,
+    int? updatedAt,
+    String? updatedBy,
+    String? updatedDeviceId,
+    int? rev,
+    bool? archived,
+    String? name,
+    Value<String?> aliases = const Value.absent(),
+  }) => Substance(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    createdBy: createdBy ?? this.createdBy,
+    deviceId: deviceId ?? this.deviceId,
+    updatedAt: updatedAt ?? this.updatedAt,
+    updatedBy: updatedBy ?? this.updatedBy,
+    updatedDeviceId: updatedDeviceId ?? this.updatedDeviceId,
+    rev: rev ?? this.rev,
+    archived: archived ?? this.archived,
+    name: name ?? this.name,
+    aliases: aliases.present ? aliases.value : this.aliases,
+  );
+  Substance copyWithCompanion(SubstancesCompanion data) {
+    return Substance(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      updatedBy: data.updatedBy.present ? data.updatedBy.value : this.updatedBy,
+      updatedDeviceId: data.updatedDeviceId.present
+          ? data.updatedDeviceId.value
+          : this.updatedDeviceId,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      archived: data.archived.present ? data.archived.value : this.archived,
+      name: data.name.present ? data.name.value : this.name,
+      aliases: data.aliases.present ? data.aliases.value : this.aliases,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Substance(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('updatedBy: $updatedBy, ')
+          ..write('updatedDeviceId: $updatedDeviceId, ')
+          ..write('rev: $rev, ')
+          ..write('archived: $archived, ')
+          ..write('name: $name, ')
+          ..write('aliases: $aliases')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    createdAt,
+    createdBy,
+    deviceId,
+    updatedAt,
+    updatedBy,
+    updatedDeviceId,
+    rev,
+    archived,
+    name,
+    aliases,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Substance &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.createdBy == this.createdBy &&
+          other.deviceId == this.deviceId &&
+          other.updatedAt == this.updatedAt &&
+          other.updatedBy == this.updatedBy &&
+          other.updatedDeviceId == this.updatedDeviceId &&
+          other.rev == this.rev &&
+          other.archived == this.archived &&
+          other.name == this.name &&
+          other.aliases == this.aliases);
+}
+
+class SubstancesCompanion extends UpdateCompanion<Substance> {
+  final Value<String> id;
+  final Value<int> createdAt;
+  final Value<String> createdBy;
+  final Value<String> deviceId;
+  final Value<int> updatedAt;
+  final Value<String> updatedBy;
+  final Value<String> updatedDeviceId;
+  final Value<int> rev;
+  final Value<bool> archived;
+  final Value<String> name;
+  final Value<String?> aliases;
+  final Value<int> rowid;
+  const SubstancesCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.updatedBy = const Value.absent(),
+    this.updatedDeviceId = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.archived = const Value.absent(),
+    this.name = const Value.absent(),
+    this.aliases = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SubstancesCompanion.insert({
+    required String id,
+    required int createdAt,
+    required String createdBy,
+    required String deviceId,
+    required int updatedAt,
+    required String updatedBy,
+    required String updatedDeviceId,
+    this.rev = const Value.absent(),
+    this.archived = const Value.absent(),
+    required String name,
+    this.aliases = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       createdAt = Value(createdAt),
+       createdBy = Value(createdBy),
+       deviceId = Value(deviceId),
+       updatedAt = Value(updatedAt),
+       updatedBy = Value(updatedBy),
+       updatedDeviceId = Value(updatedDeviceId),
+       name = Value(name);
+  static Insertable<Substance> custom({
+    Expression<String>? id,
+    Expression<int>? createdAt,
+    Expression<String>? createdBy,
+    Expression<String>? deviceId,
+    Expression<int>? updatedAt,
+    Expression<String>? updatedBy,
+    Expression<String>? updatedDeviceId,
+    Expression<int>? rev,
+    Expression<bool>? archived,
+    Expression<String>? name,
+    Expression<String>? aliases,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (createdBy != null) 'created_by': createdBy,
+      if (deviceId != null) 'device_id': deviceId,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (updatedBy != null) 'updated_by': updatedBy,
+      if (updatedDeviceId != null) 'updated_device_id': updatedDeviceId,
+      if (rev != null) 'rev': rev,
+      if (archived != null) 'archived': archived,
+      if (name != null) 'name': name,
+      if (aliases != null) 'aliases': aliases,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SubstancesCompanion copyWith({
+    Value<String>? id,
+    Value<int>? createdAt,
+    Value<String>? createdBy,
+    Value<String>? deviceId,
+    Value<int>? updatedAt,
+    Value<String>? updatedBy,
+    Value<String>? updatedDeviceId,
+    Value<int>? rev,
+    Value<bool>? archived,
+    Value<String>? name,
+    Value<String?>? aliases,
+    Value<int>? rowid,
+  }) {
+    return SubstancesCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      createdBy: createdBy ?? this.createdBy,
+      deviceId: deviceId ?? this.deviceId,
+      updatedAt: updatedAt ?? this.updatedAt,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedDeviceId: updatedDeviceId ?? this.updatedDeviceId,
+      rev: rev ?? this.rev,
+      archived: archived ?? this.archived,
+      name: name ?? this.name,
+      aliases: aliases ?? this.aliases,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (updatedBy.present) {
+      map['updated_by'] = Variable<String>(updatedBy.value);
+    }
+    if (updatedDeviceId.present) {
+      map['updated_device_id'] = Variable<String>(updatedDeviceId.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (archived.present) {
+      map['archived'] = Variable<bool>(archived.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (aliases.present) {
+      map['aliases'] = Variable<String>(aliases.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SubstancesCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('updatedBy: $updatedBy, ')
+          ..write('updatedDeviceId: $updatedDeviceId, ')
+          ..write('rev: $rev, ')
+          ..write('archived: $archived, ')
+          ..write('name: $name, ')
+          ..write('aliases: $aliases, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $MedicalInfoTable extends MedicalInfo
+    with TableInfo<$MedicalInfoTable, MedicalRecord> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $MedicalInfoTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 36,
+      maxTextLength: 36,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<int> createdAt = GeneratedColumn<int>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdByMeta = const VerificationMeta(
+    'createdBy',
+  );
+  @override
+  late final GeneratedColumn<String> createdBy = GeneratedColumn<String>(
+    'created_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<int> updatedAt = GeneratedColumn<int>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedByMeta = const VerificationMeta(
+    'updatedBy',
+  );
+  @override
+  late final GeneratedColumn<String> updatedBy = GeneratedColumn<String>(
+    'updated_by',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedDeviceIdMeta = const VerificationMeta(
+    'updatedDeviceId',
+  );
+  @override
+  late final GeneratedColumn<String> updatedDeviceId = GeneratedColumn<String>(
+    'updated_device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _revMeta = const VerificationMeta('rev');
+  @override
+  late final GeneratedColumn<int> rev = GeneratedColumn<int>(
+    'rev',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(1),
+  );
+  static const VerificationMeta _archivedMeta = const VerificationMeta(
+    'archived',
+  );
+  @override
+  late final GeneratedColumn<bool> archived = GeneratedColumn<bool>(
+    'archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subjectTypeMeta = const VerificationMeta(
+    'subjectType',
+  );
+  @override
+  late final GeneratedColumn<String> subjectType = GeneratedColumn<String>(
+    'subject_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _subjectIdMeta = const VerificationMeta(
+    'subjectId',
+  );
+  @override
+  late final GeneratedColumn<String> subjectId = GeneratedColumn<String>(
+    'subject_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _otherIdMeta = const VerificationMeta(
+    'otherId',
+  );
+  @override
+  late final GeneratedColumn<String> otherId = GeneratedColumn<String>(
+    'other_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _topicMeta = const VerificationMeta('topic');
+  @override
+  late final GeneratedColumn<String> topic = GeneratedColumn<String>(
+    'topic',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _valueMeta = const VerificationMeta('value');
+  @override
+  late final GeneratedColumn<String> value = GeneratedColumn<String>(
+    'value',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _routeMeta = const VerificationMeta('route');
+  @override
+  late final GeneratedColumn<String> route = GeneratedColumn<String>(
+    'route',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _detailMeta = const VerificationMeta('detail');
+  @override
+  late final GeneratedColumn<String> detail = GeneratedColumn<String>(
+    'detail',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _dataMeta = const VerificationMeta('data');
+  @override
+  late final GeneratedColumn<String> data = GeneratedColumn<String>(
+    'data',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourceUrlMeta = const VerificationMeta(
+    'sourceUrl',
+  );
+  @override
+  late final GeneratedColumn<String> sourceUrl = GeneratedColumn<String>(
+    'source_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedRevMeta = const VerificationMeta(
+    'approvedRev',
+  );
+  @override
+  late final GeneratedColumn<int> approvedRev = GeneratedColumn<int>(
+    'approved_rev',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedNameMeta = const VerificationMeta(
+    'approvedName',
+  );
+  @override
+  late final GeneratedColumn<String> approvedName = GeneratedColumn<String>(
+    'approved_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedByMeta = const VerificationMeta(
+    'approvedBy',
+  );
+  @override
+  late final GeneratedColumn<String> approvedBy = GeneratedColumn<String>(
+    'approved_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _approvedAtMeta = const VerificationMeta(
+    'approvedAt',
+  );
+  @override
+  late final GeneratedColumn<int> approvedAt = GeneratedColumn<int>(
+    'approved_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    createdAt,
+    createdBy,
+    deviceId,
+    updatedAt,
+    updatedBy,
+    updatedDeviceId,
+    rev,
+    archived,
+    kind,
+    subjectType,
+    subjectId,
+    otherId,
+    topic,
+    value,
+    route,
+    detail,
+    data,
+    source,
+    sourceUrl,
+    approvedRev,
+    approvedName,
+    approvedBy,
+    approvedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'medical_info';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<MedicalRecord> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('created_by')) {
+      context.handle(
+        _createdByMeta,
+        createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdByMeta);
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('updated_by')) {
+      context.handle(
+        _updatedByMeta,
+        updatedBy.isAcceptableOrUnknown(data['updated_by']!, _updatedByMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedByMeta);
+    }
+    if (data.containsKey('updated_device_id')) {
+      context.handle(
+        _updatedDeviceIdMeta,
+        updatedDeviceId.isAcceptableOrUnknown(
+          data['updated_device_id']!,
+          _updatedDeviceIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedDeviceIdMeta);
+    }
+    if (data.containsKey('rev')) {
+      context.handle(
+        _revMeta,
+        rev.isAcceptableOrUnknown(data['rev']!, _revMeta),
+      );
+    }
+    if (data.containsKey('archived')) {
+      context.handle(
+        _archivedMeta,
+        archived.isAcceptableOrUnknown(data['archived']!, _archivedMeta),
+      );
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('subject_type')) {
+      context.handle(
+        _subjectTypeMeta,
+        subjectType.isAcceptableOrUnknown(
+          data['subject_type']!,
+          _subjectTypeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_subjectTypeMeta);
+    }
+    if (data.containsKey('subject_id')) {
+      context.handle(
+        _subjectIdMeta,
+        subjectId.isAcceptableOrUnknown(data['subject_id']!, _subjectIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_subjectIdMeta);
+    }
+    if (data.containsKey('other_id')) {
+      context.handle(
+        _otherIdMeta,
+        otherId.isAcceptableOrUnknown(data['other_id']!, _otherIdMeta),
+      );
+    }
+    if (data.containsKey('topic')) {
+      context.handle(
+        _topicMeta,
+        topic.isAcceptableOrUnknown(data['topic']!, _topicMeta),
+      );
+    }
+    if (data.containsKey('value')) {
+      context.handle(
+        _valueMeta,
+        value.isAcceptableOrUnknown(data['value']!, _valueMeta),
+      );
+    }
+    if (data.containsKey('route')) {
+      context.handle(
+        _routeMeta,
+        route.isAcceptableOrUnknown(data['route']!, _routeMeta),
+      );
+    }
+    if (data.containsKey('detail')) {
+      context.handle(
+        _detailMeta,
+        detail.isAcceptableOrUnknown(data['detail']!, _detailMeta),
+      );
+    }
+    if (data.containsKey('data')) {
+      context.handle(
+        _dataMeta,
+        this.data.isAcceptableOrUnknown(data['data']!, _dataMeta),
+      );
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('source_url')) {
+      context.handle(
+        _sourceUrlMeta,
+        sourceUrl.isAcceptableOrUnknown(data['source_url']!, _sourceUrlMeta),
+      );
+    }
+    if (data.containsKey('approved_rev')) {
+      context.handle(
+        _approvedRevMeta,
+        approvedRev.isAcceptableOrUnknown(
+          data['approved_rev']!,
+          _approvedRevMeta,
+        ),
+      );
+    }
+    if (data.containsKey('approved_name')) {
+      context.handle(
+        _approvedNameMeta,
+        approvedName.isAcceptableOrUnknown(
+          data['approved_name']!,
+          _approvedNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('approved_by')) {
+      context.handle(
+        _approvedByMeta,
+        approvedBy.isAcceptableOrUnknown(data['approved_by']!, _approvedByMeta),
+      );
+    }
+    if (data.containsKey('approved_at')) {
+      context.handle(
+        _approvedAtMeta,
+        approvedAt.isAcceptableOrUnknown(data['approved_at']!, _approvedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  MedicalRecord map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return MedicalRecord(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}created_at'],
+      )!,
+      createdBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by'],
+      )!,
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      updatedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_by'],
+      )!,
+      updatedDeviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_device_id'],
+      )!,
+      rev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}rev'],
+      )!,
+      archived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}archived'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      subjectType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subject_type'],
+      )!,
+      subjectId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}subject_id'],
+      )!,
+      otherId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}other_id'],
+      ),
+      topic: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}topic'],
+      ),
+      value: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}value'],
+      ),
+      route: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}route'],
+      ),
+      detail: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}detail'],
+      ),
+      data: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}data'],
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      sourceUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_url'],
+      ),
+      approvedRev: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}approved_rev'],
+      ),
+      approvedName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_name'],
+      ),
+      approvedBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}approved_by'],
+      ),
+      approvedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}approved_at'],
+      ),
+    );
+  }
+
+  @override
+  $MedicalInfoTable createAlias(String alias) {
+    return $MedicalInfoTable(attachedDatabase, alias);
+  }
+}
+
+class MedicalRecord extends DataClass implements Insertable<MedicalRecord> {
+  final String id;
+  final int createdAt;
+  final String createdBy;
+  final String deviceId;
+  final int updatedAt;
+  final String updatedBy;
+  final String updatedDeviceId;
+  final int rev;
+  final bool archived;
+
+  /// fact | dose | interaction
+  final String kind;
+
+  /// substance | medicine
+  final String subjectType;
+  final String subjectId;
+
+  /// المادة الثانية في التداخل.
+  final String? otherId;
+
+  /// fact: الموضوع (core/medical.dart).
+  final String? topic;
+
+  /// قيمة الموضوع، أو حكم الجرعة، أو درجة التداخل.
+  final String? value;
+
+  /// طريقة الاستعمال التي تخصها المعلومة، null = كل الأشكال.
+  final String? route;
+  final String? detail;
+
+  /// أرقام قاعدة الجرعة (core/dosing.dart) بصيغة JSON.
+  final String? data;
+  final String source;
+  final String? sourceUrl;
+  final int? approvedRev;
+
+  /// اسم الصيدلي الذي راجع، والحساب الذي سجّل اعتماده، ومتى.
+  final String? approvedName;
+  final String? approvedBy;
+  final int? approvedAt;
+  const MedicalRecord({
+    required this.id,
+    required this.createdAt,
+    required this.createdBy,
+    required this.deviceId,
+    required this.updatedAt,
+    required this.updatedBy,
+    required this.updatedDeviceId,
+    required this.rev,
+    required this.archived,
+    required this.kind,
+    required this.subjectType,
+    required this.subjectId,
+    this.otherId,
+    this.topic,
+    this.value,
+    this.route,
+    this.detail,
+    this.data,
+    required this.source,
+    this.sourceUrl,
+    this.approvedRev,
+    this.approvedName,
+    this.approvedBy,
+    this.approvedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['created_at'] = Variable<int>(createdAt);
+    map['created_by'] = Variable<String>(createdBy);
+    map['device_id'] = Variable<String>(deviceId);
+    map['updated_at'] = Variable<int>(updatedAt);
+    map['updated_by'] = Variable<String>(updatedBy);
+    map['updated_device_id'] = Variable<String>(updatedDeviceId);
+    map['rev'] = Variable<int>(rev);
+    map['archived'] = Variable<bool>(archived);
+    map['kind'] = Variable<String>(kind);
+    map['subject_type'] = Variable<String>(subjectType);
+    map['subject_id'] = Variable<String>(subjectId);
+    if (!nullToAbsent || otherId != null) {
+      map['other_id'] = Variable<String>(otherId);
+    }
+    if (!nullToAbsent || topic != null) {
+      map['topic'] = Variable<String>(topic);
+    }
+    if (!nullToAbsent || value != null) {
+      map['value'] = Variable<String>(value);
+    }
+    if (!nullToAbsent || route != null) {
+      map['route'] = Variable<String>(route);
+    }
+    if (!nullToAbsent || detail != null) {
+      map['detail'] = Variable<String>(detail);
+    }
+    if (!nullToAbsent || data != null) {
+      map['data'] = Variable<String>(data);
+    }
+    map['source'] = Variable<String>(source);
+    if (!nullToAbsent || sourceUrl != null) {
+      map['source_url'] = Variable<String>(sourceUrl);
+    }
+    if (!nullToAbsent || approvedRev != null) {
+      map['approved_rev'] = Variable<int>(approvedRev);
+    }
+    if (!nullToAbsent || approvedName != null) {
+      map['approved_name'] = Variable<String>(approvedName);
+    }
+    if (!nullToAbsent || approvedBy != null) {
+      map['approved_by'] = Variable<String>(approvedBy);
+    }
+    if (!nullToAbsent || approvedAt != null) {
+      map['approved_at'] = Variable<int>(approvedAt);
+    }
+    return map;
+  }
+
+  MedicalInfoCompanion toCompanion(bool nullToAbsent) {
+    return MedicalInfoCompanion(
+      id: Value(id),
+      createdAt: Value(createdAt),
+      createdBy: Value(createdBy),
+      deviceId: Value(deviceId),
+      updatedAt: Value(updatedAt),
+      updatedBy: Value(updatedBy),
+      updatedDeviceId: Value(updatedDeviceId),
+      rev: Value(rev),
+      archived: Value(archived),
+      kind: Value(kind),
+      subjectType: Value(subjectType),
+      subjectId: Value(subjectId),
+      otherId: otherId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(otherId),
+      topic: topic == null && nullToAbsent
+          ? const Value.absent()
+          : Value(topic),
+      value: value == null && nullToAbsent
+          ? const Value.absent()
+          : Value(value),
+      route: route == null && nullToAbsent
+          ? const Value.absent()
+          : Value(route),
+      detail: detail == null && nullToAbsent
+          ? const Value.absent()
+          : Value(detail),
+      data: data == null && nullToAbsent ? const Value.absent() : Value(data),
+      source: Value(source),
+      sourceUrl: sourceUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceUrl),
+      approvedRev: approvedRev == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedRev),
+      approvedName: approvedName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedName),
+      approvedBy: approvedBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedBy),
+      approvedAt: approvedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(approvedAt),
+    );
+  }
+
+  factory MedicalRecord.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return MedicalRecord(
+      id: serializer.fromJson<String>(json['id']),
+      createdAt: serializer.fromJson<int>(json['createdAt']),
+      createdBy: serializer.fromJson<String>(json['createdBy']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      updatedAt: serializer.fromJson<int>(json['updatedAt']),
+      updatedBy: serializer.fromJson<String>(json['updatedBy']),
+      updatedDeviceId: serializer.fromJson<String>(json['updatedDeviceId']),
+      rev: serializer.fromJson<int>(json['rev']),
+      archived: serializer.fromJson<bool>(json['archived']),
+      kind: serializer.fromJson<String>(json['kind']),
+      subjectType: serializer.fromJson<String>(json['subjectType']),
+      subjectId: serializer.fromJson<String>(json['subjectId']),
+      otherId: serializer.fromJson<String?>(json['otherId']),
+      topic: serializer.fromJson<String?>(json['topic']),
+      value: serializer.fromJson<String?>(json['value']),
+      route: serializer.fromJson<String?>(json['route']),
+      detail: serializer.fromJson<String?>(json['detail']),
+      data: serializer.fromJson<String?>(json['data']),
+      source: serializer.fromJson<String>(json['source']),
+      sourceUrl: serializer.fromJson<String?>(json['sourceUrl']),
+      approvedRev: serializer.fromJson<int?>(json['approvedRev']),
+      approvedName: serializer.fromJson<String?>(json['approvedName']),
+      approvedBy: serializer.fromJson<String?>(json['approvedBy']),
+      approvedAt: serializer.fromJson<int?>(json['approvedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'createdAt': serializer.toJson<int>(createdAt),
+      'createdBy': serializer.toJson<String>(createdBy),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'updatedAt': serializer.toJson<int>(updatedAt),
+      'updatedBy': serializer.toJson<String>(updatedBy),
+      'updatedDeviceId': serializer.toJson<String>(updatedDeviceId),
+      'rev': serializer.toJson<int>(rev),
+      'archived': serializer.toJson<bool>(archived),
+      'kind': serializer.toJson<String>(kind),
+      'subjectType': serializer.toJson<String>(subjectType),
+      'subjectId': serializer.toJson<String>(subjectId),
+      'otherId': serializer.toJson<String?>(otherId),
+      'topic': serializer.toJson<String?>(topic),
+      'value': serializer.toJson<String?>(value),
+      'route': serializer.toJson<String?>(route),
+      'detail': serializer.toJson<String?>(detail),
+      'data': serializer.toJson<String?>(data),
+      'source': serializer.toJson<String>(source),
+      'sourceUrl': serializer.toJson<String?>(sourceUrl),
+      'approvedRev': serializer.toJson<int?>(approvedRev),
+      'approvedName': serializer.toJson<String?>(approvedName),
+      'approvedBy': serializer.toJson<String?>(approvedBy),
+      'approvedAt': serializer.toJson<int?>(approvedAt),
+    };
+  }
+
+  MedicalRecord copyWith({
+    String? id,
+    int? createdAt,
+    String? createdBy,
+    String? deviceId,
+    int? updatedAt,
+    String? updatedBy,
+    String? updatedDeviceId,
+    int? rev,
+    bool? archived,
+    String? kind,
+    String? subjectType,
+    String? subjectId,
+    Value<String?> otherId = const Value.absent(),
+    Value<String?> topic = const Value.absent(),
+    Value<String?> value = const Value.absent(),
+    Value<String?> route = const Value.absent(),
+    Value<String?> detail = const Value.absent(),
+    Value<String?> data = const Value.absent(),
+    String? source,
+    Value<String?> sourceUrl = const Value.absent(),
+    Value<int?> approvedRev = const Value.absent(),
+    Value<String?> approvedName = const Value.absent(),
+    Value<String?> approvedBy = const Value.absent(),
+    Value<int?> approvedAt = const Value.absent(),
+  }) => MedicalRecord(
+    id: id ?? this.id,
+    createdAt: createdAt ?? this.createdAt,
+    createdBy: createdBy ?? this.createdBy,
+    deviceId: deviceId ?? this.deviceId,
+    updatedAt: updatedAt ?? this.updatedAt,
+    updatedBy: updatedBy ?? this.updatedBy,
+    updatedDeviceId: updatedDeviceId ?? this.updatedDeviceId,
+    rev: rev ?? this.rev,
+    archived: archived ?? this.archived,
+    kind: kind ?? this.kind,
+    subjectType: subjectType ?? this.subjectType,
+    subjectId: subjectId ?? this.subjectId,
+    otherId: otherId.present ? otherId.value : this.otherId,
+    topic: topic.present ? topic.value : this.topic,
+    value: value.present ? value.value : this.value,
+    route: route.present ? route.value : this.route,
+    detail: detail.present ? detail.value : this.detail,
+    data: data.present ? data.value : this.data,
+    source: source ?? this.source,
+    sourceUrl: sourceUrl.present ? sourceUrl.value : this.sourceUrl,
+    approvedRev: approvedRev.present ? approvedRev.value : this.approvedRev,
+    approvedName: approvedName.present ? approvedName.value : this.approvedName,
+    approvedBy: approvedBy.present ? approvedBy.value : this.approvedBy,
+    approvedAt: approvedAt.present ? approvedAt.value : this.approvedAt,
+  );
+  MedicalRecord copyWithCompanion(MedicalInfoCompanion data) {
+    return MedicalRecord(
+      id: data.id.present ? data.id.value : this.id,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      updatedBy: data.updatedBy.present ? data.updatedBy.value : this.updatedBy,
+      updatedDeviceId: data.updatedDeviceId.present
+          ? data.updatedDeviceId.value
+          : this.updatedDeviceId,
+      rev: data.rev.present ? data.rev.value : this.rev,
+      archived: data.archived.present ? data.archived.value : this.archived,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      subjectType: data.subjectType.present
+          ? data.subjectType.value
+          : this.subjectType,
+      subjectId: data.subjectId.present ? data.subjectId.value : this.subjectId,
+      otherId: data.otherId.present ? data.otherId.value : this.otherId,
+      topic: data.topic.present ? data.topic.value : this.topic,
+      value: data.value.present ? data.value.value : this.value,
+      route: data.route.present ? data.route.value : this.route,
+      detail: data.detail.present ? data.detail.value : this.detail,
+      data: data.data.present ? data.data.value : this.data,
+      source: data.source.present ? data.source.value : this.source,
+      sourceUrl: data.sourceUrl.present ? data.sourceUrl.value : this.sourceUrl,
+      approvedRev: data.approvedRev.present
+          ? data.approvedRev.value
+          : this.approvedRev,
+      approvedName: data.approvedName.present
+          ? data.approvedName.value
+          : this.approvedName,
+      approvedBy: data.approvedBy.present
+          ? data.approvedBy.value
+          : this.approvedBy,
+      approvedAt: data.approvedAt.present
+          ? data.approvedAt.value
+          : this.approvedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MedicalRecord(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('updatedBy: $updatedBy, ')
+          ..write('updatedDeviceId: $updatedDeviceId, ')
+          ..write('rev: $rev, ')
+          ..write('archived: $archived, ')
+          ..write('kind: $kind, ')
+          ..write('subjectType: $subjectType, ')
+          ..write('subjectId: $subjectId, ')
+          ..write('otherId: $otherId, ')
+          ..write('topic: $topic, ')
+          ..write('value: $value, ')
+          ..write('route: $route, ')
+          ..write('detail: $detail, ')
+          ..write('data: $data, ')
+          ..write('source: $source, ')
+          ..write('sourceUrl: $sourceUrl, ')
+          ..write('approvedRev: $approvedRev, ')
+          ..write('approvedName: $approvedName, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('approvedAt: $approvedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    id,
+    createdAt,
+    createdBy,
+    deviceId,
+    updatedAt,
+    updatedBy,
+    updatedDeviceId,
+    rev,
+    archived,
+    kind,
+    subjectType,
+    subjectId,
+    otherId,
+    topic,
+    value,
+    route,
+    detail,
+    data,
+    source,
+    sourceUrl,
+    approvedRev,
+    approvedName,
+    approvedBy,
+    approvedAt,
+  ]);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is MedicalRecord &&
+          other.id == this.id &&
+          other.createdAt == this.createdAt &&
+          other.createdBy == this.createdBy &&
+          other.deviceId == this.deviceId &&
+          other.updatedAt == this.updatedAt &&
+          other.updatedBy == this.updatedBy &&
+          other.updatedDeviceId == this.updatedDeviceId &&
+          other.rev == this.rev &&
+          other.archived == this.archived &&
+          other.kind == this.kind &&
+          other.subjectType == this.subjectType &&
+          other.subjectId == this.subjectId &&
+          other.otherId == this.otherId &&
+          other.topic == this.topic &&
+          other.value == this.value &&
+          other.route == this.route &&
+          other.detail == this.detail &&
+          other.data == this.data &&
+          other.source == this.source &&
+          other.sourceUrl == this.sourceUrl &&
+          other.approvedRev == this.approvedRev &&
+          other.approvedName == this.approvedName &&
+          other.approvedBy == this.approvedBy &&
+          other.approvedAt == this.approvedAt);
+}
+
+class MedicalInfoCompanion extends UpdateCompanion<MedicalRecord> {
+  final Value<String> id;
+  final Value<int> createdAt;
+  final Value<String> createdBy;
+  final Value<String> deviceId;
+  final Value<int> updatedAt;
+  final Value<String> updatedBy;
+  final Value<String> updatedDeviceId;
+  final Value<int> rev;
+  final Value<bool> archived;
+  final Value<String> kind;
+  final Value<String> subjectType;
+  final Value<String> subjectId;
+  final Value<String?> otherId;
+  final Value<String?> topic;
+  final Value<String?> value;
+  final Value<String?> route;
+  final Value<String?> detail;
+  final Value<String?> data;
+  final Value<String> source;
+  final Value<String?> sourceUrl;
+  final Value<int?> approvedRev;
+  final Value<String?> approvedName;
+  final Value<String?> approvedBy;
+  final Value<int?> approvedAt;
+  final Value<int> rowid;
+  const MedicalInfoCompanion({
+    this.id = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.createdBy = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.updatedBy = const Value.absent(),
+    this.updatedDeviceId = const Value.absent(),
+    this.rev = const Value.absent(),
+    this.archived = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.subjectType = const Value.absent(),
+    this.subjectId = const Value.absent(),
+    this.otherId = const Value.absent(),
+    this.topic = const Value.absent(),
+    this.value = const Value.absent(),
+    this.route = const Value.absent(),
+    this.detail = const Value.absent(),
+    this.data = const Value.absent(),
+    this.source = const Value.absent(),
+    this.sourceUrl = const Value.absent(),
+    this.approvedRev = const Value.absent(),
+    this.approvedName = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    this.approvedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  MedicalInfoCompanion.insert({
+    required String id,
+    required int createdAt,
+    required String createdBy,
+    required String deviceId,
+    required int updatedAt,
+    required String updatedBy,
+    required String updatedDeviceId,
+    this.rev = const Value.absent(),
+    this.archived = const Value.absent(),
+    required String kind,
+    required String subjectType,
+    required String subjectId,
+    this.otherId = const Value.absent(),
+    this.topic = const Value.absent(),
+    this.value = const Value.absent(),
+    this.route = const Value.absent(),
+    this.detail = const Value.absent(),
+    this.data = const Value.absent(),
+    required String source,
+    this.sourceUrl = const Value.absent(),
+    this.approvedRev = const Value.absent(),
+    this.approvedName = const Value.absent(),
+    this.approvedBy = const Value.absent(),
+    this.approvedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       createdAt = Value(createdAt),
+       createdBy = Value(createdBy),
+       deviceId = Value(deviceId),
+       updatedAt = Value(updatedAt),
+       updatedBy = Value(updatedBy),
+       updatedDeviceId = Value(updatedDeviceId),
+       kind = Value(kind),
+       subjectType = Value(subjectType),
+       subjectId = Value(subjectId),
+       source = Value(source);
+  static Insertable<MedicalRecord> custom({
+    Expression<String>? id,
+    Expression<int>? createdAt,
+    Expression<String>? createdBy,
+    Expression<String>? deviceId,
+    Expression<int>? updatedAt,
+    Expression<String>? updatedBy,
+    Expression<String>? updatedDeviceId,
+    Expression<int>? rev,
+    Expression<bool>? archived,
+    Expression<String>? kind,
+    Expression<String>? subjectType,
+    Expression<String>? subjectId,
+    Expression<String>? otherId,
+    Expression<String>? topic,
+    Expression<String>? value,
+    Expression<String>? route,
+    Expression<String>? detail,
+    Expression<String>? data,
+    Expression<String>? source,
+    Expression<String>? sourceUrl,
+    Expression<int>? approvedRev,
+    Expression<String>? approvedName,
+    Expression<String>? approvedBy,
+    Expression<int>? approvedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (createdAt != null) 'created_at': createdAt,
+      if (createdBy != null) 'created_by': createdBy,
+      if (deviceId != null) 'device_id': deviceId,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (updatedBy != null) 'updated_by': updatedBy,
+      if (updatedDeviceId != null) 'updated_device_id': updatedDeviceId,
+      if (rev != null) 'rev': rev,
+      if (archived != null) 'archived': archived,
+      if (kind != null) 'kind': kind,
+      if (subjectType != null) 'subject_type': subjectType,
+      if (subjectId != null) 'subject_id': subjectId,
+      if (otherId != null) 'other_id': otherId,
+      if (topic != null) 'topic': topic,
+      if (value != null) 'value': value,
+      if (route != null) 'route': route,
+      if (detail != null) 'detail': detail,
+      if (data != null) 'data': data,
+      if (source != null) 'source': source,
+      if (sourceUrl != null) 'source_url': sourceUrl,
+      if (approvedRev != null) 'approved_rev': approvedRev,
+      if (approvedName != null) 'approved_name': approvedName,
+      if (approvedBy != null) 'approved_by': approvedBy,
+      if (approvedAt != null) 'approved_at': approvedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  MedicalInfoCompanion copyWith({
+    Value<String>? id,
+    Value<int>? createdAt,
+    Value<String>? createdBy,
+    Value<String>? deviceId,
+    Value<int>? updatedAt,
+    Value<String>? updatedBy,
+    Value<String>? updatedDeviceId,
+    Value<int>? rev,
+    Value<bool>? archived,
+    Value<String>? kind,
+    Value<String>? subjectType,
+    Value<String>? subjectId,
+    Value<String?>? otherId,
+    Value<String?>? topic,
+    Value<String?>? value,
+    Value<String?>? route,
+    Value<String?>? detail,
+    Value<String?>? data,
+    Value<String>? source,
+    Value<String?>? sourceUrl,
+    Value<int?>? approvedRev,
+    Value<String?>? approvedName,
+    Value<String?>? approvedBy,
+    Value<int?>? approvedAt,
+    Value<int>? rowid,
+  }) {
+    return MedicalInfoCompanion(
+      id: id ?? this.id,
+      createdAt: createdAt ?? this.createdAt,
+      createdBy: createdBy ?? this.createdBy,
+      deviceId: deviceId ?? this.deviceId,
+      updatedAt: updatedAt ?? this.updatedAt,
+      updatedBy: updatedBy ?? this.updatedBy,
+      updatedDeviceId: updatedDeviceId ?? this.updatedDeviceId,
+      rev: rev ?? this.rev,
+      archived: archived ?? this.archived,
+      kind: kind ?? this.kind,
+      subjectType: subjectType ?? this.subjectType,
+      subjectId: subjectId ?? this.subjectId,
+      otherId: otherId ?? this.otherId,
+      topic: topic ?? this.topic,
+      value: value ?? this.value,
+      route: route ?? this.route,
+      detail: detail ?? this.detail,
+      data: data ?? this.data,
+      source: source ?? this.source,
+      sourceUrl: sourceUrl ?? this.sourceUrl,
+      approvedRev: approvedRev ?? this.approvedRev,
+      approvedName: approvedName ?? this.approvedName,
+      approvedBy: approvedBy ?? this.approvedBy,
+      approvedAt: approvedAt ?? this.approvedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(createdAt.value);
+    }
+    if (createdBy.present) {
+      map['created_by'] = Variable<String>(createdBy.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(updatedAt.value);
+    }
+    if (updatedBy.present) {
+      map['updated_by'] = Variable<String>(updatedBy.value);
+    }
+    if (updatedDeviceId.present) {
+      map['updated_device_id'] = Variable<String>(updatedDeviceId.value);
+    }
+    if (rev.present) {
+      map['rev'] = Variable<int>(rev.value);
+    }
+    if (archived.present) {
+      map['archived'] = Variable<bool>(archived.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (subjectType.present) {
+      map['subject_type'] = Variable<String>(subjectType.value);
+    }
+    if (subjectId.present) {
+      map['subject_id'] = Variable<String>(subjectId.value);
+    }
+    if (otherId.present) {
+      map['other_id'] = Variable<String>(otherId.value);
+    }
+    if (topic.present) {
+      map['topic'] = Variable<String>(topic.value);
+    }
+    if (value.present) {
+      map['value'] = Variable<String>(value.value);
+    }
+    if (route.present) {
+      map['route'] = Variable<String>(route.value);
+    }
+    if (detail.present) {
+      map['detail'] = Variable<String>(detail.value);
+    }
+    if (data.present) {
+      map['data'] = Variable<String>(data.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (sourceUrl.present) {
+      map['source_url'] = Variable<String>(sourceUrl.value);
+    }
+    if (approvedRev.present) {
+      map['approved_rev'] = Variable<int>(approvedRev.value);
+    }
+    if (approvedName.present) {
+      map['approved_name'] = Variable<String>(approvedName.value);
+    }
+    if (approvedBy.present) {
+      map['approved_by'] = Variable<String>(approvedBy.value);
+    }
+    if (approvedAt.present) {
+      map['approved_at'] = Variable<int>(approvedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('MedicalInfoCompanion(')
+          ..write('id: $id, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('createdBy: $createdBy, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('updatedBy: $updatedBy, ')
+          ..write('updatedDeviceId: $updatedDeviceId, ')
+          ..write('rev: $rev, ')
+          ..write('archived: $archived, ')
+          ..write('kind: $kind, ')
+          ..write('subjectType: $subjectType, ')
+          ..write('subjectId: $subjectId, ')
+          ..write('otherId: $otherId, ')
+          ..write('topic: $topic, ')
+          ..write('value: $value, ')
+          ..write('route: $route, ')
+          ..write('detail: $detail, ')
+          ..write('data: $data, ')
+          ..write('source: $source, ')
+          ..write('sourceUrl: $sourceUrl, ')
+          ..write('approvedRev: $approvedRev, ')
+          ..write('approvedName: $approvedName, ')
+          ..write('approvedBy: $approvedBy, ')
+          ..write('approvedAt: $approvedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -15562,6 +17647,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     this,
   );
   late final $EmployeeLedgerTable employeeLedger = $EmployeeLedgerTable(this);
+  late final $SubstancesTable substances = $SubstancesTable(this);
+  late final $MedicalInfoTable medicalInfo = $MedicalInfoTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -15592,6 +17679,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     employeePayTerms,
     attendanceEvents,
     employeeLedger,
+    substances,
+    medicalInfo,
   ];
 }
 
@@ -17976,6 +20065,8 @@ typedef $$MedicinesTableCreateCompanionBuilder = MedicinesCompanion Function({
   Value<bool> allowDiscount,
   Value<int?> priceSetAt,
   Value<String?> category,
+  Value<String?> form,
+  Value<String?> ingredients,
   Value<int> rowid,
 });
 typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
@@ -18001,6 +20092,8 @@ typedef $$MedicinesTableUpdateCompanionBuilder = MedicinesCompanion Function({
   Value<bool> allowDiscount,
   Value<int?> priceSetAt,
   Value<String?> category,
+  Value<String?> form,
+  Value<String?> ingredients,
   Value<int> rowid,
 });
 
@@ -18219,6 +20312,16 @@ class $$MedicinesTableFilterComposer
 
   ColumnFilters<String> get category => $composableBuilder(
     column: $table.category,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get form => $composableBuilder(
+    column: $table.form,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ingredients => $composableBuilder(
+    column: $table.ingredients,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -18460,6 +20563,16 @@ class $$MedicinesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get form => $composableBuilder(
+    column: $table.form,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ingredients => $composableBuilder(
+    column: $table.ingredients,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SuppliersTableOrderingComposer get supplierId {
     final $$SuppliersTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -18567,6 +20680,14 @@ class $$MedicinesTableAnnotationComposer
 
   GeneratedColumn<String> get category =>
       $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumn<String> get form =>
+      $composableBuilder(column: $table.form, builder: (column) => column);
+
+  GeneratedColumn<String> get ingredients => $composableBuilder(
+    column: $table.ingredients,
+    builder: (column) => column,
+  );
 
   $$SuppliersTableAnnotationComposer get supplierId {
     final $$SuppliersTableAnnotationComposer composer = $composerBuilder(
@@ -18750,6 +20871,8 @@ class $$MedicinesTableTableManager
                 Value<bool> allowDiscount = const Value.absent(),
                 Value<int?> priceSetAt = const Value.absent(),
                 Value<String?> category = const Value.absent(),
+                Value<String?> form = const Value.absent(),
+                Value<String?> ingredients = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion(
                 id: id,
@@ -18774,6 +20897,8 @@ class $$MedicinesTableTableManager
                 allowDiscount: allowDiscount,
                 priceSetAt: priceSetAt,
                 category: category,
+                form: form,
+                ingredients: ingredients,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -18800,6 +20925,8 @@ class $$MedicinesTableTableManager
                 Value<bool> allowDiscount = const Value.absent(),
                 Value<int?> priceSetAt = const Value.absent(),
                 Value<String?> category = const Value.absent(),
+                Value<String?> form = const Value.absent(),
+                Value<String?> ingredients = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => MedicinesCompanion.insert(
                 id: id,
@@ -18824,6 +20951,8 @@ class $$MedicinesTableTableManager
                 allowDiscount: allowDiscount,
                 priceSetAt: priceSetAt,
                 category: category,
+                form: form,
+                ingredients: ingredients,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -27759,6 +29888,908 @@ typedef $$EmployeeLedgerTableProcessedTableManager =
       EmployeeLedgerData,
       PrefetchHooks Function({bool employeeId, bool payTermId, bool reversesId})
     >;
+typedef $$SubstancesTableCreateCompanionBuilder = SubstancesCompanion Function({
+  required String id,
+  required int createdAt,
+  required String createdBy,
+  required String deviceId,
+  required int updatedAt,
+  required String updatedBy,
+  required String updatedDeviceId,
+  Value<int> rev,
+  Value<bool> archived,
+  required String name,
+  Value<String?> aliases,
+  Value<int> rowid,
+});
+typedef $$SubstancesTableUpdateCompanionBuilder = SubstancesCompanion Function({
+  Value<String> id,
+  Value<int> createdAt,
+  Value<String> createdBy,
+  Value<String> deviceId,
+  Value<int> updatedAt,
+  Value<String> updatedBy,
+  Value<String> updatedDeviceId,
+  Value<int> rev,
+  Value<bool> archived,
+  Value<String> name,
+  Value<String?> aliases,
+  Value<int> rowid,
+});
+
+class $$SubstancesTableFilterComposer
+    extends Composer<_$AppDatabase, $SubstancesTable> {
+  $$SubstancesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedBy => $composableBuilder(
+    column: $table.updatedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get aliases => $composableBuilder(
+    column: $table.aliases,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SubstancesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SubstancesTable> {
+  $$SubstancesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedBy => $composableBuilder(
+    column: $table.updatedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get aliases => $composableBuilder(
+    column: $table.aliases,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SubstancesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SubstancesTable> {
+  $$SubstancesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedBy =>
+      $composableBuilder(column: $table.updatedBy, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<bool> get archived =>
+      $composableBuilder(column: $table.archived, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get aliases =>
+      $composableBuilder(column: $table.aliases, builder: (column) => column);
+}
+
+class $$SubstancesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SubstancesTable,
+          Substance,
+          $$SubstancesTableFilterComposer,
+          $$SubstancesTableOrderingComposer,
+          $$SubstancesTableAnnotationComposer,
+          $$SubstancesTableCreateCompanionBuilder,
+          $$SubstancesTableUpdateCompanionBuilder,
+          (
+            Substance,
+            BaseReferences<_$AppDatabase, $SubstancesTable, Substance>,
+          ),
+          Substance,
+          PrefetchHooks Function()
+        > {
+  $$SubstancesTableTableManager(_$AppDatabase db, $SubstancesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SubstancesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SubstancesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SubstancesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<String> updatedBy = const Value.absent(),
+                Value<String> updatedDeviceId = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> aliases = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SubstancesCompanion(
+                id: id,
+                createdAt: createdAt,
+                createdBy: createdBy,
+                deviceId: deviceId,
+                updatedAt: updatedAt,
+                updatedBy: updatedBy,
+                updatedDeviceId: updatedDeviceId,
+                rev: rev,
+                archived: archived,
+                name: name,
+                aliases: aliases,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int createdAt,
+                required String createdBy,
+                required String deviceId,
+                required int updatedAt,
+                required String updatedBy,
+                required String updatedDeviceId,
+                Value<int> rev = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                required String name,
+                Value<String?> aliases = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SubstancesCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                createdBy: createdBy,
+                deviceId: deviceId,
+                updatedAt: updatedAt,
+                updatedBy: updatedBy,
+                updatedDeviceId: updatedDeviceId,
+                rev: rev,
+                archived: archived,
+                name: name,
+                aliases: aliases,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SubstancesTable, Substance>(table),
+                  BaseReferences<_$AppDatabase, $SubstancesTable, Substance>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SubstancesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SubstancesTable,
+      Substance,
+      $$SubstancesTableFilterComposer,
+      $$SubstancesTableOrderingComposer,
+      $$SubstancesTableAnnotationComposer,
+      $$SubstancesTableCreateCompanionBuilder,
+      $$SubstancesTableUpdateCompanionBuilder,
+      (Substance, BaseReferences<_$AppDatabase, $SubstancesTable, Substance>),
+      Substance,
+      PrefetchHooks Function()
+    >;
+typedef $$MedicalInfoTableCreateCompanionBuilder =
+    MedicalInfoCompanion Function({
+      required String id,
+      required int createdAt,
+      required String createdBy,
+      required String deviceId,
+      required int updatedAt,
+      required String updatedBy,
+      required String updatedDeviceId,
+      Value<int> rev,
+      Value<bool> archived,
+      required String kind,
+      required String subjectType,
+      required String subjectId,
+      Value<String?> otherId,
+      Value<String?> topic,
+      Value<String?> value,
+      Value<String?> route,
+      Value<String?> detail,
+      Value<String?> data,
+      required String source,
+      Value<String?> sourceUrl,
+      Value<int?> approvedRev,
+      Value<String?> approvedName,
+      Value<String?> approvedBy,
+      Value<int?> approvedAt,
+      Value<int> rowid,
+    });
+typedef $$MedicalInfoTableUpdateCompanionBuilder =
+    MedicalInfoCompanion Function({
+      Value<String> id,
+      Value<int> createdAt,
+      Value<String> createdBy,
+      Value<String> deviceId,
+      Value<int> updatedAt,
+      Value<String> updatedBy,
+      Value<String> updatedDeviceId,
+      Value<int> rev,
+      Value<bool> archived,
+      Value<String> kind,
+      Value<String> subjectType,
+      Value<String> subjectId,
+      Value<String?> otherId,
+      Value<String?> topic,
+      Value<String?> value,
+      Value<String?> route,
+      Value<String?> detail,
+      Value<String?> data,
+      Value<String> source,
+      Value<String?> sourceUrl,
+      Value<int?> approvedRev,
+      Value<String?> approvedName,
+      Value<String?> approvedBy,
+      Value<int?> approvedAt,
+      Value<int> rowid,
+    });
+
+class $$MedicalInfoTableFilterComposer
+    extends Composer<_$AppDatabase, $MedicalInfoTable> {
+  $$MedicalInfoTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedBy => $composableBuilder(
+    column: $table.updatedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get subjectId => $composableBuilder(
+    column: $table.subjectId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get otherId => $composableBuilder(
+    column: $table.otherId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get route => $composableBuilder(
+    column: $table.route,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get detail => $composableBuilder(
+    column: $table.detail,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get approvedRev => $composableBuilder(
+    column: $table.approvedRev,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedName => $composableBuilder(
+    column: $table.approvedName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get approvedAt => $composableBuilder(
+    column: $table.approvedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$MedicalInfoTableOrderingComposer
+    extends Composer<_$AppDatabase, $MedicalInfoTable> {
+  $$MedicalInfoTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdBy => $composableBuilder(
+    column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedBy => $composableBuilder(
+    column: $table.updatedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get rev => $composableBuilder(
+    column: $table.rev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get archived => $composableBuilder(
+    column: $table.archived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get subjectId => $composableBuilder(
+    column: $table.subjectId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get otherId => $composableBuilder(
+    column: $table.otherId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get value => $composableBuilder(
+    column: $table.value,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get route => $composableBuilder(
+    column: $table.route,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get detail => $composableBuilder(
+    column: $table.detail,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get data => $composableBuilder(
+    column: $table.data,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceUrl => $composableBuilder(
+    column: $table.sourceUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get approvedRev => $composableBuilder(
+    column: $table.approvedRev,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedName => $composableBuilder(
+    column: $table.approvedName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get approvedAt => $composableBuilder(
+    column: $table.approvedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$MedicalInfoTableAnnotationComposer
+    extends Composer<_$AppDatabase, $MedicalInfoTable> {
+  $$MedicalInfoTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get createdBy =>
+      $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedBy =>
+      $composableBuilder(column: $table.updatedBy, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedDeviceId => $composableBuilder(
+    column: $table.updatedDeviceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get rev =>
+      $composableBuilder(column: $table.rev, builder: (column) => column);
+
+  GeneratedColumn<bool> get archived =>
+      $composableBuilder(column: $table.archived, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get subjectType => $composableBuilder(
+    column: $table.subjectType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get subjectId =>
+      $composableBuilder(column: $table.subjectId, builder: (column) => column);
+
+  GeneratedColumn<String> get otherId =>
+      $composableBuilder(column: $table.otherId, builder: (column) => column);
+
+  GeneratedColumn<String> get topic =>
+      $composableBuilder(column: $table.topic, builder: (column) => column);
+
+  GeneratedColumn<String> get value =>
+      $composableBuilder(column: $table.value, builder: (column) => column);
+
+  GeneratedColumn<String> get route =>
+      $composableBuilder(column: $table.route, builder: (column) => column);
+
+  GeneratedColumn<String> get detail =>
+      $composableBuilder(column: $table.detail, builder: (column) => column);
+
+  GeneratedColumn<String> get data =>
+      $composableBuilder(column: $table.data, builder: (column) => column);
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceUrl =>
+      $composableBuilder(column: $table.sourceUrl, builder: (column) => column);
+
+  GeneratedColumn<int> get approvedRev => $composableBuilder(
+    column: $table.approvedRev,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvedName => $composableBuilder(
+    column: $table.approvedName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get approvedBy => $composableBuilder(
+    column: $table.approvedBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get approvedAt => $composableBuilder(
+    column: $table.approvedAt,
+    builder: (column) => column,
+  );
+}
+
+class $$MedicalInfoTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $MedicalInfoTable,
+          MedicalRecord,
+          $$MedicalInfoTableFilterComposer,
+          $$MedicalInfoTableOrderingComposer,
+          $$MedicalInfoTableAnnotationComposer,
+          $$MedicalInfoTableCreateCompanionBuilder,
+          $$MedicalInfoTableUpdateCompanionBuilder,
+          (
+            MedicalRecord,
+            BaseReferences<_$AppDatabase, $MedicalInfoTable, MedicalRecord>,
+          ),
+          MedicalRecord,
+          PrefetchHooks Function()
+        > {
+  $$MedicalInfoTableTableManager(_$AppDatabase db, $MedicalInfoTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$MedicalInfoTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$MedicalInfoTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$MedicalInfoTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<int> createdAt = const Value.absent(),
+                Value<String> createdBy = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> updatedAt = const Value.absent(),
+                Value<String> updatedBy = const Value.absent(),
+                Value<String> updatedDeviceId = const Value.absent(),
+                Value<int> rev = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> subjectType = const Value.absent(),
+                Value<String> subjectId = const Value.absent(),
+                Value<String?> otherId = const Value.absent(),
+                Value<String?> topic = const Value.absent(),
+                Value<String?> value = const Value.absent(),
+                Value<String?> route = const Value.absent(),
+                Value<String?> detail = const Value.absent(),
+                Value<String?> data = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<String?> sourceUrl = const Value.absent(),
+                Value<int?> approvedRev = const Value.absent(),
+                Value<String?> approvedName = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                Value<int?> approvedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MedicalInfoCompanion(
+                id: id,
+                createdAt: createdAt,
+                createdBy: createdBy,
+                deviceId: deviceId,
+                updatedAt: updatedAt,
+                updatedBy: updatedBy,
+                updatedDeviceId: updatedDeviceId,
+                rev: rev,
+                archived: archived,
+                kind: kind,
+                subjectType: subjectType,
+                subjectId: subjectId,
+                otherId: otherId,
+                topic: topic,
+                value: value,
+                route: route,
+                detail: detail,
+                data: data,
+                source: source,
+                sourceUrl: sourceUrl,
+                approvedRev: approvedRev,
+                approvedName: approvedName,
+                approvedBy: approvedBy,
+                approvedAt: approvedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required int createdAt,
+                required String createdBy,
+                required String deviceId,
+                required int updatedAt,
+                required String updatedBy,
+                required String updatedDeviceId,
+                Value<int> rev = const Value.absent(),
+                Value<bool> archived = const Value.absent(),
+                required String kind,
+                required String subjectType,
+                required String subjectId,
+                Value<String?> otherId = const Value.absent(),
+                Value<String?> topic = const Value.absent(),
+                Value<String?> value = const Value.absent(),
+                Value<String?> route = const Value.absent(),
+                Value<String?> detail = const Value.absent(),
+                Value<String?> data = const Value.absent(),
+                required String source,
+                Value<String?> sourceUrl = const Value.absent(),
+                Value<int?> approvedRev = const Value.absent(),
+                Value<String?> approvedName = const Value.absent(),
+                Value<String?> approvedBy = const Value.absent(),
+                Value<int?> approvedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => MedicalInfoCompanion.insert(
+                id: id,
+                createdAt: createdAt,
+                createdBy: createdBy,
+                deviceId: deviceId,
+                updatedAt: updatedAt,
+                updatedBy: updatedBy,
+                updatedDeviceId: updatedDeviceId,
+                rev: rev,
+                archived: archived,
+                kind: kind,
+                subjectType: subjectType,
+                subjectId: subjectId,
+                otherId: otherId,
+                topic: topic,
+                value: value,
+                route: route,
+                detail: detail,
+                data: data,
+                source: source,
+                sourceUrl: sourceUrl,
+                approvedRev: approvedRev,
+                approvedName: approvedName,
+                approvedBy: approvedBy,
+                approvedAt: approvedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$MedicalInfoTable, MedicalRecord>(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $MedicalInfoTable,
+                    MedicalRecord
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$MedicalInfoTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $MedicalInfoTable,
+      MedicalRecord,
+      $$MedicalInfoTableFilterComposer,
+      $$MedicalInfoTableOrderingComposer,
+      $$MedicalInfoTableAnnotationComposer,
+      $$MedicalInfoTableCreateCompanionBuilder,
+      $$MedicalInfoTableUpdateCompanionBuilder,
+      (
+        MedicalRecord,
+        BaseReferences<_$AppDatabase, $MedicalInfoTable, MedicalRecord>,
+      ),
+      MedicalRecord,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -27813,4 +30844,8 @@ class $AppDatabaseManager {
       $$AttendanceEventsTableTableManager(_db, _db.attendanceEvents);
   $$EmployeeLedgerTableTableManager get employeeLedger =>
       $$EmployeeLedgerTableTableManager(_db, _db.employeeLedger);
+  $$SubstancesTableTableManager get substances =>
+      $$SubstancesTableTableManager(_db, _db.substances);
+  $$MedicalInfoTableTableManager get medicalInfo =>
+      $$MedicalInfoTableTableManager(_db, _db.medicalInfo);
 }

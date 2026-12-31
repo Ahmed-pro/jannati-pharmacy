@@ -92,12 +92,18 @@ class SyncEngine {
     _running = true;
     var pushed = 0;
     var conflicts = 0;
+    // جداول رفضتها قواعد Firestore القديمة: تنتظر نشر القواعد، ويُرفع الباقي.
+    final denied = <String>{};
     try {
       await _skipLocalOnly();
       while (true) {
         final entries =
             await (db.select(db.syncOutbox)
-                  ..where((t) => t.status.equals('pending'))
+                  ..where(
+                    (t) =>
+                        t.status.equals('pending') &
+                        t.entityTable.isNotIn(denied),
+                  )
                   ..orderBy([(t) => OrderingTerm.asc(t.seq)])
                   ..limit(batchSize))
                 .get();
@@ -123,6 +129,7 @@ class SyncEngine {
               if (batch.isNotEmpty) pushed += await _pushBatch(batch);
               continue;
             }
+            if (denied.contains(e.entityTable)) continue;
             // قد يكون عولج ضمن نسخة أحدث لنفس السجل الأساسي.
             final fresh = await (db.select(
               db.syncOutbox,
@@ -144,6 +151,13 @@ class SyncEngine {
               error: err.message,
             );
           } catch (err) {
+            if (e != null &&
+                newRulesTables.contains(e.entityTable) &&
+                err.toString().contains('permission-denied')) {
+              denied.add(e.entityTable);
+              await _recordFailure(e, medicalRulesHint);
+              continue;
+            }
             await _recordFailure(e ?? batch.first, err.toString());
             return SyncRunResult(
               SyncRunStatus.failed,
@@ -159,11 +173,16 @@ class SyncEngine {
         SyncRunStatus.completed,
         pushed: pushed,
         conflicts: conflicts,
+        error: denied.isEmpty ? null : medicalRulesHint,
       );
     } finally {
       _running = false;
     }
   }
+
+  static const medicalRulesHint =
+      'المعلومات الطبية لم تُرفع: انشر قواعد Firestore الجديدة '
+      '(firestore-rules) من لوحة Firebase. باقي البيانات تُرفع كالعادة';
 
   /// سجلات الاطلاع تخرج من الطابور دون رفع، وتبقى على هذا الجهاز.
   Future<void> _skipLocalOnly() => db.customUpdate(

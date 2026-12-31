@@ -19,6 +19,8 @@ enum Permission {
   managePayroll('الرواتب والسلف'),
   backupData('النسخ الاحتياطي'),
   restoreData('استعادة نسخة احتياطية'),
+  editMedical('كتابة المعلومات الطبية'),
+  approveMedical('اعتماد المعلومات الطبية (صيدلي)'),
   viewReports('التقارير'),
   printerSettings('إعدادات الطباعة');
 
@@ -41,6 +43,8 @@ const _rolePermissions = <String, Set<Permission>>{
     Permission.manageExpenses,
     Permission.viewCashbox,
     Permission.manageAttendance,
+    Permission.editMedical,
+    Permission.approveMedical,
     Permission.backupData,
     Permission.viewReports,
     Permission.printerSettings,

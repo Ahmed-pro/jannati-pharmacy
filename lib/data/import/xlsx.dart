@@ -16,18 +16,27 @@ class XlsxException implements Exception {
 const _listsSheet = 'القوائم';
 
 /// قائمتا اختيار مرتبطتان: عمود رئيسي، وعمود فرعي يعرض فروع الرئيسي المختار
-/// في نفس السطر. القوائم نفسها في ورقة ثانية ليراها المستخدم.
+/// في نفس السطر، و[lists] قوائم مستقلة لأعمدة أخرى. القوائم نفسها في ورقة
+/// ثانية ليراها المستخدم.
 class XlsxChoices {
   const XlsxChoices({
     required this.mainColumn,
     required this.subColumn,
     required this.tree,
+    this.lists = const {},
+    this.mainTitle = 'التصنيف الرئيسي',
+    this.subTitle = 'التصنيف الفرعي',
   });
   final int mainColumn;
   final int subColumn;
 
   /// الرئيسي ← فروعه.
   final Map<String, List<String>> tree;
+
+  /// رقم العمود ← قائمته.
+  final Map<int, List<String>> lists;
+  final String mainTitle;
+  final String subTitle;
 
   static const _lastRow = 5000;
 
@@ -43,14 +52,30 @@ class XlsxChoices {
         'showErrorMessage="1" errorTitle="$title" error="$text" '
         'sqref="${column}2:$column$_lastRow">'
         '<formula1>${_esc(formula)}</formula1></dataValidation>';
-    return '<dataValidations count="2">'
-        '${rule(m, mains, 'التصنيف الرئيسي', 'اختر من القائمة')}'
-        '${rule(s, 'OFFSET($first,0,$at,COUNTA(OFFSET($first,0,$at,$subs,1)),1)', 'التصنيف الفرعي', 'اختر الرئيسي أولًا ثم الفرعي من القائمة')}'
+    return '<dataValidations count="${2 + lists.length}">'
+        '${rule(m, mains, mainTitle, 'اختر من القائمة')}'
+        '${rule(s, 'OFFSET($first,0,$at,COUNTA(OFFSET($first,0,$at,$subs,1)),1)', subTitle, 'اختر $mainTitle أولًا ثم $subTitle من القائمة')}'
+        '${[for (final (i, e) in lists.entries.indexed) _simple(col, i, e, rule)].join()}'
         '</dataValidations>';
   }
 
+  String _simple(
+    String Function(int) col,
+    int i,
+    MapEntry<int, List<String>> e,
+    String Function(String, String, String, String) rule,
+  ) {
+    final c = col(1 + tree.length + i);
+    return rule(
+      col(e.key),
+      "'$_listsSheet'!\$$c\$1:\$$c\$${e.value.length}",
+      'قائمة',
+      'اختر من القائمة',
+    );
+  }
+
   String _sheet(String Function(int) col) {
-    final lists = [tree.keys.toList(), ...tree.values];
+    final lists = [tree.keys.toList(), ...tree.values, ...this.lists.values];
     final depth = lists.fold(0, (a, l) => l.length > a ? l.length : a);
     final out = StringBuffer(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'

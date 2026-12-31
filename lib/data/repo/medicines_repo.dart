@@ -4,6 +4,7 @@ import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../core/ids.dart';
+import '../../core/medical.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
@@ -29,6 +30,8 @@ class MedicineInput {
     this.minStock = 0,
     this.allowDiscount = true,
     this.category,
+    this.form,
+    this.ingredients = const [],
   });
 
   final String tradeName;
@@ -47,6 +50,10 @@ class MedicineInput {
 
   /// رمز التصنيف (core/categories.dart).
   final String? category;
+
+  /// الشكل الدوائي والمواد الفعالة (core/medical.dart).
+  final DrugForm? form;
+  final List<Ingredient> ingredients;
 }
 
 extension MedicineSaleUnits on Medicine {
@@ -248,6 +255,8 @@ class MedicinesRepo {
               minStock: Value(i.minStock),
               allowDiscount: Value(i.allowDiscount),
               category: Value(clean(i.category)),
+              form: Value(i.form?.name),
+              ingredients: Value(encodeIngredients(i.ingredients)),
             ),
           );
       await audit.log(
@@ -296,6 +305,8 @@ class MedicinesRepo {
           minStock: Value(i.minStock),
           allowDiscount: Value(i.allowDiscount),
           category: Value(clean(i.category)),
+          form: Value(i.form?.name),
+          ingredients: Value(encodeIngredients(i.ingredients)),
           priceSetAt: repriced ? Value(clock.nowMs()) : const Value.absent(),
         ),
       );
@@ -311,6 +322,12 @@ class MedicinesRepo {
             'purchase_price': [before.purchasePrice, i.purchasePrice.agorot],
           if (before.category != clean(i.category))
             'category': [before.category, clean(i.category)],
+          if (before.form != i.form?.name) 'form': [before.form, i.form?.name],
+          if (before.ingredients != encodeIngredients(i.ingredients))
+            'ingredients': [
+              before.ingredients,
+              encodeIngredients(i.ingredients),
+            ],
         },
       );
     });
@@ -440,24 +457,40 @@ class MedicinesRepo {
     await _write(ctx, id, m.rev, MedicinesCompanion(unit: Value(unit)));
   }
 
-  /// التصنيف والاسم العلمي فقط، من ملف التصنيف أو الاستيراد. null = بلا
+  /// التصنيف وتركيب الدواء فقط، من ملف التصنيف أو الاستيراد. null = بلا
   /// تغيير. يعيد false إن لم يتغير شيء، فلا يُرفع الصنف بلا داعٍ.
   Future<bool> classify(
     SessionContext ctx,
     String id, {
     String? category,
     String? scientificName,
+    DrugForm? form,
+    List<Ingredient>? ingredients,
   }) async {
     requirePermission(ctx, Permission.manageInventory);
     final m = await get(id);
     final cat = category ?? m.category;
     final sci = clean(scientificName) ?? m.scientificName;
-    if (cat == m.category && sci == m.scientificName) return false;
+    final shape = form?.name ?? m.form;
+    final made = ingredients == null
+        ? m.ingredients
+        : encodeIngredients(ingredients);
+    if (cat == m.category &&
+        sci == m.scientificName &&
+        shape == m.form &&
+        made == m.ingredients) {
+      return false;
+    }
     await _write(
       ctx,
       id,
       m.rev,
-      MedicinesCompanion(category: Value(cat), scientificName: Value(sci)),
+      MedicinesCompanion(
+        category: Value(cat),
+        scientificName: Value(sci),
+        form: Value(shape),
+        ingredients: Value(made),
+      ),
     );
     await audit.log(
       ctx,
@@ -467,6 +500,8 @@ class MedicinesRepo {
       details: {
         if (cat != m.category) 'category': [m.category, cat],
         if (sci != m.scientificName) 'scientific_name': [m.scientificName, sci],
+        if (shape != m.form) 'form': [m.form, shape],
+        if (made != m.ingredients) 'ingredients': [m.ingredients, made],
       },
     );
     return true;
