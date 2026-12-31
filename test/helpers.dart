@@ -14,6 +14,15 @@ Future<SessionContext> localCtx(AppDatabase db) async => SessionContext(
   role: 'owner',
 );
 
+/// ما أضافته نسخة الجداول 6 (2.1.0)، لصنع قاعدة من إصدار أقدم.
+const undoSchema6 = [
+  'ALTER TABLE medicines DROP COLUMN category',
+  'ALTER TABLE medicines DROP COLUMN form',
+  'ALTER TABLE medicines DROP COLUMN ingredients',
+  'DROP TABLE substances',
+  'DROP TABLE medical_info',
+];
+
 int _t = 1700000000000;
 int ts() => _t += 1000;
 

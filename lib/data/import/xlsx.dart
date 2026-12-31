@@ -13,6 +13,92 @@ class XlsxException implements Exception {
   String toString() => message;
 }
 
+const _listsSheet = 'القوائم';
+
+/// قائمتا اختيار مرتبطتان: عمود رئيسي، وعمود فرعي يعرض فروع الرئيسي المختار
+/// في نفس السطر، و[lists] قوائم مستقلة لأعمدة أخرى. القوائم نفسها في ورقة
+/// ثانية ليراها المستخدم.
+class XlsxChoices {
+  const XlsxChoices({
+    required this.mainColumn,
+    required this.subColumn,
+    required this.tree,
+    this.lists = const {},
+    this.mainTitle = 'التصنيف الرئيسي',
+    this.subTitle = 'التصنيف الفرعي',
+  });
+  final int mainColumn;
+  final int subColumn;
+
+  /// الرئيسي ← فروعه.
+  final Map<String, List<String>> tree;
+
+  /// رقم العمود ← قائمته.
+  final Map<int, List<String>> lists;
+  final String mainTitle;
+  final String subTitle;
+
+  static const _lastRow = 5000;
+
+  /// العمود الأول أسماء الرئيسي، وبعده عمود لفروع كل واحد بنفس الترتيب.
+  String _validations(String Function(int) col) {
+    final mains = "'$_listsSheet'!\$A\$1:\$A\$${tree.length}";
+    final (m, s) = (col(mainColumn), col(subColumn));
+    final subs = tree.values.fold(0, (a, l) => l.length > a ? l.length : a);
+    final first = "'$_listsSheet'!\$B\$1";
+    final at = 'MATCH(\$${m}2,$mains,0)-1';
+    String rule(String column, String formula, String title, String text) =>
+        '<dataValidation type="list" allowBlank="1" showInputMessage="1" '
+        'showErrorMessage="1" errorTitle="$title" error="$text" '
+        'sqref="${column}2:$column$_lastRow">'
+        '<formula1>${_esc(formula)}</formula1></dataValidation>';
+    return '<dataValidations count="${2 + lists.length}">'
+        '${rule(m, mains, mainTitle, 'اختر من القائمة')}'
+        '${rule(s, 'OFFSET($first,0,$at,COUNTA(OFFSET($first,0,$at,$subs,1)),1)', subTitle, 'اختر $mainTitle أولًا ثم $subTitle من القائمة')}'
+        '${[for (final (i, e) in lists.entries.indexed) _simple(col, i, e, rule)].join()}'
+        '</dataValidations>';
+  }
+
+  String _simple(
+    String Function(int) col,
+    int i,
+    MapEntry<int, List<String>> e,
+    String Function(String, String, String, String) rule,
+  ) {
+    final c = col(1 + tree.length + i);
+    return rule(
+      col(e.key),
+      "'$_listsSheet'!\$$c\$1:\$$c\$${e.value.length}",
+      'قائمة',
+      'اختر من القائمة',
+    );
+  }
+
+  String _sheet(String Function(int) col) {
+    final lists = [tree.keys.toList(), ...tree.values, ...this.lists.values];
+    final depth = lists.fold(0, (a, l) => l.length > a ? l.length : a);
+    final out = StringBuffer(
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+      '<sheetViews><sheetView workbookViewId="0" rightToLeft="1"/></sheetViews>'
+      '<cols><col min="1" max="${lists.length}" width="34" customWidth="1"/></cols><sheetData>',
+    );
+    for (var r = 0; r < depth; r++) {
+      out.write('<row r="${r + 1}">');
+      for (var c = 0; c < lists.length; c++) {
+        if (r >= lists[c].length) continue;
+        out.write(
+          '<c r="${col(c)}${r + 1}" t="inlineStr"${c == 0 ? ' s="1"' : ''}>'
+          '<is><t xml:space="preserve">${_esc(lists[c][r])}</t></is></c>',
+        );
+      }
+      out.write('</row>');
+    }
+    out.write('</sheetData></worksheet>');
+    return out.toString();
+  }
+}
+
 String _esc(String s) => const HtmlEscape(HtmlEscapeMode.element).convert(s);
 
 /// يكتب ملف xlsx من صفوف نصية (الصف الأول عناوين بخط عريض)، باتجاه
@@ -24,6 +110,7 @@ Uint8List writeXlsx(
   List<List<String>> rows, {
   String sheetName = 'الأدوية',
   Set<int> numeric = const {},
+  XlsxChoices? choices,
 }) {
   String col(int i) {
     var n = i + 1;
@@ -62,15 +149,19 @@ Uint8List writeXlsx(
     }
     sheet.write('</row>');
   }
-  sheet.write('</sheetData></worksheet>');
+  sheet.write('</sheetData>');
+  if (choices != null) sheet.write(choices._validations(col));
+  sheet.write('</worksheet>');
+  final lists = choices?._sheet(col);
 
-  const ct =
+  final ct =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
       '<Default Extension="xml" ContentType="application/xml"/>'
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
       '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+      '${lists == null ? '' : '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'}'
       '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>'
       '</Types>';
   const rels =
@@ -82,12 +173,14 @@ Uint8List writeXlsx(
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
       'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      '<sheets><sheet name="${_esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>';
-  const wbRels =
+      '<sheets><sheet name="${_esc(sheetName)}" sheetId="1" r:id="rId1"/>'
+      '${lists == null ? '' : '<sheet name="$_listsSheet" sheetId="2" r:id="rId3"/>'}</sheets></workbook>';
+  final wbRels =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
       '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
       '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+      '${lists == null ? '' : '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>'}'
       '</Relationships>';
   const styles =
       '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -109,6 +202,9 @@ Uint8List writeXlsx(
     ..add(ArchiveFile.string('xl/_rels/workbook.xml.rels', wbRels))
     ..add(ArchiveFile.string('xl/styles.xml', styles))
     ..add(ArchiveFile.string('xl/worksheets/sheet1.xml', sheet.toString()));
+  if (lists != null) {
+    a.add(ArchiveFile.string('xl/worksheets/sheet2.xml', lists));
+  }
   return ZipEncoder().encodeBytes(a);
 }
 

@@ -233,6 +233,8 @@ class BackupService {
       final counts = <String, int>{};
       for (final t in countedTables) {
         if (!tables.contains(t)) {
+          // نسخة من قبل المعلومات الطبية: تُنشأ جداولها عند فتحها.
+          if (version < 6 && newRulesTables.contains(t)) continue;
           throw BackupException('النسخة ناقصة: الجدول "$t" غير موجود');
         }
         counts[t] =

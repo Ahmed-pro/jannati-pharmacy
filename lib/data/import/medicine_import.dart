@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show CustomExpression, OrderingTerm;
 
+import '../../core/categories.dart';
 import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../core/errors.dart';
@@ -34,44 +35,63 @@ const importColumns = [
   'سعر بيع الشريط',
   'سعر بيع الحبة',
   'عدد الحبات في الشريط',
+  mainCategoryLabel,
+  subCategoryLabel,
 ];
 
 /// الأعمدة من هنا اختيارية: ملف قديم بدونها يُستورد كما كان.
 const _firstUnitColumn = 9;
 
-/// نموذج Excel فارغ مع سطرين للتوضيح (يُحذفان أو يُستبدلان).
-Uint8List importTemplate() => writeXlsx([
-  importColumns,
+/// نموذج Excel فارغ مع سطرين للتوضيح (يُحذفان أو يُستبدلان)، وقائمتا اختيار
+/// للتصنيف. [used] تصنيفات كتبها المستخدم بنفسه، تظهر في القائمة أيضًا.
+Uint8List importTemplate([Iterable<String?> used = const []]) => writeXlsx(
   [
-    'Panadol 500mg 24 Tabs',
-    'Paracetamol',
-    '6291100000017',
-    '6.50',
-    '12',
-    '10',
-    'PN2401',
-    '03/2028',
-    '50',
-    'علبة',
-    '2',
-    '',
-    '',
-    '',
-    '12',
+    importColumns,
+    [
+      'Panadol 500mg 24 Tabs',
+      'Paracetamol',
+      '6291100000017',
+      '6.50',
+      '12',
+      '10',
+      'PN2401',
+      '03/2028',
+      '50',
+      'علبة',
+      '2',
+      '',
+      '',
+      '',
+      '12',
+      'المسكنات وخافضات الحرارة',
+      'مسكن وخافض حرارة',
+    ],
+    [
+      'Brufen 400mg 30 Tabs',
+      'Ibuprofen',
+      '',
+      '9',
+      '15',
+      '5',
+      'BR778',
+      '11/2028',
+      '20',
+      'علبة',
+      '',
+      '',
+      '',
+      '',
+      '',
+      'المسكنات وخافضات الحرارة',
+      'مضاد التهاب ومسكن (NSAID)',
+    ],
   ],
-  [
-    'Brufen 400mg 30 Tabs',
-    'Ibuprofen',
-    '',
-    '9',
-    '15',
-    '5',
-    'BR778',
-    '11/2028',
-    '20',
-    'علبة',
-  ],
-]);
+  choices: XlsxChoices(
+    mainColumn: importColumns.indexOf(mainCategoryLabel),
+    subColumn: importColumns.indexOf(subCategoryLabel),
+    tree: categoryChoices(used),
+  ),
+);
 
 class ImportRow {
   const ImportRow({
@@ -240,6 +260,7 @@ class MedicineImporter {
 
     final (byBarcode, byName) = index(archived: false);
     final (archivedCode, archivedName) = index(archived: true);
+    final used = await meds.usedCategories();
     final seenNames = <String>{};
     final seenBarcodes = <String>{};
     final today = clock.todayLocal();
@@ -283,6 +304,9 @@ class MedicineImporter {
           rowErrors.add('الدواء منتهي الصلاحية ($expiry)');
         }
       }
+
+      final category = readCategory(cell(15), cell(16), used: used);
+      if (category.error case final e?) rowErrors.add(e);
 
       final key = name.toLowerCase();
       if (name.isNotEmpty && !seenNames.add(key)) {
@@ -403,6 +427,7 @@ class MedicineImporter {
             purchasePrice: _perBase(buy!, factor),
             salePrice: units.base?.price ?? sell!,
             minStock: minStock!,
+            category: category.code,
           ),
           batchNo: cell(6).isEmpty ? 'افتتاحي' : cell(6),
           expiry: expiry,
@@ -463,6 +488,9 @@ class MedicineImporter {
         }
         if (r.existingId != null && r.input.unit != null && r.factor == 1) {
           await meds.setUnitIfMissing(ctx, id, r.input.unit!);
+        }
+        if (r.existingId != null && r.input.category != null) {
+          await meds.classify(ctx, id, category: r.input.category);
         }
         if (r.qty > 0) {
           await stock.addOpeningStock(

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:pharmaflow/auth/local_auth_gateway.dart';
 import 'package:pharmaflow/core/ids.dart';
+import 'package:pharmaflow/core/medical.dart';
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/core/session.dart';
 import 'package:pharmaflow/core/units.dart';
@@ -14,12 +15,16 @@ import 'package:pharmaflow/data/backup/backup_merge.dart';
 import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/data/db/connection.dart';
 import 'package:pharmaflow/data/db/database.dart';
+import 'package:pharmaflow/data/db/schema_sql.dart';
 import 'package:pharmaflow/data/integrity.dart';
 import 'package:pharmaflow/data/repo/cashbox_service.dart';
+import 'package:pharmaflow/data/repo/medical_repo.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
 import 'package:pharmaflow/data/repo/stock_service.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'helpers.dart';
 
 /// جوال: قاعدة بيانات وخدماتها.
 class Phone {
@@ -281,17 +286,51 @@ void main() {
     await gb.signIn('other', 'secret2');
   });
 
+  test('المعلومات الطبية: نفس المادة على الجهازين تصير واحدة', () async {
+    // كل جهاز كتب نفس المادة برقم مختلف. a كتب معلومة معتمدة وb كتب غيرها.
+    final (ra, rb) = (MedicalRepo(a.db), MedicalRepo(b.db));
+    final sa = await ra.saveSubstance(a.ctx, name: 'Alpha');
+    final sb = await rb.saveSubstance(b.ctx, name: 'alpha');
+    final med = await a.medicine('Alphadol', qty: 3);
+    await a.meds.classify(
+      a.ctx,
+      med,
+      form: DrugForm.tablet,
+      ingredients: [Ingredient(sa, amount: 500, unit: 'mg')],
+    );
+    const input = MedicalInput(value: 'caution', source: 'نشرة');
+    await ra.saveFact(a.ctx, MedicalSubject.substance(sa), Topic.liver, input);
+    await ra.approve(a.ctx, await ra.all(), pharmacist: 'د. تجربة');
+    await rb.saveFact(b.ctx, MedicalSubject.substance(sb), Topic.heart, input);
+
+    await b.merge(await a.backup());
+    expect(await rb.substances(), hasLength(1));
+    final m = await b.meds.get(med);
+    expect(m.ingredientList.single.strength, '500 ملغ');
+    final index = await rb.index();
+    expect(index.composition(m), contains('500 ملغ'));
+    // المعتمدة تبقى معتمدة، والمسودة تبقى مسودة.
+    expect(index.topic(m, Topic.liver).value?.code, 'caution');
+    expect(index.topic(m, Topic.heart).value, isNull);
+    expect(await rb.all(), hasLength(2));
+    await b.merge(await a.backup());
+    expect(await rb.all(), hasLength(2));
+  });
+
   test('نسخة من إصدار قديم (جداول 4) تُقرأ', () async {
     final id = await a.medicine('Old', qty: 5);
     final snap = File(p.join(dir.path, 'v4.sqlite'));
     await a.db.customStatement('VACUUM INTO ?', [snap.path]);
-    final d = sqlite3.open(snap.path)
+    final d = sqlite3.open(snap.path);
+    undoSchema6.forEach(d.execute);
+    d
       ..execute('ALTER TABLE medicines DROP COLUMN price_set_at')
       ..execute('ALTER TABLE batches DROP COLUMN sale_units')
       ..userVersion = 4;
     final counts = {
       for (final t in countedTables)
-        t: d.select('SELECT COUNT(*) AS n FROM "$t"').first['n'],
+        if (!newRulesTables.contains(t))
+          t: d.select('SELECT COUNT(*) AS n FROM "$t"').first['n'],
     };
     d.close();
     final bytes = await snap.readAsBytes();

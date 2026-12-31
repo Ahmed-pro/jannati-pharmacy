@@ -358,32 +358,36 @@ void main() {
       expect(await e.cashBalance(), m('1036'));
     });
 
-    test('إلغاء فاتورة في يوم لاحق لا يغيّر تقرير يومها', () async {
-      await e.fundCash('100');
-      final a = await e.medicine('A', sale: '10', cost: '6');
-      await e.opening(a, 5, cost: '6');
-      final t0 = DateTime.now().millisecondsSinceEpoch;
-      final inv = await e.sales.post(e.ctx, e.sale(newId(), [(a, 2, '10')]));
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      final mid = DateTime.now().millisecondsSinceEpoch;
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      await e.sales.voidInvoice(e.ctx, inv.invoiceId, 'إرجاع');
-      final t1 = DateTime.now().millisecondsSinceEpoch + 1;
-      final day1 = await e.cashbox.summary(t0, mid);
-      expect(day1.netSales, m('20'));
-      expect(day1.saleCash, m('20'));
-      expect(day1.cogs, m('12'));
-      final day2 = await e.cashbox.summary(mid, t1);
-      expect((day2.sales.count, day2.sales.voided), (0, 0));
-      expect(day2.sales.earlierVoids, 1);
-      expect(day2.sales.earlierVoided, m('20'));
-      expect(day2.netSales, -m('20'));
-      expect(day2.saleCash, -m('20'));
-      expect(day2.cogs, -m('12'));
-      final all = await e.cashbox.summary(t0, t1);
-      expect(all.netSales, Money.zero());
-      expect(all.grossProfit, Money.zero());
-    });
+    test(
+      'إلغاء فاتورة في يوم لاحق: تخرج من مبيعات يومها، والنقد يوم رجوعه',
+      () async {
+        await e.fundCash('100');
+        final a = await e.medicine('A', sale: '10', cost: '6');
+        await e.opening(a, 5, cost: '6');
+        final t0 = DateTime.now().millisecondsSinceEpoch;
+        final inv = await e.sales.post(e.ctx, e.sale(newId(), [(a, 2, '10')]));
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        final mid = DateTime.now().millisecondsSinceEpoch;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        await e.sales.voidInvoice(e.ctx, inv.invoiceId, 'إرجاع');
+        final t1 = DateTime.now().millisecondsSinceEpoch + 1;
+        final day1 = await e.cashbox.summary(t0, mid);
+        expect((day1.sales.count, day1.sales.voided), (0, 1));
+        expect(day1.netSales, m('0'));
+        expect(day1.saleCash, m('0'));
+        expect(day1.cogs, m('0'));
+        expect((day1.cashIn, day1.cashOut), (m('20'), m('0')));
+        final day2 = await e.cashbox.summary(mid, t1);
+        expect((day2.sales.count, day2.sales.voided), (0, 0));
+        expect(day2.netSales, m('0'));
+        expect(day2.saleCash, m('0'));
+        expect(day2.cogs, m('0'));
+        expect((day2.cashIn, day2.cashOut), (m('0'), m('20')));
+        final all = await e.cashbox.summary(t0, t1);
+        expect(all.netSales, Money.zero());
+        expect(all.grossProfit, Money.zero());
+      },
+    );
   });
 
   group('المصروفات', () {

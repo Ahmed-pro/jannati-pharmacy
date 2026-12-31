@@ -60,6 +60,7 @@ void main() {
       raw.execute('ALTER TABLE medicines DROP COLUMN unit');
       raw.execute('ALTER TABLE app_users DROP COLUMN permissions');
       raw.execute('ALTER TABLE medicines DROP COLUMN pack_units');
+      undoSchema6.forEach(raw.execute);
       raw.execute('ALTER TABLE medicines DROP COLUMN price_set_at');
       raw.execute('ALTER TABLE batches DROP COLUMN sale_units');
       raw.execute('ALTER TABLE sales_invoice_lines DROP COLUMN sale_unit');

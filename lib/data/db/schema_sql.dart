@@ -29,11 +29,16 @@ const immutableTables = <String>[
 /// جداول البيانات الأساسية: تعديل مع rev، أرشفة بدل الحذف.
 const masterTables = <String>[
   'suppliers',
+  'substances',
   'medicines',
   'customers',
   'expense_categories',
   'employees',
+  'medical_info',
 ];
+
+/// جداول قد لا تعرفها قواعد Firestore المنشورة بعد: رفضها لا يوقف رفع الباقي.
+const newRulesTables = {'substances', 'medical_info'};
 
 const syncedTables = [...masterTables, ...immutableTables];
 
@@ -56,6 +61,14 @@ const barcodeStatements = [
       'AND archived = 0) '
       "BEGIN SELECT RAISE(ABORT, 'BARCODE_TAKEN'); END",
 ];
+
+/// مُشغّل رفع رقم النسخة، مستقل لأن التقاط الأعمدة الجديدة يوقفه لحظة
+/// (sync_pull.dart).
+String revTrigger(String t) =>
+    'CREATE TRIGGER IF NOT EXISTS trg_${t}_rev BEFORE UPDATE ON $t '
+    'WHEN NEW.rev <= OLD.rev OR (NEW.updated_device_id = $_isLocal '
+    'AND NEW.rev <> OLD.rev + 1) '
+    "BEGIN SELECT RAISE(ABORT, 'REV_MUST_INCREMENT'); END;";
 
 List<String> buildSchemaStatements() {
   final s = <String>[];
@@ -95,12 +108,7 @@ List<String> buildSchemaStatements() {
       "BEGIN SELECT RAISE(ABORT, 'IDENTITY_IMMUTABLE'); END;",
     );
     // تعديل محلي: rev يزيد بـ 1 بالضبط. تطبيق نسخة واردة من جهاز آخر: rev أكبر.
-    s.add(
-      'CREATE TRIGGER IF NOT EXISTS trg_${t}_rev BEFORE UPDATE ON $t '
-      'WHEN NEW.rev <= OLD.rev OR (NEW.updated_device_id = $_isLocal '
-      'AND NEW.rev <> OLD.rev + 1) '
-      "BEGIN SELECT RAISE(ABORT, 'REV_MUST_INCREMENT'); END;",
-    );
+    s.add(revTrigger(t));
     s.add(
       'CREATE TRIGGER IF NOT EXISTS trg_${t}_outbox_ins AFTER INSERT ON $t '
       'WHEN NEW.updated_device_id = $_isLocal '
@@ -168,6 +176,7 @@ List<String> buildSchemaStatements() {
   s.addAll(const [
     'CREATE INDEX IF NOT EXISTS ix_medicines_trade ON medicines(trade_name)',
     'CREATE INDEX IF NOT EXISTS ix_medicines_sci ON medicines(scientific_name)',
+    'CREATE INDEX IF NOT EXISTS ix_medical_subject ON medical_info(subject_id)',
     'CREATE INDEX IF NOT EXISTS ix_batches_med_exp ON batches(medicine_id, expiry_date)',
     'CREATE INDEX IF NOT EXISTS ix_stock_batch ON stock_movements(batch_id)',
     'CREATE INDEX IF NOT EXISTS ix_stock_med ON stock_movements(medicine_id)',

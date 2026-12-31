@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
-import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/cart.dart';
@@ -171,12 +170,7 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
           ),
           Expanded(
             child: StreamBuilder<List<InvoiceSummary>>(
-              stream: s.sales.watchBetween(
-                from,
-                to,
-                query: _q.text,
-                withVoids: true,
-              ),
+              stream: s.sales.watchBetween(from, to, query: _q.text),
               builder: (context, snap) {
                 final list = snap.data
                     ?.where(
@@ -198,11 +192,6 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                   separatorBuilder: (_, _) => const Divider(height: 1),
                   itemBuilder: (_, i) {
                     final inv = list[i];
-                    // البحث يشمل كل الأيام، فالملغاة ملغاة بلا حساب يوم.
-                    final amount = searching
-                        ? (inv.voided ? const Money.zero() : inv.total)
-                        : inv.countedIn(from, to);
-                    final back = amount.isNegative;
                     final error = Theme.of(context).colorScheme.error;
                     return ListTile(
                       onTap: () => Navigator.of(context).push(
@@ -225,9 +214,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         children: [
                           Text(
                             [
-                              formatDateTime(
-                                back ? inv.voidedAt! : inv.invoice.createdAt,
-                              ).substring(searching ? 0 : 11),
+                              formatDateTime(inv.invoice.createdAt)
+                                  .substring(searching ? 0 : 11),
                               if (inv.customerName != null) inv.customerName!,
                               if (inv.invoice.note != null) inv.invoice.note!,
                               if (inv.sellerName != null)
@@ -243,13 +231,11 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(
-                            back ? amount.format() : inv.total.format(),
-                            textDirection: back ? TextDirection.ltr : null,
+                            inv.total.format(),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.bold,
-                              color: back ? error : null,
-                              decoration: amount.isZero && inv.voided
+                              decoration: inv.voided
                                   ? TextDecoration.lineThrough
                                   : null,
                             ),
@@ -264,10 +250,8 @@ class _SalesHistoryScreenState extends State<SalesHistoryScreen> {
                           ),
                           if (inv.voided)
                             Text(
-                              back
-                                  ? 'إلغاء فاتورة '
-                                        '${localDateOf(inv.invoice.createdAt)}'
-                                  : amount.isZero
+                              localDateOf(inv.voidedAt!) ==
+                                      localDateOf(inv.invoice.createdAt)
                                   ? 'ملغاة'
                                   : 'أُلغيت ${localDateOf(inv.voidedAt!)}',
                               style: TextStyle(color: error, fontSize: 12),

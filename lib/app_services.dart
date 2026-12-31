@@ -15,6 +15,7 @@ import 'data/repo/customers_repo.dart';
 import 'data/repo/employees_service.dart';
 import 'data/repo/expenses_service.dart';
 import 'data/repo/health_service.dart';
+import 'data/repo/medical_repo.dart';
 import 'data/repo/medicines_repo.dart';
 import 'data/repo/purchases_service.dart';
 import 'data/repo/sales_service.dart';
@@ -64,6 +65,7 @@ class AppServices {
 
   final AppDatabase db;
   late final medicines = MedicinesRepo(db);
+  late final medical = MedicalRepo(db);
   late final stock = StockService(db);
   late final health = HealthService(db);
   late final suppliers = SuppliersRepo(db);

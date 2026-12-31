@@ -38,8 +38,18 @@ String saleHiddenSql(String id) =>
     'OR EXISTS (SELECT 1 FROM audit_log h WHERE h.entity_id = $id '
     "AND h.action = '$saleDelete'))";
 
-/// دفعة [p] (أو عكسها) لفاتورة بيع مخفية، فلا تظهر في حركات الصندوق ولا في
-/// المحصّل. الدفعة وعكسها يُخفيان معًا، فالرصيد لا يتغير.
+/// فاتورة بيع لا تُحسب في مبيعات أي يوم: ملغاة لأي سبب، أو محذوفة.
+String saleVoidedSql(String id) =>
+    '(EXISTS (SELECT 1 FROM sales_invoice_voids h WHERE h.invoice_id = $id) '
+    'OR ${saleHiddenSql(id)})';
+
+/// دفعة [p] (أو عكسها) لفاتورة ملغاة، فلا تدخل في المحصّل من المبيعات. حركة
+/// النقد نفسها تبقى في الصندوق يوم دخوله ويوم رجوعه.
+String salePaymentVoidedSql(String p) =>
+    "($p.source_table = 'sales_invoices' AND ${saleVoidedSql('$p.source_id')})";
+
+/// دفعة [p] (أو عكسها) لفاتورة بيع مخفية، فلا تظهر في حركات الصندوق.
+/// الدفعة وعكسها يُخفيان معًا، فالرصيد لا يتغير.
 String salePaymentHiddenSql(String p) =>
     "($p.source_table = 'sales_invoices' AND ${saleHiddenSql('$p.source_id')})";
 

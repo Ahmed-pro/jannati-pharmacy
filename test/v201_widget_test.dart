@@ -292,7 +292,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('إلغاء فاتورة أمس: يظهر بيومه في الرئيسية وفواتير البيع', (
+  testWidgets('إلغاء فاتورة أمس: تخرج من يومها، واليوم لا ينقص', (
     tester,
   ) async {
     await phone(tester);
@@ -308,29 +308,22 @@ void main() {
     await tester.pumpWidget(host(HomeShell(user: user)));
     await go(tester);
     expect(find.text('1 فاتورة'), findsOneWidget);
-    expect(
-      find.textContaining('بعد طرح فواتير سابقة أُلغيت اليوم: '),
-      findsOneWidget,
-    );
+    expect(find.text(const Money(1000).format()), findsWidgets);
     await shot(tester, 'v201-home');
 
     await tester.pumpWidget(host(const SalesHistoryScreen()));
     await go(tester);
-    final minus = (-const Money(2000)).format();
-    expect(find.text('إلغاء فواتير سابقة (1)'), findsOneWidget);
     expect(find.text('فواتير ملغاة (غير محسوبة)'), findsOneWidget);
-    // في الملخص وفي القائمة نفس المبلغ.
-    expect(find.text(minus), findsNWidgets(2));
-    final yesterday = localDateOf(daysAgo(1));
-    expect(find.text('إلغاء فاتورة $yesterday'), findsOneWidget);
+    expect(find.text((-const Money(2000)).format()), findsNothing);
     expect(find.text('ملغاة'), findsOneWidget);
     await shot(tester, 'v201-sales-today');
 
     await tester.tap(find.byTooltip('اليوم السابق'));
     await go(tester);
     expect(find.text('أُلغيت ${todayLocal()}'), findsOneWidget);
-    expect(find.text(minus), findsNothing);
-    expect(find.text(const Money(2000).format()), findsWidgets);
+    // المبلغ مشطوب في القائمة، وإجمالي اليوم صفر.
+    expect(find.text(const Money(2000).format()), findsOneWidget);
+    expect(find.text(const Money(0).format()), findsWidgets);
     await shot(tester, 'v201-sales-yesterday');
     await close(tester);
   });

@@ -256,7 +256,7 @@ class CashboxService {
     final sales = await periodSales(db, fromMs, toMs);
     final cogs = await db
         .customSelect(
-          'SELECT COALESCE(SUM(x.sg * ${lineCostSql('l')}), 0) AS c '
+          'SELECT COALESCE(SUM(${lineCostSql('l')}), 0) AS c '
           'FROM ($periodSalesSql) x '
           'JOIN sales_invoice_lines l ON l.invoice_id = x.id',
           variables: range,
@@ -268,13 +268,14 @@ class CashboxService {
     final pays = await db
         .customSelect(
           "SELECT COALESCE(o.purpose, p.purpose) AS purpose, (p.method = 'cash') AS is_cash, "
+          '${salePaymentVoidedSql('p')} AS voided, '
           "SUM(CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END) AS net, "
           "SUM(CASE WHEN p.direction = 'in' THEN p.amount ELSE 0 END) AS gin, "
           "SUM(CASE WHEN p.direction = 'out' THEN p.amount ELSE 0 END) AS gout "
           'FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id '
           'WHERE p.created_at >= ? AND p.created_at < ? '
           'AND NOT ${salePaymentHiddenSql('p')} '
-          'GROUP BY 1, 2',
+          'GROUP BY 1, 2, 3',
           variables: range,
         )
         .get();
@@ -293,6 +294,8 @@ class CashboxService {
         cashIn += Money(r.read<int>('gin'));
         cashOut += Money(r.read<int>('gout'));
       }
+      // فاتورة أُلغيت: نقدها دخل الصندوق وخرج منه، لكنها ليست مبيعات.
+      if (r.read<bool>('voided')) continue;
       switch (purpose) {
         case 'sale':
           isCash ? saleCash += net : saleEl += net;

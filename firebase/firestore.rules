@@ -32,7 +32,8 @@ service cloud.firestore {
         }
 
         function masterTables() {
-          return ['suppliers', 'medicines', 'customers', 'expense_categories', 'employees'];
+          return ['suppliers', 'medicines', 'customers', 'expense_categories', 'employees',
+                  'substances', 'medical_info'];
         }
 
         function validRecord() {

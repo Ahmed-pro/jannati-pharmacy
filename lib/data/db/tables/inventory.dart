@@ -38,6 +38,15 @@ class Medicines extends Table with RecordColumns, MasterColumns {
   /// (أُضيف في نسخة الجداول 5).
   IntColumn get priceSetAt => integer().nullable()();
 
+  /// رمز التصنيف العلاجي، انظر core/categories.dart. null = لم يُصنّف
+  /// (أُضيف في نسخة الجداول 6).
+  TextColumn get category => text().nullable()();
+
+  /// الشكل الدوائي (DrugForm)، والمواد الفعالة بتراكيزها بصيغة JSON
+  /// (Ingredient). انظر core/medical.dart (أُضيفا في نسخة الجداول 6).
+  TextColumn get form => text().nullable()();
+  TextColumn get ingredients => text().nullable()();
+
   @override
   List<String> get customConstraints => [
     'CHECK (purchase_price >= 0)',

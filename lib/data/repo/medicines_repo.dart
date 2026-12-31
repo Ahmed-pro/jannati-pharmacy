@@ -4,6 +4,7 @@ import '../../core/clock.dart';
 import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../core/ids.dart';
+import '../../core/medical.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
@@ -28,6 +29,9 @@ class MedicineInput {
     required this.salePrice,
     this.minStock = 0,
     this.allowDiscount = true,
+    this.category,
+    this.form,
+    this.ingredients = const [],
   });
 
   final String tradeName;
@@ -43,6 +47,13 @@ class MedicineInput {
   final Money salePrice;
   final int minStock;
   final bool allowDiscount;
+
+  /// رمز التصنيف (core/categories.dart).
+  final String? category;
+
+  /// الشكل الدوائي والمواد الفعالة (core/medical.dart).
+  final DrugForm? form;
+  final List<Ingredient> ingredients;
 }
 
 extension MedicineSaleUnits on Medicine {
@@ -243,6 +254,9 @@ class MedicinesRepo {
               salePrice: i.salePrice.agorot,
               minStock: Value(i.minStock),
               allowDiscount: Value(i.allowDiscount),
+              category: Value(clean(i.category)),
+              form: Value(i.form?.name),
+              ingredients: Value(encodeIngredients(i.ingredients)),
             ),
           );
       await audit.log(
@@ -290,6 +304,9 @@ class MedicinesRepo {
           salePrice: Value(i.salePrice.agorot),
           minStock: Value(i.minStock),
           allowDiscount: Value(i.allowDiscount),
+          category: Value(clean(i.category)),
+          form: Value(i.form?.name),
+          ingredients: Value(encodeIngredients(i.ingredients)),
           priceSetAt: repriced ? Value(clock.nowMs()) : const Value.absent(),
         ),
       );
@@ -303,6 +320,14 @@ class MedicinesRepo {
             'sale_price': [before.salePrice, i.salePrice.agorot],
           if (before.purchasePrice != i.purchasePrice.agorot)
             'purchase_price': [before.purchasePrice, i.purchasePrice.agorot],
+          if (before.category != clean(i.category))
+            'category': [before.category, clean(i.category)],
+          if (before.form != i.form?.name) 'form': [before.form, i.form?.name],
+          if (before.ingredients != encodeIngredients(i.ingredients))
+            'ingredients': [
+              before.ingredients,
+              encodeIngredients(i.ingredients),
+            ],
         },
       );
     });
@@ -432,6 +457,68 @@ class MedicinesRepo {
     await _write(ctx, id, m.rev, MedicinesCompanion(unit: Value(unit)));
   }
 
+  /// التصنيف وتركيب الدواء فقط، من ملف التصنيف أو الاستيراد. null = بلا
+  /// تغيير. يعيد false إن لم يتغير شيء، فلا يُرفع الصنف بلا داعٍ.
+  Future<bool> classify(
+    SessionContext ctx,
+    String id, {
+    String? category,
+    String? scientificName,
+    DrugForm? form,
+    List<Ingredient>? ingredients,
+  }) async {
+    requirePermission(ctx, Permission.manageInventory);
+    final m = await get(id);
+    final cat = category ?? m.category;
+    final sci = clean(scientificName) ?? m.scientificName;
+    final shape = form?.name ?? m.form;
+    final made = ingredients == null
+        ? m.ingredients
+        : encodeIngredients(ingredients);
+    if (cat == m.category &&
+        sci == m.scientificName &&
+        shape == m.form &&
+        made == m.ingredients) {
+      return false;
+    }
+    await _write(
+      ctx,
+      id,
+      m.rev,
+      MedicinesCompanion(
+        category: Value(cat),
+        scientificName: Value(sci),
+        form: Value(shape),
+        ingredients: Value(made),
+      ),
+    );
+    await audit.log(
+      ctx,
+      'medicine_update',
+      entityTable: 'medicines',
+      entityId: id,
+      details: {
+        if (cat != m.category) 'category': [m.category, cat],
+        if (sci != m.scientificName) 'scientific_name': [m.scientificName, sci],
+        if (shape != m.form) 'form': [m.form, shape],
+        if (made != m.ingredients) 'ingredients': [m.ingredients, made],
+      },
+    );
+    return true;
+  }
+
+  /// التصنيفات المستعملة في الأدوية (وفيها ما كتبه المستخدم بنفسه).
+  Future<List<String>> usedCategories() async => [
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT DISTINCT category AS c FROM medicines '
+              'WHERE category IS NOT NULL ORDER BY category',
+            )
+            .get())
+      r.read<String>('c'),
+  ];
+
   Future<void> _write(
     SessionContext ctx,
     String id,
@@ -471,13 +558,14 @@ class MedicinesRepo {
     StockFilter filter = StockFilter.all,
     bool includeArchived = false,
     String? onlyId,
+    String? category,
     int nearExpiryDays = defaultNearExpiryDays,
     int limit = -1,
   }) {
     final today = todayLocal();
     final near = addDays(today, nearExpiryDays);
     final q = query.trim();
-    final words = SearchWords(q, first: 8);
+    final words = SearchWords(q, first: 9);
     // رقم الباركود يُبحث عنه وحده: «بنادول 500» لا تعني باركودًا فيه 500.
     final text = searchSql([
       'm.trade_name',
@@ -516,6 +604,8 @@ class MedicinesRepo {
       WHERE (?3 OR m.archived = 0)
         AND (?4 IS NOT NULL OR NOT ${medicineDeletedSql('m.id')})
         AND (?4 IS NULL OR m.id = ?4)
+        AND (?8 IS NULL OR IFNULL(m.category, '') = ?8
+             OR (?8 <> '' AND instr(m.category, ?8 || '/') = 1))
         AND (${words.where((like) => '$text $like')})
       GROUP BY m.id
       $having
@@ -531,6 +621,7 @@ class MedicinesRepo {
             Variable.withString(q),
             likeAnywhere(q),
             Variable.withInt(limit),
+            Variable<String>(category),
             ...words.variables,
           ],
           readsFrom: {db.medicines, db.batches, db.stockMovements, db.auditLog},
@@ -548,13 +639,17 @@ class MedicinesRepo {
         );
   }
 
+  /// [category] رمز رئيسي (بكل فروعه) أو فرعي، و[uncategorized] لما لم
+  /// يُصنّف بعد، وnull للكل.
   Stream<List<MedicineStock>> watchStock({
     String query = '',
     StockFilter filter = StockFilter.all,
     bool includeArchived = false,
+    String? category,
   }) => _stockQuery(
     query: query,
     filter: filter,
+    category: category,
     includeArchived: includeArchived,
   ).watch();
 

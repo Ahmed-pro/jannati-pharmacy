@@ -3,15 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 
 import '../../../app_services.dart';
+import '../../../core/categories.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
 import '../../../core/units.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
+import '../../../data/repo/medical_index.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../widgets/common.dart';
 import '../../widgets/stock_qty_dialog.dart';
+import '../medical/medicine_info_screen.dart';
 import 'medicine_form_screen.dart';
 
 class MedicineDetailScreen extends StatelessWidget {
@@ -86,6 +89,30 @@ class MedicineDetailScreen extends StatelessWidget {
                         const InfoRow('الحالة', 'مؤرشف', bold: true),
                       if (m.scientificName != null)
                         InfoRow('الاسم العلمي', m.scientificName!),
+                      if (m.drugForm case final f?)
+                        InfoRow('الشكل الدوائي', f.label),
+                      if (categoryLabel(m.category) case final c?)
+                        // الاسمان معًا طويلان: ينزلان لسطر ثانٍ بدل أن يُقصّا.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'التصنيف',
+                                style: TextStyle(fontSize: 15),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  c,
+                                  textAlign: TextAlign.end,
+                                  style: const TextStyle(fontSize: 15),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       if (m.unit != null) InfoRow('نوع الوحدة', m.unit!),
                       if (m.barcode != null) InfoRow('الباركود', m.barcode!),
                       if (m.manufacturer != null)
@@ -120,6 +147,20 @@ class MedicineDetailScreen extends StatelessWidget {
                         baseQtyLabel(m.minStock, m.unit, m.packUnits),
                       ),
                       InfoRow('الخصم', m.allowDiscount ? 'مسموح' : 'غير مسموح'),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                MedicineInfoScreen(medicineId: m.id),
+                          ),
+                        ),
+                        icon: const Icon(Icons.medical_information_outlined),
+                        label: const Text('المعلومات والبدائل وجرعة الطفل'),
+                      ),
                       if (manage) ...[
                         const SizedBox(height: 12),
                         FilledButton.icon(

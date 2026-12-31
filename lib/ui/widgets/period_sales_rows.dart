@@ -7,9 +7,4 @@ import 'common.dart';
 List<Widget> salesCountRows(PeriodSales s) => [
   InfoRow('عدد الفواتير', '${s.count}'),
   if (s.voided > 0) InfoRow('فواتير ملغاة (غير محسوبة)', '${s.voided}'),
-  if (s.earlierVoids > 0)
-    InfoRow(
-      'إلغاء فواتير سابقة (${s.earlierVoids})',
-      (-s.earlierVoided).format(),
-    ),
 ];
