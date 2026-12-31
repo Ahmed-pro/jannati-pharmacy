@@ -6,6 +6,7 @@ import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
 import 'cloud/cloud_link.dart';
 import 'data/repo/record_marks.dart';
+import 'core/dates.dart';
 import 'core/session.dart';
 import 'data/backup/backup_service.dart';
 import 'data/db/database.dart';
@@ -130,6 +131,22 @@ class AppScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(AppScope oldWidget) => services != oldWidget.services;
+}
+
+/// يوم الأرقام المعروضة. حين يتغير بعد منتصف الليل تُحسب الشاشات التي تسأل
+/// عنه من جديد، وتبقى نوافذها المفتوحة وما كُتب فيها.
+class TodayScope extends InheritedWidget {
+  const TodayScope({super.key, required this.today, required super.child});
+
+  /// بصيغة YYYY-MM-DD.
+  final String today;
+
+  static String of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TodayScope>()?.today ??
+      todayLocal();
+
+  @override
+  bool updateShouldNotify(TodayScope oldWidget) => today != oldWidget.today;
 }
 
 /// المستخدم الحالي والجهاز والصلاحية، متاح لكل الشاشات بعد تسجيل الدخول.

@@ -17,6 +17,7 @@ class EmployeesScreen extends StatelessWidget {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final t = Theme.of(context);
+    TodayScope.of(context); // الأجر الساري يُقرأ من جديد كل يوم.
     final payroll = can(ctx, Permission.managePayroll);
     final attendance = can(ctx, Permission.manageAttendance);
     if (!attendance && !payroll) {

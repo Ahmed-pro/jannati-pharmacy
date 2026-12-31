@@ -65,6 +65,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
+    TodayScope.of(context); // الصلاحية تُحسب من جديد كل يوم.
     return Scaffold(
       floatingActionButton: can(ctx, Permission.manageInventory)
           ? FloatingActionButton.extended(

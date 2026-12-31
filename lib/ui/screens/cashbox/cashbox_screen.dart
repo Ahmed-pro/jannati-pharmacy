@@ -21,9 +21,8 @@ enum Period {
   const Period(this.label);
   final String label;
 
-  /// [بداية، نهاية) بالملّي ثانية.
-  (int, int) range() {
-    final n = DateTime.now();
+  /// [بداية، نهاية) بالملّي ثانية، واليوم هو [n].
+  (int, int) range(DateTime n) {
     final (a, b) = switch (this) {
       Period.today => (
         DateTime(n.year, n.month, n.day),
@@ -104,7 +103,7 @@ class _CashboxScreenState extends State<CashboxScreen> {
         text: 'ليس لديك صلاحية عرض الصندوق',
       );
     }
-    final (from, to) = _period.range();
+    final (from, to) = _period.range(DateTime.parse(TodayScope.of(context)));
     final manage = can(ctx, Permission.manageCash);
     return ListView(
       padding: const EdgeInsets.all(16),

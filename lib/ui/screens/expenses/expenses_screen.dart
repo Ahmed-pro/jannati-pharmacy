@@ -21,7 +21,7 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   int _month = 0;
 
   (String, String) _range() {
-    final today = todayLocal();
+    final today = TodayScope.of(context);
     final start = _month == 0
         ? monthStart(today)
         : monthStart(addDays(monthStart(today), -1));

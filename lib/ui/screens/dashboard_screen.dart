@@ -14,17 +14,9 @@ import '../widgets/common.dart';
 import '../widgets/sync_status_card.dart';
 
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({
-    super.key,
-    required this.user,
-    required this.onOpen,
-    required this.day,
-  });
+  const DashboardScreen({super.key, required this.user, required this.onOpen});
 
   final AppUser user;
-
-  /// اليوم المعروض، يتغير بعد منتصف الليل.
-  final DateTime day;
   final void Function(Section, {StockFilter filter}) onOpen;
 
   @override
@@ -35,6 +27,7 @@ class DashboardScreen extends StatelessWidget {
     final tiles = Section.values
         .where((x) => x != Section.dashboard && sectionAllowed(x, ctx))
         .toList(growable: false);
+    final day = DateTime.parse(TodayScope.of(context));
     final (from, to) = dayRangeMs(day);
     final c = context.appColors;
     return ListView(

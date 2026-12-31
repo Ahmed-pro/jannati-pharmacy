@@ -17,6 +17,7 @@ import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/import/medicine_import.dart';
 import 'package:pharmaflow/data/import/xlsx.dart';
+import 'package:pharmaflow/data/repo/cashbox_service.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
 import 'package:pharmaflow/data/repo/stock_service.dart';
@@ -252,6 +253,42 @@ void main() {
     await tester.pump(const Duration(seconds: 12));
     await go(tester);
     expect(find.text('0 فاتورة'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('إيداع بدأ قبل منتصف الليل وانتهى بعده لا يضيع', (tester) async {
+    await phone(tester);
+    final clock = _DayClock();
+    final n = clock.now;
+    await tester.runAsync(() async => sell(await medicine('Panadol'), 3));
+    await tester.pumpWidget(host(HomeShell(user: user, clock: clock)));
+    await go(tester);
+    await tester.tap(find.byIcon(Icons.menu));
+    await go(tester);
+    await tester.tap(find.text('الصندوق').last);
+    await go(tester);
+    expect(find.text(const Money(3000).format()), findsWidgets);
+    await tester.tap(find.text('إيداع'));
+    await go(tester);
+    await tester.enterText(find.byType(TextFormField).first, '50');
+    // الجوال نام والنافذة مفتوحة، والمستخدم رجع اليوم الثاني.
+    clock.now = DateTime(n.year, n.month, n.day + 1, 8);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await go(tester);
+    expect(find.text('50'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'متابعة'));
+    await go(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'تأكيد'));
+    await go(tester);
+    expect(find.text('تم التسجيل'), findsOneWidget);
+    final cash = await tester.runAsync(
+      () => CashboxService(db).watchCashBalance().first,
+    );
+    expect(cash, const Money(8000));
+    // والشاشة صارت على اليوم الجديد: لا مبيعات فيه.
+    expect(find.text('عدد الفواتير'), findsOneWidget);
+    expect(find.text('0'), findsWidgets);
     await close(tester);
   });
 

@@ -95,22 +95,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   });
 
   Widget _body() => switch (_section) {
-    Section.dashboard => DashboardScreen(
-      user: widget.user,
-      onOpen: _open,
-      day: DateTime.parse(_today),
-    ),
+    Section.dashboard => DashboardScreen(user: widget.user, onOpen: _open),
     Section.sales => PosScreen(cart: _cart),
     Section.inventory => InventoryScreen(
-      key: ValueKey((_inventoryFilter, _today)),
+      key: ValueKey(_inventoryFilter),
       initialFilter: _inventoryFilter,
     ),
     Section.purchases => const PurchasesScreen(),
     Section.suppliers => const SuppliersScreen(),
     Section.customers => const CustomersScreen(),
-    Section.cashbox => CashboxScreen(key: ValueKey(_today)),
-    Section.expenses => ExpensesScreen(key: ValueKey(_today)),
-    Section.employees => EmployeesScreen(key: ValueKey(_today)),
+    Section.cashbox => const CashboxScreen(),
+    Section.expenses => const ExpensesScreen(),
+    Section.employees => const EmployeesScreen(),
     Section.reports => const ReportsScreen(),
     Section.settings => SettingsScreen(user: widget.user),
   };
@@ -168,7 +164,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           children: [
             if (AppScope.of(context).license case final l?)
               LicenseBanner(service: l, demo: AppScope.of(context).isDemo),
-            Expanded(child: _body()),
+            Expanded(
+              child: TodayScope(today: _today, child: _body()),
+            ),
           ],
         ),
       ),
