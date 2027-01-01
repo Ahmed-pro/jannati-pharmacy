@@ -8,6 +8,7 @@ import 'package:pharmaflow/data/repo/purchases_service.dart';
 import 'package:pharmaflow/data/repo/sales_service.dart';
 import 'package:pharmaflow/data/repo/suppliers_repo.dart';
 import 'package:pharmaflow/sync/remote_store.dart';
+import 'package:pharmaflow/sync/conflict_diff.dart';
 import 'package:pharmaflow/sync/sync_engine.dart';
 import 'package:pharmaflow/sync/sync_pull.dart';
 
@@ -375,6 +376,10 @@ void main() {
       b.env.db.syncConflicts,
     )..where((t) => t.resolvedAt.isNull())).get();
     expect(conflicts, hasLength(1));
+    // ما يُعرض للاختيار: اسم الدواء، والسعر هنا وهناك فقط.
+    final diff = await conflictDiff(b.env.db, conflicts.single);
+    expect(diff.name, (await b.env.meds.get(med)).tradeName);
+    expect(diff.fields, [(label: 'سعر البيع', here: '12 ₪', there: '11 ₪')]);
 
     await b.engine.puller.resolveMasterConflict(
       b.env.ctx,

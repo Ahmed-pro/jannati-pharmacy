@@ -6,15 +6,12 @@ import '../data/db/database.dart';
 
 /// طريقة الطباعة على هذا الجهاز.
 enum PrinterKind {
-  system('طباعة النظام / PDF', 'أي طابعة يدعمها Android، أو حفظ PDF'),
+  system('طابعة عادية أو ملف PDF', 'من قائمة الطباعة في الجوال'),
   bluetooth(
-    'طابعة حرارية Bluetooth',
-    'تُقرن الطابعة من إعدادات Bluetooth أولًا',
+    'طابعة فواتير Bluetooth',
+    'اربطها بالجوال أولًا من إعدادات Bluetooth',
   ),
-  network(
-    'طابعة حرارية Wi-Fi / شبكة',
-    'عنوان IP الطابعة والمنفذ (غالبًا 9100)',
-  );
+  network('طابعة فواتير Wi-Fi', 'على نفس شبكة الجوال، بعنوان IP');
 
   const PrinterKind(this.label, this.hint);
   final String label;

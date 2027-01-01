@@ -37,7 +37,7 @@ class SyncAlerts extends StatelessWidget {
               AttentionRow(
                 icon: Icons.warning_amber_rounded,
                 tint: Tint.bad,
-                text: 'تعارض بين جهازين يحتاج مراجعتك: ${c.conflicts}',
+                text: 'تعديل على جهازين يحتاج مراجعتك: ${c.conflicts}',
                 onTap: open,
               ),
             if (offline && c.pending > 0)

@@ -16,7 +16,7 @@ const brandEmblemAsset = 'assets/brand/jannati_emblem.png';
 const brandLogoAsset = 'assets/brand/jannati_logo.png';
 
 /// شعار «جنتي» على بطاقة بيضاء، ليبقى بألوانه الأصلية في الوضعين
-/// الفاتح والليلي وفوق التدرج الأزرق.
+/// الفاتح والليلي.
 class BrandLogo extends StatelessWidget {
   const BrandLogo({super.key, this.size = 96, this.full = false});
   final double size;
@@ -47,41 +47,6 @@ class BrandLogo extends StatelessWidget {
         filterQuality: FilterQuality.medium,
         semanticLabel: 'شعار $brandName',
       ),
-    );
-  }
-}
-
-/// الشعار الكامل مع اسم الصيدلية تحته.
-class BrandHeader extends StatelessWidget {
-  const BrandHeader({super.key, this.size = 168, this.subtitle});
-  final double size;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        BrandLogo(size: size, full: true),
-        const SizedBox(height: 16),
-        Text(
-          brandName,
-          textAlign: TextAlign.center,
-          style: t.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: t.colorScheme.primary,
-          ),
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            subtitle!,
-            textAlign: TextAlign.center,
-            style: t.textTheme.titleMedium,
-          ),
-        ],
-      ],
     );
   }
 }

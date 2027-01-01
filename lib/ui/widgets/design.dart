@@ -1057,6 +1057,8 @@ class QtyStepper extends StatelessWidget {
 }
 
 /// سطر يُختار داخل نافذة: سطح خفيف بزوايا، واسم، وقيمة في آخره.
+///
+/// [selected] لاختيار واحد من عدة أسطر له شرح: علامة في أوله، والمختار مظلل.
 class SheetOption extends StatelessWidget {
   const SheetOption({
     super.key,
@@ -1066,7 +1068,9 @@ class SheetOption extends StatelessWidget {
     this.icon,
     this.onTap,
     this.enabled = true,
+    this.selected,
   });
+  final bool? selected;
   final String title;
   final String? subtitle;
   final String? trailing;
@@ -1078,16 +1082,29 @@ class SheetOption extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Material(
-      color: context.colors.surfaceContainerLow,
+      color: selected == true
+          ? tintColors(context, Tint.info).soft
+          : context.colors.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: context.colors.outlineVariant),
+        side: BorderSide(
+          color: selected == true
+              ? context.colors.primary
+              : context.colors.outlineVariant,
+        ),
       ),
       child: ListTile(
         enabled: enabled,
+        selected: selected ?? false,
         minTileHeight: 58,
-        leading: icon == null ? null : Icon(icon),
+        leading: switch (selected) {
+          null => icon == null ? null : Icon(icon),
+          final on => Icon(
+            on ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+            color: on ? context.colors.primary : null,
+          ),
+        },
         title: Text(bidi(title)),
         subtitle: subtitle == null ? null : Text(subtitle!),
         trailing: trailing == null

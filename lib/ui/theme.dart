@@ -488,39 +488,3 @@ class ThemeController extends ValueNotifier<ThemeMode> {
     await _db?.setSetting(_key, mode.name);
   }
 }
-
-/// اختيار الوضع: تلقائي / فاتح / ليلي.
-class ThemeModeTile extends StatelessWidget {
-  const ThemeModeTile({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<ThemeMode>(
-      valueListenable: ThemeController.instance,
-      builder: (context, mode, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('المظهر', style: context.texts.bodyLarge),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<ThemeMode>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: ThemeMode.system, label: Text('تلقائي')),
-                  ButtonSegment(value: ThemeMode.light, label: Text('فاتح')),
-                  ButtonSegment(value: ThemeMode.dark, label: Text('ليلي')),
-                ],
-                selected: {mode},
-                onSelectionChanged: (v) =>
-                    ThemeController.instance.set(v.first),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}

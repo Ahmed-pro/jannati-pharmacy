@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
 import '../../cloud/cloud_link.dart';
-import '../../sync/sync_runner.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
+import 'sync_queue_screen.dart';
 
 /// ربط أجهزة الصيدلية ببعضها: الدخول بحساب الصيدلية، أو حالة الربط.
 class CloudLinkScreen extends StatefulWidget {
@@ -17,6 +18,7 @@ class _CloudLinkScreenState extends State<CloudLinkScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _hide = true;
 
   @override
   void dispose() {
@@ -35,7 +37,7 @@ class _CloudLinkScreenState extends State<CloudLinkScreen> {
       'الصيدلية مربوطة من جهاز آخر',
       'ستنزل بيانات الصيدلية إلى هذا الجهاز وتحل محل الموجود عليه، ومنه '
           'حسابات الدخول.\n\n'
-          'إذا على هذا الجهاز بيانات ليست على الجهاز الأول، اضغط إلغاء، وصدّر '
+          'إذا على هذا الجهاز بيانات ليست على الجهاز الأول، اضغط إلغاء، وأرسل '
           'منه نسخة احتياطية، وارفعها على الجهاز الأول باختيار «تحديث بياناتي»، '
           'ثم ارجع واربط.\n\n'
           'تُحفظ نسخة احتياطية من هذا الجهاز قبل الربط.',
@@ -102,80 +104,77 @@ class _CloudLinkScreenState extends State<CloudLinkScreen> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final cloud = s.cloud!;
-    final t = Theme.of(context);
     final form = !cloud.isLinked || cloud.needsSignIn;
     return Scaffold(
-      appBar: AppBar(title: const Text('ربط الأجهزة')),
+      appBar: const BoxBar(title: 'ربط الأجهزة'),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: pagePadding(context, top: 14),
         children: [
-          Text(
-            !cloud.isLinked
-                ? 'اربط كل أجهزة الصيدلية بنفس الحساب، فيرى كل جهاز بيع ومخزون '
-                      'الأجهزة الأخرى. ابدأ بالجهاز الذي عليه البيانات.'
-                : cloud.needsSignIn
-                ? 'انتهى الربط على هذا الجهاز. بياناته محفوظة عليه. أدخل حساب '
-                      'الصيدلية ليكمل.'
-                : 'هذا الجهاز مربوط. البيع يعمل دون إنترنت، وتنتقل العمليات بين '
-                      'الأجهزة خلال دقيقة تقريبًا من وجود الإنترنت.',
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 14),
+            child: Text(
+              !cloud.isLinked
+                  ? 'اربط كل أجهزة الصيدلية بنفس الحساب، فيرى كل جهاز بيع وكميات '
+                        'الأجهزة الأخرى. ابدأ بالجهاز الذي عليه البيانات.'
+                  : cloud.needsSignIn
+                  ? 'انتهى الربط على هذا الجهاز، وبياناته محفوظة عليه. اكتب حساب '
+                        'الصيدلية ليكمل.'
+                  : 'هذا الجهاز مربوط. البيع يعمل دون إنترنت، وتنتقل العمليات بين '
+                        'الأجهزة خلال دقيقة تقريبًا من وجود الإنترنت.',
+            ),
           ),
-          const SizedBox(height: 16),
-          if (form) ...[
-            TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.right,
-              decoration: const InputDecoration(
-                labelText: 'بريد حساب الصيدلية',
-                prefixIcon: Icon(Icons.email_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.right,
-              decoration: const InputDecoration(
-                labelText: 'كلمة مرور حساب الصيدلية',
-                prefixIcon: Icon(Icons.lock_outline),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'هذا الحساب للربط فقط. الموظفون يدخلون بأسمائهم كالعادة.',
-              style: t.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _busy ? null : _link,
-              icon: const Icon(Icons.link),
-              label: const Text('ربط هذا الجهاز'),
-            ),
-            if (_busy)
-              const Padding(
-                padding: EdgeInsets.all(12),
-                child: LinearProgressIndicator(),
-              ),
-          ] else if (s.syncRunner case final runner?)
-            ValueListenableBuilder<SyncRunnerState>(
-              valueListenable: runner.state,
-              builder: (context, rs, _) => FilledButton.icon(
-                onPressed: rs.running
-                    ? null
-                    : () => runner.syncNow(force: true),
-                icon: const Icon(Icons.sync),
-                label: Text(rs.running ? 'جارٍ المزامنة…' : 'مزامنة الآن'),
-              ),
-            ),
+          if (form)
+            Shelf(
+              margin: EdgeInsets.zero,
+              divided: false,
+              padding: const EdgeInsets.all(16),
+              children: [
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
+                  decoration: const InputDecoration(
+                    labelText: 'بريد حساب الصيدلية',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _password,
+                  obscureText: _hide,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
+                  decoration: InputDecoration(
+                    labelText: 'كلمة مرور حساب الصيدلية',
+                    suffixIcon: IconButton(
+                      tooltip: _hide ? 'إظهار' : 'إخفاء',
+                      icon: Icon(
+                        _hide
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                      ),
+                      onPressed: () => setState(() => _hide = !_hide),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'هذا الحساب للربط فقط. الموظفون يدخلون بأسمائهم كالعادة.',
+                  style: context.texts.bodySmall,
+                ),
+                const SizedBox(height: 16),
+                SaveButton(
+                  label: 'ربط هذا الجهاز',
+                  busy: _busy,
+                  onPressed: _link,
+                ),
+              ],
+            )
+          else if (s.syncRunner != null)
+            const SyncStatusShelf(),
           if (cloud.isLinked) ...[
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _unlink,
-              icon: const Icon(Icons.link_off),
-              label: const Text('فصل هذا الجهاز'),
-            ),
+            DangerButton('فصل هذا الجهاز', onPressed: _busy ? null : _unlink),
           ],
         ],
       ),

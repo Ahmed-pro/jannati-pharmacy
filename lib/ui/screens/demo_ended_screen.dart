@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/demo_build.dart';
-import '../widgets/brand.dart';
+import '../theme.dart';
+import '../widgets/design.dart';
+import '../widgets/entry_page.dart';
 
 /// تغطي كل شاشات نسخة العرض بعد انتهاء مدتها.
 class DemoEndedScreen extends StatelessWidget {
@@ -9,46 +11,31 @@ class DemoEndedScreen extends StatelessWidget {
   final String contact;
 
   @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context).textTheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const BrandHeader(size: 140),
-                const SizedBox(height: 24),
-                Text(
-                  'انتهت الفترة التجريبية',
-                  textAlign: TextAlign.center,
-                  style: t.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'أعجبك البرنامج؟ تواصل معنا لتحصل على نسخة كاملة '
-                  'باسم صيدليتك وشعارها.',
-                  textAlign: TextAlign.center,
-                ),
-                if (contact.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    contact,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.right,
-                    style: t.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                const DeveloperCredit(),
-              ],
-            ),
+  Widget build(BuildContext context) => EntryPage(
+    title: 'انتهت الفترة التجريبية',
+    children: [
+      Shelf(
+        margin: EdgeInsets.zero,
+        divided: false,
+        padding: const EdgeInsets.all(20),
+        children: [
+          const Text(
+            'أعجبك البرنامج؟ تواصل معنا لتحصل على نسخة كاملة باسم صيدليتك '
+            'وشعارها.',
           ),
-        ),
+          if (contact.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            // فوق كل الشاشات، فلا طبقة لتحديد النص هنا.
+            Text(
+              contact,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              style: context.texts.headlineMedium,
+            ),
+          ],
+        ],
       ),
-    );
-  }
+      const SizedBox(height: 8),
+    ],
+  );
 }

@@ -27,12 +27,12 @@ String _sqliteMessage(String m) {
     return 'لا يمكن تعديل أو حذف سجل مالي أو مخزني. استخدم زر الإلغاء أو الحذف';
   }
   if (m.contains('ARCHIVE_INSTEAD_OF_DELETE')) {
-    return 'لا يمكن الحذف. استخدم الأرشفة';
+    return 'لا يمكن الحذف، ويمكن الإخفاء بدلًا منه';
   }
   if (m.contains('REV_MUST_INCREMENT')) {
     return 'تم تعديل هذه البيانات من مكان آخر. أعد فتح الشاشة وحاول مجددًا';
   }
-  if (m.contains('REVERSAL_MISMATCH')) return 'قيد العكس لا يطابق القيد الأصلي';
+  if (m.contains('REVERSAL_MISMATCH')) return 'الحذف لا يطابق الحركة الأصلية';
   if (m.contains('BARCODE_TAKEN') ||
       (m.contains('UNIQUE') && m.contains('barcode'))) {
     return 'هذا الباركود مستخدم لدواء آخر';

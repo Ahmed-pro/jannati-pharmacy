@@ -665,7 +665,9 @@ class EmployeesService {
     final t = at ?? clock.nowMs();
     return db.transaction(() async {
       final e = await get(employeeId);
-      if (e.archived) throw const BusinessException('الموظف مؤرشف');
+      if (e.archived) {
+        throw const BusinessException('هذا الموظف مخفي. أظهره أولًا');
+      }
       final all = await shifts(employeeId);
       if (all.isNotEmpty && all.last.open) {
         throw const BusinessException(
