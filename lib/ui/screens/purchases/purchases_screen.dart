@@ -115,9 +115,7 @@ class PurchaseTile extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
-    trailing: Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.end,
+    trailing: RowEnd(
       children: [
         Text(
           p.total.format(),

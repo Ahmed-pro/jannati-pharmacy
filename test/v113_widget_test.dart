@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
@@ -20,6 +19,7 @@ import 'package:pharmaflow/ui/screens/inventory/medicine_form_screen.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: فحص الأرباح، وصنف كامل بكميته من شاشة واحدة.
 void main() {
@@ -32,33 +32,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('شاشات 1.13', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final shots = Platform.environment['SHOTS'];
     Future<void> shot(String name) async {
       expect(tester.takeException(), isNull, reason: name);
@@ -142,11 +121,11 @@ void main() {
 
     await push(const HealthScreen());
     expect(find.text('كميات تكلفتها غلط (1)'), findsOneWidget);
-    expect(find.text('الربح المسجل سيزيد 27 ₪'), findsOneWidget);
+    expect(find.text('الربح المسجل يزيد 27 ₪ بعد التصحيح'), findsOneWidget);
     await shot('v113_health');
     await tap(find.text('صحّح الكل'));
-    await tap(find.widgetWithText(FilledButton, 'صحّح'));
-    expect(find.textContaining('كل شيء سليم'), findsOneWidget);
+    await tap(find.text('صحّح الكل').last);
+    expect(find.text('كل شيء سليم'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     nav.pop();
     await go(tester);
@@ -155,7 +134,7 @@ void main() {
 
     // صنف جديد بكل شيء من شاشة واحدة.
     await push(const MedicineFormScreen());
-    await tester.enterText(field('الاسم التجاري *'), 'Crestor');
+    await tester.enterText(field('اسم الدواء *'), 'Crestor');
     await tester.enterText(field('شراء العلبة *'), '28');
     await tester.enterText(field('بيع العلبة *'), '56');
     await tester.enterText(field('كم شريط بالعلبة؟'), '2');
@@ -165,12 +144,12 @@ void main() {
     // ناقص الصلاحية: لا يُحفظ.
     await tester.enterText(find.byKey(const ValueKey('qty-علبة')), '3');
     await tester.enterText(find.byKey(const ValueKey('qty-حبة')), '5');
-    await tap(find.widgetWithText(FilledButton, 'حفظ'));
-    expect(find.text('مثال: 03/2027'), findsOneWidget);
-    await tester.enterText(field('الصلاحية'), '03/2099');
+    await tap(find.widgetWithText(FilledButton, 'إضافة الدواء'));
+    expect(find.text('شهر وسنة، مثل 03/2028'), findsOneWidget);
+    await tester.enterText(field('الصلاحية *'), '03/2099');
     await go(tester);
     await shot('v113_new');
-    await tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tap(find.widgetWithText(FilledButton, 'إضافة الدواء'));
     final made = (await tester.runAsync(() => meds.searchStock('Crestor')))!
         .single;
     expect(made.totalQty, 89);
@@ -181,16 +160,7 @@ void main() {
     late Medicine card;
     await tester.runAsync(() async => card = await meds.get(med));
     await push(MedicineFormScreen(existing: card));
-    await tap(
-      find.ancestor(
-        of: find.textContaining('نوع الوحدة'),
-        matching: find.byType(DropdownButtonFormField<String?>),
-      ),
-    );
-    await tester.drag(find.text('حبة').last, const Offset(0, 150));
-    await go(tester);
-    await tester.tap(find.text('شريط').last);
-    await go(tester);
+    await tap(find.widgetWithText(ChoiceChip, 'شريط'));
     await tester.enterText(field('شراء الشريط *'), '10');
     await tester.enterText(field('بيع الشريط *'), '17');
     await tester.enterText(field('كم حبة بالشريط؟'), '10');
@@ -199,10 +169,8 @@ void main() {
     await tester.enterText(find.byKey(const ValueKey('qty-شريط')), '4');
     await tester.enterText(find.byKey(const ValueKey('qty-حبة')), '7');
     await go(tester);
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'حفظ'));
-    await go(tester);
     await shot('v113_strip');
-    await tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tap(find.widgetWithText(FilledButton, 'حفظ التعديل'));
     final st = (await tester.runAsync(() => meds.stockOf(med)))!;
     expect(st.totalQty, 47);
     expect(st.medicine.unit, 'حبة');
@@ -211,12 +179,12 @@ void main() {
 
     // حذف الصنف.
     await push(MedicineDetailScreen(medicineId: med));
-    await tap(find.byType(PopupMenuButton<String>));
-    await tap(find.text('حذف الصنف نهائيًا'));
+    await tap(find.byTooltip('المزيد'));
+    await tap(find.text('حذف الدواء نهائيًا'));
     await shot('v113_delete');
-    await tap(find.widgetWithText(FilledButton, 'حذف'));
+    await tap(find.widgetWithText(FilledButton, 'حذف نهائيًا'));
     expect(await tester.runAsync(() => meds.searchStock('Augmentin')), isEmpty);
-    await push(const Scaffold(body: InventoryScreen()));
+    await push(const InventoryScreen());
     expect(find.text('Augmentin'), findsNothing);
     expect(find.text('Crestor'), findsOneWidget);
     await shot('v113_inventory');

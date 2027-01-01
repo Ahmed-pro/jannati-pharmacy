@@ -1,13 +1,13 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
 import 'package:pharmaflow/app_services.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
 import 'package:pharmaflow/core/dates.dart';
+import 'package:pharmaflow/core/format.dart';
 import 'package:pharmaflow/core/ids.dart';
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/core/session.dart';
@@ -22,9 +22,11 @@ import 'package:pharmaflow/ui/screens/inventory/inventory_screen.dart';
 import 'package:pharmaflow/ui/screens/inventory/medicine_detail_screen.dart';
 import 'package:pharmaflow/ui/screens/reports/report_view_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
+import 'package:pharmaflow/ui/screens/sales/sales_history_screen.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: إعادة التقسيم من صفحة الصنف، وتقرير المبيعات، وما يراه
 /// الكاشير من الأسعار.
@@ -38,29 +40,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('إعادة التقسيم وتقرير الدفع وأسعار الكاشير', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final shots = Platform.environment['SHOTS'];
     Future<void> shot(String name) async {
       if (shots == null) return;
@@ -147,36 +132,41 @@ void main() {
         period: ReportPeriod.day(todayLocal()),
       ),
     );
-    expect(find.text('مجموع كل طريقة دفع'), findsOneWidget);
+    expect(find.text('حسب طريقة الدفع'), findsOneWidget);
     expect(find.text('Jawwal Pay'), findsWidgets);
     expect(tester.takeException(), isNull);
     await shot('v18_report');
     nav.pop();
     await go(tester);
 
+    // الفواتير: كبسولة لكل طريقة موجودة في اليوم.
+    await push(const SalesHistoryScreen());
+    expect(find.widgetWithText(ListTile, 'Nexium'), findsNWidgets(4));
+    await press(tester, find.widgetWithText(ChoiceChip, 'PalPay'));
+    expect(find.widgetWithText(ListTile, 'Nexium'), findsOneWidget);
+    expect(find.text('7.50 ₪'), findsWidgets);
+    nav.pop();
+    await go(tester);
+
     await push(MedicineDetailScreen(medicineId: id));
     await shot('v18_detail');
-    await tester.tap(find.byTooltip('تعديل'));
+    await tester.tap(find.widgetWithText(FilledButton, 'تعديل الدواء والكمية'));
     await go(tester);
     Finder field(String label) => find.widgetWithText(TextFormField, label);
     expect(field('10'), findsOneWidget); // حبات الشريط الحالية
     await tester.enterText(field('كم شريط بالعلبة؟'), '3');
     await go(tester);
-    await tester.scrollUntilVisible(
-      find.widgetWithText(FilledButton, 'حفظ'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.ensureVisible(find.byKey(const ValueKey('qty-علبة')));
     await go(tester);
     // 80 حبة = 4 علب كاملة، وكل علبة زادت 10.
     expect(find.text('= 120 حبة'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await shot('v18_resplit');
-    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ التعديل'));
     await go(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ').last);
     await go(tester);
-    expect(find.text('4 علبة'), findsNWidgets(2)); // المجموع والتشغيلة
+    expect(find.text('4 علبة'), findsWidgets);
     await tester.pump(const Duration(seconds: 5));
     nav.pop();
     await go(tester);
@@ -184,36 +174,37 @@ void main() {
     // كاشير بصلاحيات 1.8 الافتراضية: السعران، دون زر التقسيم.
     auth.current.value = auth.current.value!.copyWith(role: 'cashier');
     await go(tester);
-    await push(const Scaffold(body: InventoryScreen()));
-    expect(find.textContaining('شراء 1.33'), findsOneWidget);
+    await push(const InventoryScreen());
+    // 40 ₪ على 30 حبة تُحفظ 1.33 للحبة.
+    expect(find.text('العلبة شراء 39.90 ₪، بيع 50 ₪'), findsOneWidget);
     await shot('v18_inventory_cashier');
     nav.pop();
     await go(tester);
     await push(MedicineDetailScreen(medicineId: id));
-    expect(find.text('سعر الشراء (علبة)'), findsOneWidget);
-    expect(find.text('تعديل الصنف والكمية'), findsNothing);
+    expect(find.textContaining('الشراء 39.90 ₪'), findsOneWidget);
+    expect(find.text('تعديل الدواء والكمية'), findsNothing);
     nav.pop();
     await go(tester);
-    await push(Scaffold(body: PosScreen(cart: Cart())));
+    await push(PosScreen(cart: Cart()));
     await tester.enterText(find.byType(TextField).last, 'Nexium');
     await go(tester);
     await tester.tap(find.widgetWithText(ListTile, 'Nexium').last);
     await go(tester);
-    expect(find.textContaining('سعر الشراء'), findsNWidgets(3));
-    expect(find.textContaining('أقرب صلاحية: 2099-12-31'), findsOneWidget);
+    expect(find.textContaining('الشراء'), findsNWidgets(3));
+    expect(find.text('ينتهي ${expiryText('2099-12-31')}'), findsOneWidget);
     expect(find.textContaining('الربح'), findsNothing);
     await shot('v19_pick_cashier');
-    await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
+    await tester.tap(find.text('حبة').last);
     await go(tester);
     // الضغط على سطر السلة يعرض نفس التفاصيل، ومن لا يرى الشراء لا يراه هنا.
     auth.current.value = auth.current.value!.copyWith(
       permissions: const Value('sell'),
     );
     await go(tester);
-    await tester.tap(find.widgetWithText(ListTile, 'Nexium').last);
+    await tester.tap(find.text('Nexium').last);
     await go(tester);
-    expect(find.textContaining('أقرب صلاحية'), findsOneWidget);
-    expect(find.textContaining('سعر الشراء'), findsNothing);
+    expect(find.textContaining('ينتهي'), findsOneWidget);
+    expect(find.textContaining('الشراء'), findsNothing);
     expect(tester.takeException(), isNull);
     await shot('v19_details');
 

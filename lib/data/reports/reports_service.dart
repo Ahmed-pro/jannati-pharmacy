@@ -232,7 +232,7 @@ class ReportsService {
         i.customerName ?? '—',
         methodLabel(i.invoice.paymentMethod),
         amountCell(i.counted),
-        i.voided ? 'ملغاة (${amountCell(i.total)})' : 'مرحّلة',
+        i.voided ? 'ملغاة (${amountCell(i.total)})' : 'مكتملة',
       ];
     }
 
@@ -1386,7 +1386,7 @@ class ReportsService {
           title: 'الموظفون',
           columns: const [
             ReportColumn('الموظف', flex: 4),
-            ReportColumn('الأجر الحالي', flex: 3),
+            ReportColumn('الراتب', flex: 3),
             ReportColumn('راتب ₪', numeric: true, flex: 3),
             ReportColumn('مكافأة ₪', numeric: true, flex: 3),
             ReportColumn('خصم ₪', numeric: true, flex: 3),

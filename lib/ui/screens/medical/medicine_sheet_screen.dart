@@ -676,8 +676,7 @@ class _MedicineSheetScreenState extends State<MedicineSheetScreen> {
     divided: false,
     padding: const EdgeInsets.all(14),
     children: [
-      Wrap(
-        spacing: 8,
+      ChipWrap(
         children: [
           for (final e in [..._typed, ...commonSideEffects])
             if (edit || _effects.contains(e))

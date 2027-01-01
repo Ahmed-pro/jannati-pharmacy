@@ -102,8 +102,7 @@ class _CategoryPageState extends State<_CategoryPage> {
           divided: false,
           padding: const EdgeInsets.all(12),
           children: [
-            Wrap(
-              spacing: 8,
+            ChipWrap(
               children: [
                 _chip(
                   widget.filter ? 'كلها' : 'عام',
@@ -144,8 +143,7 @@ class _CategoryPageState extends State<_CategoryPage> {
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               children: [
                 if (q.isEmpty)
-                  Wrap(
-                    spacing: 8,
+                  ChipWrap(
                     children: [
                       if (widget.filter)
                         _chip(

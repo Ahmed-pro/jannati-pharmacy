@@ -187,24 +187,55 @@ class BoxBar extends StatelessWidget implements PreferredSizeWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              bidi(title),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: entity
-                  ? t.titleLarge?.copyWith(
-                      fontFamily: textFont,
-                      fontSize: 20,
-                      height: 1.4,
-                    )
-                  : t.titleLarge,
-            ),
+            if (entity)
+              _EntityTitle(bidi(title))
+            else
+              Text(
+                bidi(title),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.titleLarge,
+              ),
             if (strength != null) ...[const SizedBox(height: 4), strength!],
           ],
         ),
       ),
       actions: actions,
       bottom: bottom,
+    );
+  }
+}
+
+/// اسم دواء أو شخص في العنوان. الطويل يظهر كاملًا على سطرين أصغر، لأن آخره
+/// (التركيز والعدد) هو ما يفرّقه عن غيره.
+class _EntityTitle extends StatelessWidget {
+  const _EntityTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.texts.titleLarge!.copyWith(
+      fontFamily: textFont,
+      fontSize: 20,
+      height: 1.4,
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final line = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        )..layout(maxWidth: box.maxWidth);
+        final fits = !line.didExceedMaxLines;
+        line.dispose();
+        return Text(
+          text,
+          maxLines: fits ? 1 : 2,
+          overflow: TextOverflow.ellipsis,
+          style: fits ? style : style.copyWith(fontSize: 15.5, height: 1.25),
+        );
+      },
     );
   }
 }
@@ -605,9 +636,12 @@ class MeterLegend extends StatelessWidget {
     final t = context.texts;
     return LayoutBuilder(
       builder: (context, box) {
-        // عمودان إن اتسع المكان.
-        final two = parts.length > 1 && box.maxWidth > 300;
+        // عمودان إن اتسع المكان للاسم والمبلغ كاملين.
         const gap = 20.0;
+        final two =
+            parts.length > 1 &&
+            (box.maxWidth - gap) / 2 >
+                14 * MediaQuery.textScalerOf(context).scale(10);
         final w = two ? (box.maxWidth - gap) / 2 : box.maxWidth;
         return Wrap(
           spacing: gap,
@@ -734,6 +768,24 @@ class Tag extends StatelessWidget {
       ),
     );
   }
+}
+
+/// سطران آخر صف القائمة، كالمبلغ والرصيد تحته. ListTile يحد ارتفاع آخره،
+/// فيصغر السطران قليلًا مع خط الجوال الكبير بدل أن يُقصا.
+class RowEnd extends StatelessWidget {
+  const RowEnd({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: AlignmentDirectional.centerEnd,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: children,
+    ),
+  );
 }
 
 /// سطر "عنوان: قيمة".
@@ -1430,6 +1482,51 @@ Future<T?> showSheet<T>(
   ),
 );
 
+/// كبسولات اختيار متجاورة. مسافة الصفوف من مساحة لمس الكبسولة (48)، وتزيد
+/// مع خط الجوال الكبير لأن الكبسولة تملأ مساحتها.
+class ChipWrap extends StatelessWidget {
+  const ChipWrap({super.key, required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    runSpacing: ((MediaQuery.textScalerOf(context).scale(10) - 10) * 2).clamp(
+      0,
+      10,
+    ),
+    children: children,
+  );
+}
+
+/// خانتان جنب بعض، وتحت بعض حين يضيق المكان عن اسميهما (جوال صغير أو خط
+/// كبير). [need] أقل عرض يكفي الخانة الواحدة.
+class FieldPair extends StatelessWidget {
+  const FieldPair(this.first, this.second, {super.key, this.need = 112});
+  final Widget first;
+  final Widget second;
+  final double need;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) =>
+        (box.maxWidth - 10) / 2 <
+            need * MediaQuery.textScalerOf(context).scale(10) / 10
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [first, const SizedBox(height: 12), second],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: first),
+              const SizedBox(width: 10),
+              Expanded(child: second),
+            ],
+          ),
+  );
+}
+
 /// اختيار واحد من قائمة قصيرة بكبسولات. [T] قد تكون null كخيار.
 class ChoiceRow<T> extends StatelessWidget {
   const ChoiceRow({
@@ -1446,8 +1543,7 @@ class ChoiceRow<T> extends StatelessWidget {
   final Map<T, IconData> icons;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 8,
+  Widget build(BuildContext context) => ChipWrap(
     children: [
       for (final e in options.entries)
         ChoiceChip(

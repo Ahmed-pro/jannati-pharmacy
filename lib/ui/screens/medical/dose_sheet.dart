@@ -263,8 +263,7 @@ class _DoseFormState extends State<_DoseForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const FieldLabel('لأي عمر', top: 0),
-        Wrap(
-          spacing: 8,
+        ChipWrap(
           children: [
             for (final (i, label) in _ages.values.indexed)
               _chip(
@@ -321,8 +320,7 @@ class _DoseFormState extends State<_DoseForm> {
             ),
             const SizedBox(height: 8),
           ],
-          Wrap(
-            spacing: 8,
+          ChipWrap(
             children: [
               for (final v in amounts)
                 _chip(
@@ -338,8 +336,7 @@ class _DoseFormState extends State<_DoseForm> {
             ],
           ),
           const FieldLabel('كم مرة باليوم'),
-          Wrap(
-            spacing: 8,
+          ChipWrap(
             children: [
               for (final n in const [1, 2, 3, 4, 6])
                 _chip(

@@ -393,9 +393,9 @@ class EmployeesService {
 
   void _checkTerms(String payType, Money rate) {
     if (!payTypeLabels.containsKey(payType)) {
-      throw const BusinessException('اختر طريقة احتساب الأجر');
+      throw const BusinessException('اختر نوع الراتب');
     }
-    if (!rate.isPositive) throw const BusinessException('أدخل قيمة الأجر');
+    if (!rate.isPositive) throw const BusinessException('اكتب مبلغ الراتب');
   }
 
   Future<String> _insertTerm(
@@ -474,21 +474,26 @@ class EmployeesService {
     requirePermission(ctx, Permission.managePayroll);
     _checkTerms(payType, rate);
     final from = parseFullDate(effectiveFrom);
-    if (from == null) throw const BusinessException('تاريخ السريان غير صحيح');
+    if (from == null) {
+      throw const BusinessException('تاريخ بداية الراتب غير صحيح');
+    }
     await db.transaction(() async {
       final e = await get(employeeId);
       if (from.compareTo(e.hireDate) < 0) {
-        throw const BusinessException('تاريخ السريان قبل تاريخ التوظيف');
+        throw const BusinessException('بداية الراتب قبل تاريخ التوظيف');
       }
       final settled = await settledThrough(employeeId);
       if (!recalc && settled != null && from.compareTo(settled) <= 0) {
         throw BusinessException(
-          'الفترة حتى $settled محتسبة. الطريقة الجديدة تسري من ${addDays(settled, 1)} أو بعده',
+          'راتبه مسجل حتى $settled. الراتب الجديد يبدأ من '
+          '${addDays(settled, 1)} أو بعده',
         );
       }
       final old = await terms(employeeId);
       if (!recalc && old.any((t) => t.effectiveFrom == from)) {
-        throw const BusinessException('يوجد تغيير أجر بنفس تاريخ السريان');
+        throw const BusinessException(
+          'يوجد راتب آخر يبدأ من نفس اليوم. صحّحه بدل إضافة جديد',
+        );
       }
       // لا يتكرر تاريخ في الجدول: سجل بهذا التاريخ (ولو محذوفًا) يُصحَّح.
       final same =
@@ -525,14 +530,16 @@ class EmployeesService {
     requirePermission(ctx, Permission.managePayroll);
     _checkTerms(payType, rate);
     final from = parseFullDate(effectiveFrom);
-    if (from == null) throw const BusinessException('تاريخ السريان غير صحيح');
+    if (from == null) {
+      throw const BusinessException('تاريخ بداية الراتب غير صحيح');
+    }
     await db.transaction(() async {
       final old = await terms(employeeId);
       if (!old.any((t) => t.id == termId)) {
-        throw const BusinessException('هذا الأجر محذوف');
+        throw const BusinessException('هذا الراتب محذوف');
       }
       if (old.any((t) => t.id != termId && t.effectiveFrom == from)) {
-        throw const BusinessException('يوجد أجر آخر يسري من نفس اليوم');
+        throw const BusinessException('يوجد راتب آخر يبدأ من نفس اليوم');
       }
       await _markTerm(ctx, termId, payType, rate, from);
       await _recalcTerms(ctx, employeeId, old);
@@ -550,7 +557,7 @@ class EmployeesService {
       final old = await terms(employeeId);
       if (!old.any((t) => t.id == termId)) return;
       if (old.length == 1) {
-        throw const BusinessException('هذا أجره الوحيد. عدّله بدل حذفه');
+        throw const BusinessException('هذا راتبه الوحيد. صحّحه بدل حذفه');
       }
       await audit.log(
         ctx,
@@ -625,7 +632,7 @@ class EmployeesService {
     if (settled == null || day.compareTo(settled) > 0) return;
     if (!recalc) {
       throw BusinessException(
-        'الفترة حتى $settled محتسبة ومقفلة. لتعديل الحضور فيها اعكس آخر احتساب أولًا',
+        'راتبه مسجل حتى $settled. تعديل دوام هذه الأيام يعيد حساب راتبها',
       );
     }
     if (day != todayLocal() && !can(ctx, Permission.managePayroll)) {
@@ -814,7 +821,7 @@ class EmployeesService {
     final s = (await shifts(employeeId))
         .where((s) => s.checkIn.id == checkInId)
         .firstOrNull;
-    if (s == null) throw const BusinessException('الدوام غير موجود أو معكوس');
+    if (s == null) throw const BusinessException('الدوام غير موجود أو محذوف');
     return s;
   }
 
@@ -937,20 +944,24 @@ class EmployeesService {
     final from = fromDate ?? await _payFrom(e.hireDate, employeeId, settled);
     if (settled != null &&
         (from.compareTo(settled) <= 0 || to.compareTo(settled) <= 0)) {
-      throw BusinessException('راتبه حتى $settled محتسب مسبقًا');
+      throw BusinessException('راتبه مسجل من قبل حتى $settled');
     }
     if (to.compareTo(from) < 0) {
       throw BusinessException('نهاية الفترة قبل بدايتها ($from)');
     }
     final ts = await terms(employeeId);
-    if (ts.isEmpty) throw const BusinessException('لا توجد طريقة أجر للموظف');
+    if (ts.isEmpty) {
+      throw const BusinessException(
+        'لا راتب مكتوب لهذا الموظف. اكتبه من «تعديل»',
+      );
+    }
     final sh = await shifts(employeeId);
     final today = todayLocal();
     if (to.compareTo(today) > 0) {
       // راتب ثابت يُصرف قبل انتهاء أسبوعه أو شهره بيوم أو أكثر.
       final end = payDues(ts, sh, from, today).runningEnd;
       if (end == null || to.compareTo(end) > 0) {
-        throw const BusinessException('لا يمكن احتساب فترة لم تنتهِ بعد');
+        throw const BusinessException('لا يُحسب راتب أيام لم تأتِ بعد');
       }
     }
     return SettlementPreview(
@@ -973,7 +984,7 @@ class EmployeesService {
       final p = await preview(employeeId, toDate);
       if (p.from != expectedFrom) {
         throw const BusinessException(
-          'تغيّرت الفترة المحتسبة منذ المعاينة. أعد فتح الاحتساب',
+          'تغيّر راتبه منذ فتحت الصفحة. ارجع وافتحها من جديد',
         );
       }
       await _post(ctx, employeeId, p, clock.nowMs());
@@ -1393,12 +1404,12 @@ class EmployeesService {
       db.employeeLedger,
     )..where((t) => t.id.equals(ledgerId))).getSingleOrNull();
     if (l == null || l.type == 'reversal') {
-      throw const BusinessException('القيد غير موجود');
+      throw const BusinessException('الحركة غير موجودة');
     }
     final done = await (db.select(
       db.employeeLedger,
     )..where((t) => t.reversesId.equals(ledgerId))).getSingleOrNull();
-    if (done != null) throw const BusinessException('هذا القيد معكوس مسبقًا');
+    if (done != null) throw const BusinessException('هذه الحركة محذوفة مسبقًا');
     return l;
   }
 
@@ -1443,7 +1454,7 @@ class EmployeesService {
     String reason = _deleted,
   ]) {
     requirePermission(ctx, Permission.managePayroll);
-    final why = requireText(reason, 'سبب العكس');
+    final why = requireText(reason, 'سبب الحذف');
     return db.transaction(() async {
       final l = await _entry(ledgerId);
       if (l.type == 'earning' && l.periodTo != null) {
@@ -1526,7 +1537,7 @@ class EmployeesService {
     return db.transaction(() async {
       final l = await _entry(ledgerId);
       if (l.periodTo == null) {
-        throw const BusinessException('هذا القيد ليس راتب فترة');
+        throw const BusinessException('هذه الحركة ليست راتبًا عن أيام');
       }
       final rows = await _salaryOf(l);
       final ids = {for (final r in rows) r.id};
@@ -1558,7 +1569,7 @@ class EmployeesService {
       if (to.compareTo(today) > 0 && to != oldTo) {
         final end = payDues(ts, sh, from, today).runningEnd;
         if (end == null || to.compareTo(end) > 0) {
-          throw const BusinessException('لا يمكن احتساب فترة لم تنتهِ بعد');
+          throw const BusinessException('لا يُحسب راتب أيام لم تأتِ بعد');
         }
       }
       final segments = paySegments(ts, sh, from, to);

@@ -628,7 +628,7 @@ void main() {
           toDate: '2026-03-31',
           expectedFrom: p.from,
         ),
-        bizError('تغيّرت الفترة'),
+        bizError('تغيّر راتبه'),
       );
       final p2 = await e.employees.preview(id, '2026-03-31');
       expect(p2.from, '2026-03-01');
@@ -694,7 +694,7 @@ void main() {
           rate: m('20'),
           effectiveFrom: '2026-03-31',
         ),
-        bizError('محتسبة'),
+        bizError('الراتب الجديد يبدأ من'),
       );
       await e.employees.changePayTerms(
         e.ctx,
@@ -714,7 +714,7 @@ void main() {
           start: at(2026, 3, 25, 9),
           end: at(2026, 3, 25, 10),
         ),
-        bizError('مقفلة'),
+        bizError('راتبه مسجل حتى'),
       );
     });
 

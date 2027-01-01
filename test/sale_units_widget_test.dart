@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
@@ -17,6 +16,7 @@ import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: البيع يسأل عن الوحدة، ونموذج الصنف وفاتورة الشراء
 /// يعرضان الوحدات دون أخطاء تخطيط.
@@ -31,29 +31,12 @@ void main() {
   tearDown(() => db.close());
 
   // الخط الحقيقي: خط الاختبار الافتراضي أعرض من العربي فيعطي تجاوزًا وهميًا.
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('بيع حبة وعلبة من نفس الصنف', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
 
     late Medicine med;
     await tester.runAsync(() async {
@@ -110,7 +93,7 @@ void main() {
     final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
 
     Future<void> push(Widget w) async {
-      nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: w)));
+      nav.push(MaterialPageRoute<void>(builder: (_) => w));
       await go(tester);
     }
 
@@ -118,14 +101,17 @@ void main() {
     for (final unit in ['علبة', 'حبة']) {
       await tester.enterText(find.byType(TextField).last, 'Crestor');
       await go(tester);
-      expect(find.textContaining('المتوفر: 1 علبة + 2 حبة'), findsOneWidget);
+      expect(find.textContaining('المتوفر 1 علبة + 2 حبة'), findsOneWidget);
       await tester.tap(find.widgetWithText(ListTile, 'Crestor').last);
       await go(tester);
-      await tester.tap(find.widgetWithText(ListTile, unit).last);
+      await tester.tap(find.text(unit).last);
       await go(tester);
     }
-    expect(find.text('50 ₪ × 1 علبة = 50 ₪'), findsOneWidget);
-    expect(find.text('2 ₪ × 1 حبة = 2 ₪'), findsOneWidget);
+    for (final (qty, total) in [('1 علبة', '50 ₪'), ('1 حبة', '2 ₪')]) {
+      expect(find.text(qty), findsOneWidget);
+      expect(find.text(total), findsOneWidget);
+    }
+    expect(find.text('52 ₪'), findsOneWidget);
     // دواء بالعلبة فقط: يظهر خيار حبة/شريط ويُقسم من صفحة البيع نفسها.
     await tester.enterText(find.byType(TextField).last, 'Boxed');
     await go(tester);
@@ -142,20 +128,15 @@ void main() {
       '10',
     );
     await go(tester);
-    await tester.scrollUntilVisible(
-      find.widgetWithText(FilledButton, 'حفظ'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await go(tester);
     expect(find.text('= 40 حبة'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'حفظ التعديل'));
     await go(tester);
     await tester.tap(find.widgetWithText(FilledButton, 'حفظ').last);
     await go(tester);
-    await tester.tap(find.widgetWithText(ListTile, 'حبة').last);
+    await tester.tap(find.text('حبة').last);
     await go(tester);
-    expect(find.text('1.50 ₪ × 1 حبة = 1.50 ₪'), findsOneWidget);
+    expect(find.text('1.50 ₪'), findsOneWidget);
+    expect(find.text('1 حبة'), findsNWidgets(2));
     nav.pop();
     await go(tester);
 
@@ -173,19 +154,20 @@ void main() {
     await go(tester);
 
     await push(const PurchaseFormScreen());
-    await tester.tap(find.text('إضافة صنف'));
+    await tester.tap(find.text('إضافة دواء'));
     await go(tester);
     await tester.tap(find.widgetWithText(ListTile, 'Crestor').last);
     await go(tester);
     expect(find.text('علبة (28 حبة)'), findsOneWidget);
     Finder field(String label) => find.widgetWithText(TextFormField, label);
-    await tester.enterText(field('رقم التشغيلة *'), 'N1');
+    await tester.enterText(field('رقم التشغيلة (اختياري)'), 'N1');
     await tester.enterText(field('الصلاحية *'), '12/2099');
-    await tester.enterText(field('الكمية *'), '2');
-    await tester.enterText(field('تكلفة الوحدة الصافية *'), '47');
-    await tester.tap(find.text('إضافة'));
+    await tester.enterText(field('الكمية (علبة) *'), '2');
+    await tester.enterText(field('سعر الشراء (علبة) *'), '47');
     await go(tester);
-    expect(find.textContaining('2 علبة = 94 ₪'), findsOneWidget);
+    await tester.tap(find.text('إضافة للفاتورة 94 ₪'));
+    await go(tester);
+    expect(find.textContaining('2 علبة، المجموع 94 ₪'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

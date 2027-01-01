@@ -202,9 +202,42 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         _loaded = true;
         _shown = '';
         _sync();
+        _opened = _typed;
       });
     });
   }
+
+  /// كل ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed => [
+    for (final c in [
+      _trade,
+      _sci,
+      _barcode,
+      _maker,
+      _cost,
+      _price,
+      _min,
+      _box.strips,
+      _box.perStrip,
+      _box.stripPrice,
+      _box.piecePrice,
+      for (final p in _packs) ...[p.qty, p.price],
+      for (final r in _rows) ...[r.expiry, r.batchNo, ...r.counts.values],
+    ])
+      c.text,
+    for (final v in [
+      _unit,
+      _category,
+      _supplierId,
+      _drugForm?.name,
+      _allowDiscount,
+      _applyCost,
+      _fixSales,
+      for (final i in _ingredients) ...[i.substanceId, i.amount, i.unit, i.per],
+    ])
+      '$v',
+  ].join('\u0000');
+  late String _opened = _typed;
 
   void _loadBox() {
     if (_top == null) return;
@@ -569,25 +602,17 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
           ],
         ),
         const SizedBox(height: 10),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: TextFormField(
-                controller: p.qty,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: InputDecoration(labelText: 'كم $_unit فيها؟'),
-                onChanged: (_) => _refresh(),
-                validator: (v) =>
-                    (int.tryParse(v ?? '') ?? 0) < 2 ? 'أكبر من 1' : null,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: MoneyField(controller: p.price, label: 'سعر البيع'),
-            ),
-          ],
+        FieldPair(
+          TextFormField(
+            controller: p.qty,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(labelText: 'كم $_unit فيها؟'),
+            onChanged: (_) => _refresh(),
+            validator: (v) =>
+                (int.tryParse(v ?? '') ?? 0) < 2 ? 'أكبر من 1' : null,
+          ),
+          MoneyField(controller: p.price, label: 'سعر البيع'),
         ),
       ],
     ),
@@ -608,25 +633,17 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
           _pickMainUnit(v == _unit && !_mainUnits.contains(v) ? _otherUnit : v),
     ),
     const SizedBox(height: 14),
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: MoneyField(
-            controller: _cost,
-            label: _asksSplit ? 'شراء ال$_unit *' : 'سعر الشراء *',
-            onChanged: (_) => setState(() {}),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: MoneyField(
-            controller: _price,
-            label: _asksSplit ? 'بيع ال$_unit *' : 'سعر البيع *',
-            onChanged: (v) => setState(() => _box.recalc(Money.tryParse(v))),
-          ),
-        ),
-      ],
+    FieldPair(
+      MoneyField(
+        controller: _cost,
+        label: _asksSplit ? 'شراء ال$_unit *' : 'سعر الشراء *',
+        onChanged: (_) => setState(() {}),
+      ),
+      MoneyField(
+        controller: _price,
+        label: _asksSplit ? 'بيع ال$_unit *' : 'سعر البيع *',
+        onChanged: (v) => setState(() => _box.recalc(Money.tryParse(v))),
+      ),
     ),
     if (_asksSplit) ...[
       const SizedBox(height: 14),
@@ -895,79 +912,83 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   Widget build(BuildContext context) {
     final edit = widget.existing != null;
     final total = _rows.fold(0, (s, r) => s + r.qty);
-    return Scaffold(
-      appBar: BoxBar(title: edit ? 'تعديل الدواء' : 'دواء جديد'),
-      bottomNavigationBar: BottomAction(
-        child: SaveButton(
-          label: edit ? 'حفظ التعديل' : 'إضافة الدواء',
-          busy: _saving,
-          onPressed: _loaded ? _save : null,
+    return LeaveGuard(
+      dirty: _loaded && !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: edit ? 'تعديل الدواء' : 'دواء جديد'),
+        bottomNavigationBar: BottomAction(
+          child: SaveButton(
+            label: edit ? 'حفظ التعديل' : 'إضافة الدواء',
+            busy: _saving,
+            onPressed: _loaded ? _save : null,
+          ),
         ),
-      ),
-      body: Form(
-        key: _form,
-        // ليست ListView: الخانات خارج الشاشة يجب أن تُفحص عند الحفظ أيضًا.
-        child: SingleChildScrollView(
-          padding: pagePadding(context, top: 14),
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Shelf(
-                margin: EdgeInsets.zero,
-                divided: false,
-                padding: const EdgeInsets.all(16),
-                children: [
-                  TextFormField(
-                    controller: _trade,
-                    autofocus: !edit,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'اسم الدواء *',
+        body: Form(
+          key: _form,
+          onChanged: () => setState(() {}),
+          // ليست ListView: الخانات خارج الشاشة يجب أن تُفحص عند الحفظ أيضًا.
+          child: SingleChildScrollView(
+            padding: pagePadding(context, top: 14),
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Shelf(
+                  margin: EdgeInsets.zero,
+                  divided: false,
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    TextFormField(
+                      controller: _trade,
+                      autofocus: !edit,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        labelText: 'اسم الدواء *',
+                      ),
+                      validator: (v) =>
+                          (v ?? '').trim().isEmpty ? 'اكتب اسم الدواء' : null,
                     ),
-                    validator: (v) =>
-                        (v ?? '').trim().isEmpty ? 'اكتب اسم الدواء' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _barcode,
-                    textDirection: TextDirection.ltr,
-                    textAlign: TextAlign.right,
-                    decoration: InputDecoration(
-                      labelText: 'الباركود',
-                      suffixIcon: IconButton(
-                        tooltip: 'مسح الباركود بالكاميرا',
-                        icon: const Icon(Icons.qr_code_scanner),
-                        onPressed: _scan,
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: _barcode,
+                      textDirection: TextDirection.ltr,
+                      textAlign: TextAlign.right,
+                      decoration: InputDecoration(
+                        labelText: 'الباركود',
+                        suffixIcon: IconButton(
+                          tooltip: 'مسح الباركود بالكاميرا',
+                          icon: const Icon(Icons.qr_code_scanner),
+                          onPressed: _scan,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              Shelf(
-                title: 'السعر',
-                divided: false,
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-                children: _prices(),
-              ),
-              Shelf(
-                title: 'الكمية والصلاحية',
-                trailing: _rows.length < 2
-                    ? null
-                    : Text(
-                        'المجموع ${describeQty(total, _units)}',
-                        style: context.texts.bodyMedium,
-                      ),
-                divided: false,
-                children: _stock(),
-              ),
-              Shelf(
-                title: 'معلومات إضافية (اختيارية)',
-                divided: false,
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                children: _extra(),
-              ),
-            ],
+                  ],
+                ),
+                Shelf(
+                  title: 'السعر',
+                  divided: false,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  children: _prices(),
+                ),
+                Shelf(
+                  title: 'الكمية والصلاحية',
+                  trailing: _rows.length < 2
+                      ? null
+                      : Text(
+                          'المجموع ${describeQty(total, _units)}',
+                          style: context.texts.bodyMedium,
+                        ),
+                  divided: false,
+                  children: _stock(),
+                ),
+                Shelf(
+                  title: 'معلومات إضافية (اختيارية)',
+                  divided: false,
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                  children: _extra(),
+                ),
+              ],
+            ),
           ),
         ),
       ),

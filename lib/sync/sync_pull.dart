@@ -449,7 +449,9 @@ class SyncPuller {
       final c = await (db.select(
         db.syncConflicts,
       )..where((t) => t.id.equals(conflictId))).getSingle();
-      if (c.resolvedAt != null) throw const BusinessException('محلول مسبقًا');
+      if (c.resolvedAt != null) {
+        throw const BusinessException('اختيرت نسخته من قبل');
+      }
       if (!masterTables.contains(c.entityTable) || c.remotePayload == null) {
         throw const BusinessException('هذا التعارض للمراجعة فقط');
       }
@@ -462,7 +464,7 @@ class SyncPuller {
       };
       final local = await readRow(db, table, c.entityId);
       if (local == null) {
-        throw const BusinessException('السجل غير موجود محليًا');
+        throw const BusinessException('هذا السجل غير موجود على هذا الجهاز');
       }
       final cols = (await _cols(table)).where((k) => k != 'id').toList();
       final remoteRev = (remote['rev'] as num).toInt();
@@ -531,7 +533,9 @@ class SyncPuller {
     final c = await (db.select(
       db.syncConflicts,
     )..where((t) => t.id.equals(conflictId))).getSingle();
-    if (c.resolvedAt != null) throw const BusinessException('محلول مسبقًا');
+    if (c.resolvedAt != null) {
+      throw const BusinessException('اختيرت نسخته من قبل');
+    }
     if (!await _retry(c)) {
       throw const BusinessException(
         'ما زال هذا السجل غير مقبول على هذا الجهاز. '

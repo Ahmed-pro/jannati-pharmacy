@@ -233,24 +233,17 @@ class _Hours extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: TimeField(
-                label: 'من الساعة',
-                value: from,
-                onChanged: (v) => onChanged(v, to),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TimeField(
-                label: 'إلى الساعة',
-                value: to,
-                onChanged: (v) => onChanged(from, v),
-              ),
-            ),
-          ],
+        FieldPair(
+          TimeField(
+            label: 'من الساعة',
+            value: from,
+            onChanged: (v) => onChanged(v, to),
+          ),
+          TimeField(
+            label: 'إلى الساعة',
+            value: to,
+            onChanged: (v) => onChanged(from, v),
+          ),
         ),
         const SizedBox(height: 6),
         Text(

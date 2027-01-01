@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
@@ -22,6 +21,7 @@ import 'package:pharmaflow/ui/screens/sales/sales_history_screen.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: تدوير المبلغ، طريقة الدفع، تعديل الكمية والتقسيم،
 /// وتعديل فاتورة شراء.
@@ -35,33 +35,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('شاشات 1.11', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final shots = Platform.environment['SHOTS'];
     Future<void> shot(String name) async {
       expect(tester.takeException(), isNull, reason: name);
@@ -144,11 +123,11 @@ void main() {
     Finder field(String label) => find.widgetWithText(TextFormField, label);
 
     // البيع: 1.70 ← زائد ← 2.00، بجوال باي.
-    await push(Scaffold(body: PosScreen(cart: Cart())));
+    await push(PosScreen(cart: Cart()));
     await tester.enterText(find.byType(TextField).last, 'Nexium');
     await go(tester);
-    await tap(find.widgetWithText(ListTile, 'Nexium').last);
-    await tap(find.widgetWithText(ListTile, 'حبة').last);
+    await tap(find.widgetWithText(ListTile, 'Nexium'));
+    await tap(find.text('حبة').last);
     // لوحة المفاتيح مفتوحة: الدفع ينطوي، والنتائج ظاهرة وتُضغط.
     await tester.tap(find.byType(TextField).last);
     tester.view.viewInsets = const FakeViewPadding(bottom: 1050);
@@ -169,10 +148,9 @@ void main() {
     expect(find.text('إتمام البيع'), findsOneWidget);
     await tap(find.byTooltip('زيادة لعدد صحيح'));
     expect(find.text('2 ₪'), findsOneWidget);
-    expect(find.textContaining('زيادة: 0.30'), findsOneWidget);
+    expect(find.textContaining('زيادة 0.30 ₪'), findsOneWidget);
     await shot('1_pos');
     await tap(find.text('Jawwal Pay'));
-    await tap(find.text('تخطي'));
     await tap(find.text('إتمام البيع'));
     await tap(find.textContaining('وصلني الإشعار'));
     expect(await stock(), 59);
@@ -181,11 +159,11 @@ void main() {
     await go(tester);
 
     await push(const SalesHistoryScreen());
-    await tap(find.widgetWithText(ChoiceChip, 'Jawwal Pay'));
+    // طريقة واحدة في اليوم: تظهر بلا كبسولات اختيار.
+    expect(find.text('Jawwal Pay'), findsWidgets);
+    expect(find.byType(ChoiceChip), findsNothing);
     expect(find.text('2 ₪'), findsWidgets);
     await shot('2_sales');
-    await tap(find.widgetWithText(ChoiceChip, 'نقدًا'));
-    expect(find.text('لا توجد فواتير'), findsOneWidget);
     nav.pop();
     await go(tester);
 
@@ -194,7 +172,7 @@ void main() {
     await go(tester);
     await push(MedicineDetailScreen(medicineId: med));
     await shot('3_detail');
-    await tap(find.widgetWithText(FilledButton, 'تعديل الصنف والكمية'));
+    await tap(find.widgetWithText(FilledButton, 'تعديل الدواء والكمية'));
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('qty-حبة')),
       300,
@@ -206,18 +184,18 @@ void main() {
     await go(tester);
     expect(find.text('= 45 حبة'), findsOneWidget);
     await shot('4_qty');
-    await tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tap(find.widgetWithText(FilledButton, 'حفظ التعديل'));
     expect(await stock(), 45);
     await tester.pump(const Duration(seconds: 6));
 
     // بطاقة الصنف: نفس خانات العلبة، وتغيير الحبات يحوّل المخزون.
-    await tap(find.byTooltip('تعديل'));
+    await tap(find.widgetWithText(FilledButton, 'تعديل الدواء والكمية'));
     expect(find.widgetWithText(TextFormField, '34'), findsOneWidget);
     expect(find.widgetWithText(TextFormField, '20'), findsOneWidget);
     await tester.enterText(field('كم حبة بالشريط؟'), '12');
     await go(tester);
     await shot('5_form');
-    await tap(find.text('حفظ'));
+    await tap(find.text('حفظ التعديل'));
     expect(find.textContaining('يصير'), findsOneWidget);
     await shot('6_convert');
     await tap(find.widgetWithText(FilledButton, 'حفظ').last);
@@ -260,18 +238,16 @@ void main() {
     });
     await push(PurchaseDetailScreen(invoiceId: second));
     await tap(find.text('تعديل الفاتورة'));
-    expect(find.text('الأصناف (1)'), findsOneWidget);
+    expect(find.text('الأدوية (1)'), findsOneWidget);
     await shot('8_edit');
     await tap(find.widgetWithText(ListTile, 'Nexium'));
     // 40.24 لعلبتين كما أُدخلت.
     expect(find.widgetWithText(TextFormField, '20.12'), findsOneWidget);
-    await tester.enterText(field('الكمية *'), '3');
-    await shot('9_line');
-    await tap(find.widgetWithText(FilledButton, 'حفظ'));
-    await tester.drag(find.byType(ListView).last, const Offset(0, -1500));
+    await tester.enterText(field('الكمية (علبة) *'), '3');
     await go(tester);
-    await tap(find.byType(FilledButton).last);
-    await tap(find.widgetWithText(FilledButton, 'حفظ').last);
+    await shot('9_line');
+    await tap(find.text('حفظ التعديل 60.36 ₪'));
+    await tap(find.text('حفظ الفاتورة 60.36 ₪'));
     expect(find.text('60.36 ₪'), findsWidgets);
     expect(await stock(), 57 + 72);
     await shot('10_edited');

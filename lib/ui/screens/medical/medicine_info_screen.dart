@@ -338,10 +338,7 @@ class _Other extends StatelessWidget {
     return ListTile(
       title: Text(bidi(s.medicine.tradeName)),
       subtitle: Text(bidi(note)),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        mainAxisSize: MainAxisSize.min,
+      trailing: RowEnd(
         children: [
           Text(unit.price.format(), style: context.texts.titleMedium),
           Text(

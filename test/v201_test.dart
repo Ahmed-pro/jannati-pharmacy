@@ -373,7 +373,7 @@ void main() {
       final r = await reports.salesReport(period(1, 1));
       expect(
         r.tables.last.rows.map((x) => (x[5], x[6])),
-        containsAll([('30.00', 'مرحّلة'), ('0.00', 'ملغاة (20.00)')]),
+        containsAll([('30.00', 'مكتملة'), ('0.00', 'ملغاة (20.00)')]),
       );
       final both = await reports.salesReport(period(1, 0));
       expect(line(both, 'عدد الفواتير'), '4');

@@ -13,8 +13,10 @@ import 'package:pharmaflow/data/demo/demo_account.dart';
 import 'package:pharmaflow/license/license_service.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
+  setUpAll(loadAppFonts);
   late AppDatabase db;
   late Directory dir;
   setUp(() async {
@@ -54,9 +56,7 @@ void main() {
   testWidgets('دخول بالحساب الجاهز، ثم إقفال كامل بعد 14 يومًا', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     var now = DateTime.now();
     late LocalAuthGateway gw;
     late AuthService auth;
@@ -72,15 +72,6 @@ void main() {
       );
       await license.load(existingInstall: await gw.hasAccounts());
     });
-    Future<void> settle() async {
-      for (var i = 0; i < 30; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 30)),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-    }
-
     await tester.pumpWidget(
       PharmaApp(
         services: AppServices(
@@ -93,11 +84,11 @@ void main() {
         ),
       ),
     );
-    await settle();
+    await settle(tester, 20);
     // الحقول معبّأة: يكفي زر الدخول.
     await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
-    await settle();
-    expect(find.text('أهلًا مستخدم تجريبي'), findsOneWidget);
+    await settle(tester, 40);
+    expect(find.text('مستخدم تجريبي، مالك'), findsOneWidget);
     expect(find.text('نسخة تجريبية: الأيام الباقية 14'), findsOneWidget);
 
     // لا ذكر للمزامنة في نسخة العرض.
@@ -112,9 +103,7 @@ void main() {
     await tester.runAsync(license.refresh);
     await tester.pump();
     expect(find.text('انتهت الفترة التجريبية'), findsOneWidget);
-    expect(find.text('أهلًا مستخدم تجريبي'), findsNothing);
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('مستخدم تجريبي، مالك'), findsNothing);
+    await closeApp(tester);
   });
 }

@@ -39,7 +39,7 @@ void main() {
       await e.medicine('أ', barcode: '111');
       expect(
         () => e.medicine('ب', barcode: '111'),
-        bizError('مستخدم للصنف: أ'),
+        bizError('هذا الباركود لدواء آخر: أ'),
       );
     });
 
@@ -102,7 +102,7 @@ void main() {
       expect(
         () =>
             e.stock.recordCount(e.ctx, batchId: b, countedQty: 15, reason: 'x'),
-        bizError('مطابقة'),
+        bizError('المسجلة نفسها'),
       );
     });
 

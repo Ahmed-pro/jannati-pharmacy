@@ -9,25 +9,16 @@ import 'package:pharmaflow/data/db/database.dart';
 
 import 'fake_cloud.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
+  setUpAll(loadAppFonts);
   late AppDatabase db;
   setUp(() => db = memoryDb());
   tearDown(() => db.close());
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 15; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
-
   testWidgets('المالك يربط الجهاز الأول من الإعدادات', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final server = FakeCloudServer();
     late AppServices s;
     var restarted = false;
@@ -54,25 +45,20 @@ void main() {
     });
     await tester.pumpWidget(PharmaApp(services: s));
     await settle(tester);
-    await tester.tap(find.byIcon(Icons.menu));
-    await settle(tester);
-    await tester.tap(find.text('الإعدادات').last);
-    await settle(tester);
-    await tester.tap(find.text('ربط الأجهزة'));
-    await settle(tester);
+    await openSection(tester, 'الإعدادات');
+    await press(tester, find.text('ربط الأجهزة'));
     await tester.enterText(find.byType(TextField).at(0), 'ph@x.ps');
     await tester.enterText(find.byType(TextField).at(1), 'secret1');
     await tester.tap(find.text('ربط هذا الجهاز'));
-    await settle(tester);
+    await settle(tester, 20);
     expect(find.text('هذا أول جهاز في الصيدلية'), findsOneWidget);
     expect(server.accounts, isEmpty);
     await tester.tap(find.widgetWithText(FilledButton, 'ربط'));
-    await settle(tester);
+    await settle(tester, 20);
     expect(tester.takeException(), isNull);
     expect(restarted, isTrue);
     expect(s.cloud!.isLinked, isTrue);
     expect(server.accounts.values.single, contains('ahmad'));
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    await closeApp(tester);
   });
 }

@@ -226,6 +226,7 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
   ];
 
   List<Widget> _classesView(ClassificationPlan c) => [
+    if (c.errors.isNotEmpty) _errors(c.errors),
     _summary(_fileName ?? 'ملف التصنيف', [
       InfoRow('أدوية يتغير تصنيفها', '${c.categories}'),
       InfoRow('أدوية يتغير اسمها العلمي', '${c.names}'),
@@ -236,11 +237,12 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
       _summary('مواد فعالة جديدة، تأكد من كتابتها', [
         Text(c.newSubstances.join('، ')),
       ]),
-    if (c.errors.isNotEmpty) _errors(c.errors),
   ];
 
   List<Widget> _planView(ImportPlan plan) {
     Widget more(int n) => n > 0 ? Text('و$n غيرها') : const SizedBox.shrink();
+    // ملف فيه خطأ لا يدخل منه شيء، فتظهر أخطاؤه وحدها.
+    if (plan.errors.isNotEmpty) return [_errors(plan.errors)];
     return [
       _summary(_fileName ?? 'ملف الأدوية', [
         InfoRow('أدوية جديدة', '${plan.newCount}'),
@@ -253,7 +255,6 @@ class _ImportMedicinesScreenState extends State<ImportMedicinesScreen> {
         InfoRow('مجموع الكمية', '${plan.totalQty}'),
         InfoRow('تكلفة المخزون', plan.totalCost.format(), bold: true),
       ]),
-      if (plan.errors.isNotEmpty) _errors(plan.errors),
       if (plan.restored.isNotEmpty)
         _summary('أدوية مخفية ترجع للقائمة (${plan.restored.length})', [
           Text(

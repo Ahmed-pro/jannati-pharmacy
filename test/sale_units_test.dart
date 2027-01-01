@@ -258,7 +258,7 @@ void main() {
           row('BoxOnly', '6', '10', '3', ['علبة', '', '20', '', '1']),
         ]),
       );
-      expect(bad.errors.single, contains('الصنف موجود'));
+      expect(bad.errors.single, contains('الدواء موجود'));
       expect((await e.meds.stockOf(boxOnly)).sellableQty, 0);
     });
 

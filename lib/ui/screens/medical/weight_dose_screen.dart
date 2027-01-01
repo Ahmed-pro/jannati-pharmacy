@@ -65,6 +65,19 @@ class _WeightDoseScreenState extends State<_WeightDoseScreen> {
     'note': TextEditingController(text: _was?.note),
   };
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed => [
+    for (final c in [..._fields.values, ..._texts.values]) c.text,
+    _verdict.name,
+    _byWeight,
+    _perDay,
+    _unit,
+    _fromUnit.name,
+    _toUnit.name,
+    ..._times.toList()..sort(),
+  ].join('\u0000');
+  late final _opened = _typed;
+
   @override
   void dispose() {
     for (final c in [..._fields.values, ..._texts.values]) {
@@ -134,17 +147,8 @@ class _WeightDoseScreenState extends State<_WeightDoseScreen> {
     onChanged: (_) => setState(() {}),
   );
 
-  Widget _two(Widget a, Widget b) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: a),
-        const SizedBox(width: 10),
-        Expanded(child: b),
-      ],
-    ),
-  );
+  Widget _two(Widget a, Widget b) =>
+      Padding(padding: const EdgeInsets.only(top: 12), child: FieldPair(a, b));
 
   Widget _age(
     String k,
@@ -153,11 +157,11 @@ class _WeightDoseScreenState extends State<_WeightDoseScreen> {
     ValueChanged<AgeUnit> onUnit,
   ) => Padding(
     padding: const EdgeInsets.only(top: 12),
-    child: Row(
-      children: [
-        Expanded(child: _box(k, label)),
-        const SizedBox(width: 10),
-        ChoiceRow<AgeUnit>(
+    child: FieldPair(
+      _box(k, label),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: ChoiceRow<AgeUnit>(
           options: {
             AgeUnit.month: 'أشهر',
             AgeUnit.year: 'سنوات',
@@ -166,7 +170,8 @@ class _WeightDoseScreenState extends State<_WeightDoseScreen> {
           selected: unit,
           onChanged: (u) => setState(() => onUnit(u)),
         ),
-      ],
+      ),
+      need: 148,
     ),
   );
 
@@ -176,152 +181,159 @@ class _WeightDoseScreenState extends State<_WeightDoseScreen> {
     final u = doseUnitLabels[_unit]!;
     const inner = EdgeInsets.fromLTRB(16, 6, 16, 16);
     final problems = _problems;
-    return Scaffold(
-      appBar: BoxBar(
-        title: 'جرعة حسب الوزن',
-        actions: [
-          if (_was != null)
-            TextButton(
-              onPressed: () => Navigator.pop(context, (null,)),
-              child: Text('حذف', style: TextStyle(color: context.colors.error)),
-            ),
-        ],
-      ),
-      bottomNavigationBar: BottomAction(
-        child: FilledButton(
-          onPressed: _save,
-          child: Text(_was == null ? 'إضافة الجرعة' : 'حفظ الجرعة'),
+    return LeaveGuard(
+      dirty: _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(
+          title: 'جرعة حسب الوزن',
+          actions: [
+            if (_was != null)
+              TextButton(
+                onPressed: () => Navigator.pop(context, (null,)),
+                child: Text(
+                  'حذف',
+                  style: TextStyle(color: context.colors.error),
+                ),
+              ),
+          ],
         ),
-      ),
-      body: ListView(
-        padding: pagePadding(context, top: 14),
-        children: [
-          if (widget.sharedWith != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Text(
-                'هذه الجرعة لكل أدوية ${bidi(widget.sharedWith!)}، وتعديلها '
-                'يظهر عليها كلها.',
-                style: context.texts.bodyMedium,
-              ),
-            ),
-          ChoiceRow<DoseVerdict>(
-            options: const {
-              DoseVerdict.dose: 'جرعة',
-              DoseVerdict.doctor: 'بإشراف طبيب فقط',
-              DoseVerdict.forbidden: 'ممنوع',
-            },
-            selected: _verdict,
-            onChanged: (v) => setState(() => _verdict = v),
+        bottomNavigationBar: BottomAction(
+          child: FilledButton(
+            onPressed: _save,
+            child: Text(_was == null ? 'إضافة الجرعة' : 'حفظ الجرعة'),
           ),
-          Shelf(
-            title: 'لأي عمر ووزن',
-            divided: false,
-            padding: inner,
-            children: [
-              _age('ageFrom', 'من عمر', _fromUnit, (v) => _fromUnit = v),
-              _age('ageTo', 'إلى أقل من', _toUnit, (v) => _toUnit = v),
-              _two(
-                _box('weightFrom', 'من وزن', suffix: 'كغ'),
-                _box('weightTo', 'إلى أقل من', suffix: 'كغ'),
+        ),
+        body: ListView(
+          padding: pagePadding(context, top: 14),
+          children: [
+            if (widget.sharedWith != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: Text(
+                  'هذه الجرعة لكل أدوية ${bidi(widget.sharedWith!)}، وتعديلها '
+                  'يظهر عليها كلها.',
+                  style: context.texts.bodyMedium,
+                ),
               ),
-            ],
-          ),
-          if (dose) ...[
-            Shelf(
-              title: 'الجرعة كما في النشرة',
-              divided: false,
-              padding: const EdgeInsets.all(16),
-              children: [
-                ChoiceRow<bool>(
-                  options: const {true: 'لكل كغ', false: 'كمية ثابتة'},
-                  selected: _byWeight,
-                  onChanged: (v) => setState(() => _byWeight = v),
-                ),
-                const SizedBox(height: 8),
-                ChoiceRow<bool>(
-                  options: const {false: 'لكل مرة', true: 'لليوم كله وتُقسم'},
-                  selected: _perDay,
-                  onChanged: (v) => setState(() => _perDay = v),
-                ),
-                const SizedBox(height: 8),
-                ChoiceRow<String>(
-                  options: doseUnitLabels,
-                  selected: _unit,
-                  onChanged: (v) => setState(() => _unit = v),
-                ),
-                _two(
-                  _box('min', 'من (اختياري)', suffix: u),
-                  _box('max', 'إلى', suffix: u),
-                ),
-                const FieldLabel('كم مرة باليوم'),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (var n = 1; n <= 6; n++)
-                      FilterChip(
-                        label: Text('$n'),
-                        selected: _times.contains(n),
-                        showCheckmark: false,
-                        onSelected: (_) => setState(() {
-                          if (_times.remove(n)) return;
-                          if (_times.length > 1) _times.clear();
-                          _times.add(n);
-                        }),
-                      ),
-                  ],
-                ),
-              ],
+            ChoiceRow<DoseVerdict>(
+              options: const {
+                DoseVerdict.dose: 'جرعة',
+                DoseVerdict.doctor: 'بإشراف طبيب فقط',
+                DoseVerdict.forbidden: 'ممنوع',
+              },
+              selected: _verdict,
+              onChanged: (v) => setState(() => _verdict = v),
             ),
             Shelf(
-              title: 'الحد الأقصى',
+              title: 'لأي عمر ووزن',
               divided: false,
               padding: inner,
               children: [
+                _age('ageFrom', 'من عمر', _fromUnit, (v) => _fromUnit = v),
+                _age('ageTo', 'إلى أقل من', _toUnit, (v) => _toUnit = v),
                 _two(
-                  _box('maxSingle', 'للمرة', suffix: u),
-                  _box('maxDaily', 'باليوم', suffix: u),
-                ),
-                _two(
-                  _box('maxDailyKg', 'باليوم لكل كغ', suffix: u),
-                  _box('gap', 'بين الجرعتين', suffix: 'ساعة'),
+                  _box('weightFrom', 'من وزن', suffix: 'كغ'),
+                  _box('weightTo', 'إلى أقل من', suffix: 'كغ'),
                 ),
               ],
             ),
-          ],
-          Shelf(
-            title: 'إضافات (اختيارية)',
-            divided: false,
-            padding: inner,
-            children: [
-              for (final (k, label) in [
-                ('indication', 'لأي حالة'),
-                if (dose) ('duration', 'مدة العلاج'),
-                ('note', 'ملاحظة'),
-              ])
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: TextField(
-                    controller: _texts[k],
-                    minLines: 1,
-                    maxLines: 3,
-                    decoration: InputDecoration(labelText: label),
-                    onChanged: (_) => setState(() {}),
+            if (dose) ...[
+              Shelf(
+                title: 'الجرعة كما في النشرة',
+                divided: false,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  ChoiceRow<bool>(
+                    options: const {true: 'لكل كغ', false: 'كمية ثابتة'},
+                    selected: _byWeight,
+                    onChanged: (v) => setState(() => _byWeight = v),
                   ),
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          if (problems.isEmpty)
-            DoseSentence(_rule, form: widget.form)
-          else
-            Text(
-              problems.join('\n'),
-              style: context.texts.bodyMedium?.copyWith(
-                color: _tried ? context.colors.error : context.appColors.muted,
+                  const SizedBox(height: 8),
+                  ChoiceRow<bool>(
+                    options: const {false: 'لكل مرة', true: 'لليوم كله وتُقسم'},
+                    selected: _perDay,
+                    onChanged: (v) => setState(() => _perDay = v),
+                  ),
+                  const SizedBox(height: 8),
+                  ChoiceRow<String>(
+                    options: doseUnitLabels,
+                    selected: _unit,
+                    onChanged: (v) => setState(() => _unit = v),
+                  ),
+                  _two(
+                    _box('min', 'من (اختياري)', suffix: u),
+                    _box('max', 'إلى', suffix: u),
+                  ),
+                  const FieldLabel('كم مرة باليوم'),
+                  ChipWrap(
+                    children: [
+                      for (var n = 1; n <= 6; n++)
+                        FilterChip(
+                          label: Text('$n'),
+                          selected: _times.contains(n),
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() {
+                            if (_times.remove(n)) return;
+                            if (_times.length > 1) _times.clear();
+                            _times.add(n);
+                          }),
+                        ),
+                    ],
+                  ),
+                ],
               ),
+              Shelf(
+                title: 'الحد الأقصى',
+                divided: false,
+                padding: inner,
+                children: [
+                  _two(
+                    _box('maxSingle', 'للمرة', suffix: u),
+                    _box('maxDaily', 'باليوم', suffix: u),
+                  ),
+                  _two(
+                    _box('maxDailyKg', 'باليوم لكل كغ', suffix: u),
+                    _box('gap', 'بين الجرعتين', suffix: 'ساعة'),
+                  ),
+                ],
+              ),
+            ],
+            Shelf(
+              title: 'إضافات (اختيارية)',
+              divided: false,
+              padding: inner,
+              children: [
+                for (final (k, label) in [
+                  ('indication', 'لأي حالة'),
+                  if (dose) ('duration', 'مدة العلاج'),
+                  ('note', 'ملاحظة'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TextField(
+                      controller: _texts[k],
+                      minLines: 1,
+                      maxLines: 3,
+                      decoration: InputDecoration(labelText: label),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+              ],
             ),
-        ],
+            const SizedBox(height: 18),
+            if (problems.isEmpty)
+              DoseSentence(_rule, form: widget.form)
+            else
+              Text(
+                problems.join('\n'),
+                style: context.texts.bodyMedium?.copyWith(
+                  color: _tried
+                      ? context.colors.error
+                      : context.appColors.muted,
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

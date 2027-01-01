@@ -458,8 +458,13 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
         method: method,
         amount: cart.total,
         payer: cart.payer,
+        onTyped: (p) => cart.payer = p.isEmpty ? null : p,
       );
-      if (payer == null) return;
+      if (payer == null) {
+        // لم يصل الإشعار بعد: اسم صاحب الدفعة يبقى ظاهرًا في السلة.
+        if (mounted) setState(() {});
+        return;
+      }
       confirmed = true;
       note = payer.text;
     } else if (method == 'credit') {
@@ -530,15 +535,16 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   }
 
   /// خلصت كمية بسعر وصار البيع بسعر آخر.
-  Future<void> _showPriceNotices(List<String> notices) => showDialog<void>(
-    context: context,
-    builder: (dctx) => AlertDialog(
-      icon: const Icon(Icons.price_change_outlined),
-      title: const Text('تغيّر سعر البيع'),
-      content: SingleChildScrollView(child: Text(notices.join('\n\n'))),
-      actions: [
+  Future<void> _showPriceNotices(List<String> notices) => showSheet<void>(
+    context,
+    title: 'تغيّر سعر البيع',
+    builder: (sheet) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(notices.join('\n\n')),
+        const SizedBox(height: 18),
         FilledButton(
-          onPressed: () => Navigator.pop(dctx),
+          onPressed: () => Navigator.pop(sheet),
           child: const Text('فهمت'),
         ),
       ],

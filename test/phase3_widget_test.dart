@@ -3,17 +3,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
 import 'package:pharmaflow/app_services.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
+import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/core/session.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/demo/demo_data.dart';
-import 'package:drift/drift.dart' show Variable;
+import 'package:pharmaflow/data/repo/cashbox_service.dart';
+import 'package:pharmaflow/data/repo/employees_service.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
-/// شاشات المرحلة الثالثة على شاشة بحجم جوال مع بيانات تجريبية كاملة:
+/// الزبائن والصندوق والمصروفات والموظفون على شاشة جوال ببيانات تجريبية:
 /// تُفتح دون أخطاء تخطيط وتعرض الأرقام الصحيحة.
 void main() {
+  setUpAll(loadAppFonts);
   late AppDatabase db;
   late AuthService auth;
 
@@ -23,26 +27,8 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-  }
-
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-  }
-
-  testWidgets('الزبائن، الصندوق، المصروفات، الموظفون', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
-
+  Future<void> start(WidgetTester tester) async {
+    phoneView(tester);
     await tester.runAsync(() async {
       final u = await auth.signIn('a@ph.ps', 'secret1');
       await loadDemoData(
@@ -60,92 +46,123 @@ void main() {
       ),
     );
     await settle(tester);
+  }
 
-    Future<void> open(String name) async {
-      await tester.tap(find.byIcon(Icons.menu));
-      await go(tester);
-      await tester.tap(
-        find.descendant(of: find.byType(Drawer), matching: find.text(name)),
-      );
-      await go(tester);
-      expect(find.widgetWithText(AppBar, name), findsOneWidget);
-    }
+  testWidgets('الزبائن، الصندوق، المصروفات', (tester) async {
+    await start(tester);
 
-    // الزبائن والديون: إجمالي الدين = 2×16 + 13 − 20 + 18 = 43
-    await open('الزبائن والديون');
-    expect(find.text('إجمالي الديون على الزبائن'), findsOneWidget);
+    // الزبائن: إجمالي الدين = 2×16 + 13 − 20 + 18 = 43
+    await openSection(tester, 'الزبائن');
+    expect(find.text('ديون على زبونين'), findsOneWidget);
     expect(find.text('43 ₪'), findsOneWidget);
     await tester.tap(find.text('أبو محمد'));
-    await go(tester);
-    expect(find.text('تحصيل دفعة'), findsOneWidget);
+    await settle(tester);
     expect(find.text('كشف الحساب'), findsOneWidget);
-    expect(find.textContaining('تحصيل (نقدًا)'), findsOneWidget);
-    await tester.tap(find.text('تحصيل دفعة'));
-    await go(tester);
-    expect(find.text('تحصيل من أبو محمد'), findsOneWidget);
-    await tester.tap(find.text('إلغاء'));
-    await go(tester);
-    await tester.tap(find.byType(BackButton));
-    await go(tester);
+    expect(find.text('دفعة نقدًا'), findsOneWidget);
+    await tester.tap(find.text('تسجيل دفعة'));
+    await settle(tester);
+    expect(find.text('دفعة من أبو محمد'), findsOneWidget);
+    // الدين 25: لا تُقبل دفعة أكبر منه.
+    await tester.enterText(find.byType(TextField).first, '30');
+    await settle(tester, 2);
+    await tester.tap(find.text('تسجيل دفعة 30 ₪'));
+    await settle(tester);
+    expect(find.text('دفعة من أبو محمد'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '5');
+    await settle(tester, 2);
+    await tester.tap(find.text('تسجيل دفعة 5 ₪'));
+    await settle(tester);
+    expect(find.text('دفعة من أبو محمد'), findsNothing);
+    expect(find.text('20 ₪'), findsWidgets);
 
-    // الصندوق
-    await open('الصندوق');
-    expect(find.text('رصيد الصندوق النقدي'), findsOneWidget);
+    await openSection(tester, 'الصندوق');
+    expect(find.text('نقد في الصندوق'), findsOneWidget);
     expect(find.text('إجمالي المبيعات'), findsOneWidget);
-    expect(
-      find.text('صافي الربح (بعد المصروفات والرواتب والتالف)'),
-      findsOneWidget,
-    );
     await tester.tap(find.text('هذا الشهر'));
-    await go(tester);
+    await settle(tester);
+    await tester.scrollUntilVisible(
+      find.text('بعد المصروفات والرواتب والتالف'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
 
-    // المصروفات
-    await open('المصروفات');
-    expect(find.text('إجمالي المصروفات'), findsOneWidget);
-    await tester.tap(find.text('مصروف جديد'));
-    await go(tester);
-    expect(find.text('حفظ المصروف'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await go(tester);
+    await openSection(tester, 'المصروفات');
+    expect(find.text('كل المصروفات'), findsOneWidget);
+    await tester.tap(find.text('مصروف جديد').last);
+    await settle(tester);
+    expect(find.text('التصنيف'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await closeApp(tester);
+  });
 
-    // الموظفون: سارة مستحقها 300، ومحمد بالساعة
-    await open('الموظفون والرواتب');
+  testWidgets('الموظف: إضافة دوام من التقويم، صرف الراتب، ثم حذف الصرف', (
+    tester,
+  ) async {
+    await start(tester);
+    final employees = EmployeesService(db);
+    Future<(Money due, Money balance, Money cash)> numbers() async {
+      late (Money, Money, Money) r;
+      await tester.runAsync(() async {
+        final m = (await employees.watchAll().first).firstWhere(
+          (e) => e.employee.name == 'محمد خليل',
+        );
+        final a = await employees.watchAccount(m.employee.id).first;
+        r = (
+          m.due,
+          a.balance,
+          await CashboxService(db).watchCashBalance().first,
+        );
+      });
+      return r;
+    }
+
+    await openSection(tester, 'الموظفون');
     expect(find.text('سارة أحمد'), findsOneWidget);
     expect(find.text('300 ₪'), findsOneWidget);
+    expect(find.text('600 ₪'), findsOneWidget); // 3 أيام × 8 ساعات × 25
     await tester.tap(find.text('محمد خليل'));
-    await go(tester);
-    expect(find.text('احتساب المستحقات'), findsOneWidget);
-    await tester.tap(find.text('الحضور'));
-    await go(tester);
-    expect(find.text('تسجيل حضور'), findsOneWidget);
-    expect(find.text('8س 0د'), findsNWidgets(3));
-    await tester.tap(find.text('طريقة الأجر'));
-    await go(tester);
-    expect(find.textContaining('بالساعة: 25 ₪'), findsOneWidget);
-    await tester.tap(find.text('الحساب'));
-    await go(tester);
-    await tester.tap(find.text('احتساب المستحقات'));
-    await go(tester);
-    await tester.tap(find.text('معاينة'));
-    await go(tester);
-    expect(find.text('معاينة الاحتساب'), findsOneWidget);
-    expect(find.text('600 ₪'), findsNWidgets(2)); // الجزء والإجمالي
-    await tester.tap(find.text('ترحيل الاحتساب'));
-    await go(tester);
-    final bal = await tester.runAsync(() async {
-      final list = await db.select(db.employees).get();
-      final m = list.firstWhere((e) => e.name == 'محمد خليل');
-      final r = await db
-          .customSelect(
-            "SELECT SUM(amount) AS t FROM employee_ledger WHERE employee_id = ? AND type = 'earning'",
-            variables: [Variable.withString(m.id)],
-          )
-          .getSingle();
-      return r.read<int>('t');
-    });
-    expect(bal, 60000);
+    await settle(tester);
 
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    // يوم فارغ قبل خمسة أيام: يُحدد من التقويم ويُضاف دوامه.
+    await tester.tap(find.text('الدوام').last);
+    await settle(tester);
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day - 5);
+    if (day.month != now.month) {
+      await tester.tap(find.byTooltip('الشهر السابق'));
+      await settle(tester);
+    }
+    await press(tester, find.text('${day.day}'));
+    expect(find.text('المحدد: يوم واحد'), findsOneWidget);
+    await tester.tap(find.textContaining('إضافة دوام'));
+    await settle(tester);
+    expect((await numbers()).$1, Money.parse('800'));
+    expect(find.text('800 ₪'), findsWidgets);
+
+    // صرف الراتب بخطوة واحدة: يُسجل الراتب ويخرج من الصندوق.
+    final cash = (await numbers()).$3;
+    await tester.tap(find.text('الراتب').last);
+    await settle(tester);
+    await tester.tap(find.text('صرف الراتب'));
+    await settle(tester);
+    await tester.tap(find.text('صرف 800 ₪'));
+    await settle(tester, 20);
+    var n = await numbers();
+    expect(n.$1, const Money.zero());
+    expect(n.$3, cash - Money.parse('800'));
+
+    // صُرف بالخطأ: حذف الحركة يرجع المبلغ للصندوق ولحسابه.
+    await tester.pump(const Duration(seconds: 5));
+    await press(tester, find.text('صرف راتب').first);
+    expect(find.text('دُفعت من'), findsOneWidget);
+    await tester.tap(find.text('حذف'));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'حذف'));
+    await settle(tester, 20);
+    n = await numbers();
+    expect(n.$1, Money.parse('800'));
+    expect(n.$3, cash);
+    expect(tester.takeException(), isNull);
+    await closeApp(tester);
   });
 }

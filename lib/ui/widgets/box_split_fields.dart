@@ -133,44 +133,35 @@ class BoxSplitFields extends StatelessWidget {
       if (cost != null && pieces != null)
         'شراء ال${input.pieceName} ${part(pieces)}',
     ]);
+    final stripPrice = MoneyField(
+      controller: input.stripPrice,
+      label: 'سعر بيع الشريط',
+      allowZero: false,
+      onChanged: (_) => input._stripEdited = true,
+    );
+    final piecePrice = MoneyField(
+      controller: input.piecePrice,
+      label: 'سعر بيع الحبة',
+      allowZero: false,
+      onChanged: (_) => input._pieceEdited = true,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            if (input.top != 'شريط') ...[
-              Expanded(child: _count(input.strips, 'كم شريط بالعلبة؟')),
-              const SizedBox(width: 8),
-            ],
-            Expanded(child: _count(input.perStrip, 'كم حبة بالشريط؟')),
-          ],
-        ),
+        if (input.top == 'شريط')
+          _count(input.perStrip, 'كم حبة بالشريط؟')
+        else
+          FieldPair(
+            _count(input.strips, 'كم شريط بالعلبة؟'),
+            _count(input.perStrip, 'كم حبة بالشريط؟'),
+            need: 145,
+          ),
         if (input.splits) ...[
           const SizedBox(height: 12),
-          Row(
-            children: [
-              if (input.stripCount != null)
-                Expanded(
-                  child: MoneyField(
-                    controller: input.stripPrice,
-                    label: 'سعر بيع الشريط',
-                    allowZero: false,
-                    onChanged: (_) => input._stripEdited = true,
-                  ),
-                ),
-              if (input.stripCount != null && input.pieceCount != null)
-                const SizedBox(width: 8),
-              if (input.pieceCount != null)
-                Expanded(
-                  child: MoneyField(
-                    controller: input.piecePrice,
-                    label: 'سعر بيع الحبة',
-                    allowZero: false,
-                    onChanged: (_) => input._pieceEdited = true,
-                  ),
-                ),
-            ],
-          ),
+          if (strips != null && pieces != null)
+            FieldPair(stripPrice, piecePrice, need: 130)
+          else
+            strips != null ? stripPrice : piecePrice,
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(

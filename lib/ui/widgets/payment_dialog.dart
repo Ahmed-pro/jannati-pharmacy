@@ -208,18 +208,21 @@ class _PaymentFormState extends State<_PaymentForm> {
 }
 
 /// تأكيد وصول إشعار الدفع الإلكتروني، ومعه اسم صاحب الدفعة ورقمه إن أراد
-/// البائع كتابتهما. null = لم يصل بعد، فلا يُعتبر الدفع مكتملًا.
+/// البائع كتابتهما. null = لم يصل بعد، فلا يُعتبر الدفع مكتملًا، وما كُتب يصل
+/// في [onTyped] ليبقى للمحاولة التالية.
 Future<PayerInfo?> confirmElectronicPayment(
   BuildContext context, {
   required String method,
   required Money amount,
   PayerInfo? payer,
+  ValueChanged<PayerInfo>? onTyped,
 }) => showSheet<PayerInfo>(
   context,
   dismissible: false,
   title: 'الدفع عبر ${paymentMethodLabels[method]}',
   builder: (sheet) => _PayerForm(
     payer: payer,
+    onTyped: onTyped,
     top: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -259,8 +262,14 @@ Future<PayerInfo?> askPayer(BuildContext context, PayerInfo? payer) =>
     );
 
 class _PayerForm extends StatefulWidget {
-  const _PayerForm({required this.payer, this.top, required this.button});
+  const _PayerForm({
+    required this.payer,
+    this.onTyped,
+    this.top,
+    required this.button,
+  });
   final PayerInfo? payer;
+  final ValueChanged<PayerInfo>? onTyped;
   final Widget? top;
   final Widget Function(VoidCallback done) button;
 
@@ -279,10 +288,12 @@ class _PayerFormState extends State<_PayerForm> {
     super.dispose();
   }
 
-  void _done() => Navigator.pop(
-    context,
-    PayerInfo(name: _name.text.trim(), phone: _phone.text.trim()),
-  );
+  PayerInfo get _info =>
+      PayerInfo(name: _name.text.trim(), phone: _phone.text.trim());
+
+  void _done() => Navigator.pop(context, _info);
+
+  void _typed(String _) => widget.onTyped?.call(_info);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -291,6 +302,7 @@ class _PayerFormState extends State<_PayerForm> {
       if (widget.top != null) ...[widget.top!, const SizedBox(height: 16)],
       TextField(
         controller: _name,
+        onChanged: _typed,
         textInputAction: TextInputAction.next,
         decoration: const InputDecoration(
           labelText: 'اسم صاحب الدفعة (اختياري)',
@@ -299,6 +311,7 @@ class _PayerFormState extends State<_PayerForm> {
       const SizedBox(height: 12),
       TextField(
         controller: _phone,
+        onChanged: _typed,
         keyboardType: TextInputType.phone,
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.right,

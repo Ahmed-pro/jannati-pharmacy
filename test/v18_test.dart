@@ -226,7 +226,7 @@ void main() {
           ],
         ]),
       );
-      expect((await plan('30')).errors.single, contains('تعديل الصنف'));
+      expect((await plan('30')).errors.single, contains('تعديل الدواء'));
       final ok = await plan('20');
       expect(ok.errors, isEmpty);
       expect(ok.rows.single.qty, 40);

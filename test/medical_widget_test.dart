@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app_services.dart';
@@ -19,11 +18,15 @@ import 'package:pharmaflow/ui/screens/inventory/medicine_form_screen.dart';
 import 'package:pharmaflow/ui/screens/medical/child_dose_screen.dart';
 import 'package:pharmaflow/ui/screens/medical/medical_screen.dart';
 import 'package:pharmaflow/ui/screens/medical/medicine_info_screen.dart';
+import 'package:pharmaflow/ui/screens/medical/medicine_sheet_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
 import 'package:pharmaflow/ui/theme.dart';
+import 'package:pharmaflow/ui/widgets/design.dart';
+import 'package:pharmaflow/ui/widgets/medical_widgets.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// شاشات المعلومات الطبية على شاشة جوال. المواد والأرقام وهمية.
 void main() {
@@ -32,16 +35,7 @@ void main() {
   late SessionContext ctx;
   late MedicalRepo repo;
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
-  });
+  setUpAll(loadAppFonts);
 
   setUp(() {
     db = memoryDb();
@@ -49,18 +43,6 @@ void main() {
     auth = AuthService(db, FakeAuthGateway()..addAccount('a@ph.ps', 'secret1'));
   });
   tearDown(() => db.close());
-
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
 
   Future<void> shot(WidgetTester tester, String name) async {
     expect(tester.takeException(), isNull, reason: name);
@@ -73,9 +55,7 @@ void main() {
   }
 
   Future<void> phone(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     await tester.runAsync(() async {
       final user = await auth.signIn('a@ph.ps', 'secret1');
       ctx = SessionContext(
@@ -86,32 +66,25 @@ void main() {
     });
   }
 
-  Widget host(Widget home) => AppScope(
-    services: AppServices(db: db, auth: auth, syncRunner: null),
-    child: SessionScope(
-      session: ctx,
-      child: MaterialApp(
-        theme: buildTheme(),
-        locale: const Locale('ar'),
-        supportedLocales: const [Locale('ar')],
-        localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        builder: (_, child) =>
-            Directionality(textDirection: TextDirection.rtl, child: child!),
-        home: home,
+  Future<void> open(WidgetTester tester, Widget home) async {
+    await tester.pumpWidget(
+      AppScope(
+        services: AppServices(db: db, auth: auth, syncRunner: null),
+        child: SessionScope(
+          session: ctx,
+          child: MaterialApp(
+            theme: buildTheme(),
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            builder: (_, child) =>
+                Directionality(textDirection: TextDirection.rtl, child: child!),
+            home: home,
+          ),
+        ),
       ),
-    ),
-  );
-
-  Future<void> close(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-  }
-
-  Future<void> tap(WidgetTester tester, Finder f) async {
-    await tester.ensureVisible(f);
-    await tester.pump();
-    await tester.tap(f);
-    await go(tester);
+    );
+    await settle(tester);
   }
 
   Future<String> medicine(
@@ -144,8 +117,16 @@ void main() {
   }
 
   const source = 'نشرة تجريبية، القسم 4';
+  Future<void> approveAll() async =>
+      repo.approve(ctx, await repo.all(), pharmacist: 'د. تجربة');
 
-  testWidgets('بطاقة الصنف: مادة جديدة وتركيزها، والاسم العلمي يُكتب وحده', (
+  /// «مناسب» أو «بحذر» أو «غير مناسب» لأحدهم في صفحة الدواء.
+  Finder suit(Patient p, String label) => find.descendant(
+    of: find.byType(SuitPicker).at(p.index),
+    matching: find.text(label),
+  );
+
+  testWidgets('بيانات الدواء: مادة جديدة وتركيزها، والاسم العلمي وحده', (
     tester,
   ) async {
     await phone(tester);
@@ -153,33 +134,36 @@ void main() {
     await tester.runAsync(() async {
       m = await MedicinesRepo(db).get(await medicine('Alphadol', const []));
     });
-    await tester.pumpWidget(host(MedicineFormScreen(existing: m)));
-    await go(tester);
-    await tap(tester, find.text('إضافة المادة الفعالة وتركيزها'));
+    await open(tester, MedicineFormScreen(existing: m));
+    await press(tester, find.text('إضافة المادة الفعالة وتركيزها'));
     await tester.enterText(find.byType(TextField).last, 'Alpha');
-    await go(tester);
-    await tester.tap(find.text('إضافة «Alpha»'));
-    await go(tester);
-    await tester.enterText(find.byType(TextField).last, 'خمسمية');
-    await tester.tap(find.text('موافق'));
-    await go(tester);
-    expect(find.textContaining('اكتبه هكذا'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, '500mg');
-    await tester.tap(find.text('موافق'));
-    await go(tester);
+    await settle(tester);
+    await press(tester, find.text('إضافة «Alpha»'));
+    // بلا كمية: يقول ماذا يُكتب.
+    await press(tester, find.text('حفظ التركيز'));
+    expect(find.text('اكتب الكمية، مثل 500'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'الكمية').last,
+      '500',
+    );
+    await settle(tester, 2);
+    await shot(tester, 'strength');
+    await press(tester, find.text('حفظ التركيز'));
     expect(find.text('500 ملغ'), findsOneWidget);
     await shot(tester, 'form');
-    await tap(tester, find.text('حفظ'));
+    await press(tester, find.text('حفظ التعديل'));
     await tester.runAsync(() async {
       final now = await MedicinesRepo(db).get(m.id);
       expect(now.scientificName, 'Alpha');
       expect(now.drugForm, DrugForm.tablet);
       expect(now.ingredientList.single.strength, '500 ملغ');
     });
-    await close(tester);
+    await closeApp(tester);
   });
 
-  testWidgets('كتابة خاصية ثم اعتمادها تظهر للموظف', (tester) async {
+  testWidgets('معلومات الدواء بالاختيار، وبعد الاعتماد تظهر للموظف', (
+    tester,
+  ) async {
     await phone(tester);
     late String med;
     await tester.runAsync(() async {
@@ -189,58 +173,115 @@ void main() {
       ]);
       await medicine('Alphanol', [Ingredient(a, amount: 500, unit: 'mg')]);
     });
-    await tester.pumpWidget(host(const MedicalScreen()));
-    await go(tester);
-    await shot(tester, 'substances');
-    await tester.tap(find.text('Alpha'));
-    await go(tester);
-    await shot(tester, 'subject-empty');
-    await tap(tester, find.text('الرضاعة'));
-    await tester.tap(find.text('بحذر أو بإشراف طبيب'));
-    await go(tester);
-    await tap(tester, find.text('حفظ كمسودة'));
-    expect(find.textContaining('اكتب المصدر'), findsOneWidget);
-    await tester.tap(find.text('حسنًا'));
-    await go(tester);
-    await tester.enterText(find.widgetWithText(TextField, 'المصدر *'), source);
-    await shot(tester, 'fact');
-    await tap(tester, find.text('حفظ كمسودة'));
-    expect(find.text('بانتظار الاعتماد'), findsOneWidget);
-    await shot(tester, 'subject');
-    await tester.tap(find.text('مراجعة واعتماد (1)'));
-    await go(tester);
-    // لا اعتماد بلا اسم وتأكيد المراجعة.
-    await tester.tap(find.widgetWithText(FilledButton, 'اعتماد'));
-    await go(tester);
-    expect(find.text('راجعت كل ما فوق مع مصدره'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'د. تجربة');
-    await tester.tap(find.byType(Checkbox));
-    await go(tester);
-    await shot(tester, 'approve');
-    await tester.tap(find.widgetWithText(FilledButton, 'اعتماد'));
-    await go(tester);
-    expect(find.text('معتمدة'), findsOneWidget);
-    await close(tester);
+    await open(tester, const MedicalScreen());
+    await shot(tester, 'list');
+    await press(tester, find.text('Alphadol'));
+    await press(tester, suit(Patient.nursing, 'بحذر'));
+    await press(tester, suit(Patient.child, 'مناسب'));
+    await press(tester, find.widgetWithText(FilterChip, 'نعاس'));
+    // لا حفظ بلا مصدر، ولا اعتماد بلا اسم الصيدلي.
+    await press(tester, find.text('حفظ واعتماد'));
+    expect(find.text('اختر من أين أخذت المعلومات الجديدة'), findsOneWidget);
+    await press(tester, find.widgetWithText(ChoiceChip, 'نشرة الدواء'));
+    await press(tester, find.text('حفظ واعتماد'));
+    expect(find.text('اكتب اسم الصيدلي الذي راجعها'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'اسم الصيدلي'),
+      'د. تجربة',
+    );
+    await settle(tester, 2);
+    await shot(tester, 'sheet');
+    await press(tester, find.text('حفظ واعتماد'));
+    // الدواءان من نفس المادة: المرضع والأعراض لهما، والطفل لدواء واحد.
+    expect(find.text('معتمدة'), findsNWidgets(2));
+    await shot(tester, 'approved');
+    await closeApp(tester);
 
-    await tester.pumpWidget(host(MedicineInfoScreen(medicineId: med)));
-    await go(tester);
-    expect(find.text('Alpha 500 ملغ'), findsOneWidget);
-    expect(find.text('بحذر أو بإشراف طبيب'), findsOneWidget);
-    expect(find.text('غير معروف'), findsWidgets);
-    expect(find.textContaining('اعتمدها: د. تجربة'), findsOneWidget);
+    await open(tester, MedicineInfoScreen(medicineId: med));
+    expect(find.text('Alpha 500 ملغ، حبوب'), findsOneWidget);
+    Finder row(String who) => find.ancestor(
+      of: find.textContaining(who, findRichText: true),
+      matching: find.byType(ListTile),
+    );
+    for (final (who, tag) in [
+      ('المرضع', 'بحذر'),
+      ('الطفل', 'مناسب'),
+      ('كبير السن', 'غير معروف'),
+    ]) {
+      expect(
+        find.descendant(of: row(who).first, matching: find.text(tag)),
+        findsOneWidget,
+        reason: who,
+      );
+    }
+    expect(find.text('نعاس'), findsOneWidget);
     await shot(tester, 'info');
     await tester.scrollUntilVisible(
       find.text('Alphanol'),
-      400,
+      300,
       scrollable: find.byType(Scrollable).first,
     );
-    await go(tester);
-    expect(find.textContaining('نفس المادة والتركيز والشكل'), findsOneWidget);
+    expect(find.text('نفس المادة والتركيز والشكل'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('اعتمدها: د. تجربة').first,
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await shot(tester, 'info-end');
-    await close(tester);
+    await closeApp(tester);
   });
 
-  testWidgets('حاسبة الطفل: بلا قاعدة لا رقم، وبالوزن تطلب الوزن', (
+  testWidgets('جرعة الشراب بالاختيار، وقبل الاعتماد لا تظهر للموظف', (
+    tester,
+  ) async {
+    await phone(tester);
+    late String med;
+    await tester.runAsync(() async {
+      final a = await repo.saveSubstance(ctx, name: 'Alpha');
+      med = await medicine('Alpha Syrup', [
+        Ingredient(a, amount: 120, unit: 'mg', per: 5),
+      ], form: DrugForm.syrup);
+    });
+    await open(tester, MedicineSheetScreen(medicineId: med));
+    await press(tester, find.text('إضافة جرعة'));
+    await press(tester, find.text('إضافة الجرعة'));
+    expect(find.text('اختر العمر والكمية وكم مرة باليوم'), findsOneWidget);
+    for (final choice in ['من سنتين إلى 6', '5 مل', '3 مرات']) {
+      await press(tester, find.widgetWithText(FilterChip, choice));
+    }
+    // الجرعة جملة كاملة قبل الإضافة، لتُقارن بالنشرة.
+    expect(find.textContaining('5 مل، 3 مرات باليوم'), findsOneWidget);
+    await shot(tester, 'dose-pick');
+    await press(tester, find.text('إضافة الجرعة'));
+    expect(
+      find.text('5 مل (120 ملغ)، 3 مرات باليوم'),
+      findsNothing,
+      reason: 'كُتبت بالمل فلا تُحوّل',
+    );
+    expect(find.text('5 مل، 3 مرات باليوم'), findsOneWidget);
+    await press(tester, find.widgetWithText(ChoiceChip, 'مكتوبة على العلبة'));
+    await press(tester, find.text('راجعها صيدلي'));
+    await press(tester, find.text('حفظ للمراجعة'));
+    await tester.runAsync(() async {
+      final r = (await repo.all()).single;
+      expect(r.isApproved, isFalse);
+      expect(r.source, 'علبة Alpha Syrup');
+      expect(r.doseRule.max, 5);
+      expect(r.doseRule.unit, 'ml');
+      expect(r.doseRule.timesMax, 3);
+      expect(r.doseRule.maxDaily, 15);
+    });
+    await closeApp(tester);
+
+    await open(tester, MedicineInfoScreen(medicineId: med));
+    expect(find.text('معلومات تنتظر اعتماد الصيدلي'), findsOneWidget);
+    expect(find.text('لا معلومات معتمدة عن هذا الدواء بعد.'), findsOneWidget);
+    expect(find.textContaining('مرات باليوم'), findsNothing);
+    await shot(tester, 'waiting');
+    await closeApp(tester);
+  });
+
+  testWidgets('جرعة الطفل: بلا قاعدة لا رقم، وبالوزن تطلب الوزن', (
     tester,
   ) async {
     await phone(tester);
@@ -270,65 +311,65 @@ void main() {
         ),
         const MedicalInput(source: source, route: DrugRoute.oral),
       );
-      await repo.approve(ctx, await repo.all(), pharmacist: 'د. تجربة');
+      await approveAll();
     });
-    await tester.pumpWidget(host(ChildDoseScreen(medicineId: none)));
-    await go(tester);
+    await open(tester, ChildDoseScreen(medicineId: none));
     expect(find.text('لا يمكن حساب الجرعة'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
-    await close(tester);
+    await closeApp(tester);
 
-    await tester.pumpWidget(host(ChildDoseScreen(medicineId: med)));
-    await go(tester);
-    await tester.enterText(find.byType(TextField).first, '٣');
-    await go(tester);
+    await open(tester, ChildDoseScreen(medicineId: med));
+    await tester.enterText(find.widgetWithText(TextField, 'عمر الطفل'), '٣');
+    await settle(tester);
     expect(find.text('اكتب وزن الطفل'), findsOneWidget);
-    expect(find.textContaining('كم مرة باليوم'), findsNothing);
-    await tester.enterText(find.byType(TextField).last, '14');
-    await go(tester);
+    expect(find.text('للمرة الواحدة'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'وزنه الآن'), '14');
+    await settle(tester);
     expect(find.text('5.9 إلى 8.7 مل'), findsOneWidget);
-    expect(find.text('2000 ملغ'), findsOneWidget);
+    expect(find.textContaining('2000 ملغ'), findsOneWidget);
     await shot(tester, 'dose');
-    await close(tester);
+    await closeApp(tester);
   });
 
-  testWidgets('محرر الجرعة: يقول ما ينقص ويعرض القاعدة قبل الحفظ', (
+  testWidgets('جرعة حسب الوزن: تقول ما ينقص، وتعرضها قبل الحفظ', (
     tester,
   ) async {
     await phone(tester);
-    await tester.runAsync(() => repo.saveSubstance(ctx, name: 'Alpha'));
-    await tester.pumpWidget(host(const MedicalScreen()));
-    await go(tester);
-    await tester.tap(find.text('Alpha'));
-    await go(tester);
-    await tap(tester, find.text('جرعة أطفال'));
-    expect(find.textContaining('ينقص:'), findsOneWidget);
-    Future<void> write(String label, String v) async {
-      final f = find.widgetWithText(TextField, label);
-      await tester.ensureVisible(f);
-      await tester.enterText(f, v);
-      await tester.pump();
+    late String med;
+    await tester.runAsync(() async {
+      final a = await repo.saveSubstance(ctx, name: 'Alpha');
+      med = await medicine('Alpha Syrup', [
+        Ingredient(a, amount: 120, unit: 'mg', per: 5),
+      ], form: DrugForm.syrup);
+    });
+    await open(tester, MedicineSheetScreen(medicineId: med));
+    await press(tester, find.text('جرعة حسب الوزن'));
+    Future<void> write(String label, String v, {String? under}) async {
+      final f = find.descendant(
+        of: under == null
+            ? find.byType(Scaffold).last
+            : find.ancestor(of: find.text(under), matching: find.byType(Shelf)),
+        matching: find.widgetWithText(TextField, label),
+      );
+      await tester.ensureVisible(f.first);
+      await tester.enterText(f.first, v);
+      await settle(tester, 1);
     }
 
     await write('من عمر', '6');
-    await write('أعلى جرعة *', '15');
-    await write('أعلى مرات باليوم *', '4');
-    await write('أقصى باليوم (ملغ)', '2000');
-    await go(tester);
-    await shot(tester, 'dose-editor');
-    await write('المصدر *', source);
-    expect(find.textContaining('15 ملغ/كغ كل مرة × 4 باليوم'), findsOneWidget);
-    await tap(tester, find.text('حفظ كمسودة'));
-    expect(find.textContaining('اختر طريقة الاستعمال'), findsOneWidget);
-    await tester.tap(find.text('حسنًا'));
-    await go(tester);
-    await tap(tester, find.text('طريقة الاستعمال *'));
-    await tester.tap(find.text('بالفم').last);
-    await go(tester);
-    await tap(tester, find.text('حفظ كمسودة'));
-    expect(find.text('بانتظار الاعتماد'), findsOneWidget);
-    await shot(tester, 'subject-dose');
-    await close(tester);
+    await write('إلى', '15', under: 'الجرعة كما في النشرة');
+    await press(tester, find.text('إضافة الجرعة'));
+    // بقيت الصفحة مفتوحة: ناقص كم مرة والحد الأقصى.
+    expect(find.text('الجرعة كما في النشرة'), findsOneWidget);
+    await press(tester, find.widgetWithText(FilterChip, '4'));
+    await write('باليوم', '2000', under: 'الحد الأقصى');
+    expect(find.textContaining('15 ملغ لكل كغ'), findsOneWidget);
+    await shot(tester, 'weight-dose');
+    await press(tester, find.text('إضافة الجرعة'));
+    expect(find.text('الجرعة كما في النشرة'), findsNothing);
+    expect(find.textContaining('15 ملغ لكل كغ، 4 مرات باليوم'), findsOneWidget);
+    await shot(tester, 'sheet-dose');
+    await closeApp(tester);
   });
 
   testWidgets('البيع: تداخل خطير يحتاج تأكيدًا ويُسجل', (tester) async {
@@ -354,27 +395,21 @@ void main() {
         Severity.major,
         const MedicalInput(detail: 'شرح التداخل', source: source),
       );
-      await repo.approve(ctx, await repo.all(), pharmacist: 'د. تجربة');
+      await approveAll();
     });
-    await tester.pumpWidget(host(Scaffold(body: PosScreen(cart: cart))));
-    await go(tester);
+    await open(tester, PosScreen(cart: cart));
     expect(find.textContaining('تداخل خطير'), findsOneWidget);
     await shot(tester, 'pos');
-    final pay = find.byWidgetPredicate(
-      (w) => w is Text && (w.data ?? '').contains('إتمام'),
-    );
     Future<int> invoices() async =>
         (await db.select(db.salesInvoices).get()).length;
-    await tap(tester, pay.last);
+    await press(tester, find.text('إتمام البيع'));
     expect(find.text('انتبه قبل البيع'), findsOneWidget);
     await shot(tester, 'pos-confirm');
-    await tester.tap(find.text('رجوع للسلة'));
-    await go(tester);
+    await press(tester, find.text('رجوع للسلة'));
     expect(await tester.runAsync(invoices), 0);
-    await tap(tester, pay.last);
-    await tester.tap(find.text('إتمام البيع رغم التنبيه'));
-    await go(tester);
-    await go(tester);
+    await press(tester, find.text('إتمام البيع'));
+    await press(tester, find.text('إتمام البيع رغم التنبيه'));
+    await settle(tester);
     expect(await tester.runAsync(invoices), 1);
     await tester.runAsync(() async {
       final log = await (db.select(
@@ -382,53 +417,46 @@ void main() {
       )..where((t) => t.action.equals('sale_despite_warning'))).getSingle();
       expect(log.details, contains('تداخل'));
     });
-    await close(tester);
+    await closeApp(tester);
   });
 
-  testWidgets('البحث بالخصائص: المعتمد المطابق فقط', (tester) async {
+  testWidgets('الأدوية: «يناسب» يعرض المعتمد المناسب فقط', (tester) async {
     await phone(tester);
     await tester.runAsync(() async {
-      final a = await repo.saveSubstance(ctx, name: 'Alpha');
-      final b = await repo.saveSubstance(ctx, name: 'Beta');
-      await medicine('Alphadol', [Ingredient(a)]);
-      await medicine('Betadol', [Ingredient(b)]);
-      for (final (s, v) in [(a, 'no'), (b, 'yes')]) {
+      for (final (name, v) in [('Alpha', 'ok'), ('Beta', 'avoid')]) {
+        final s = await repo.saveSubstance(ctx, name: name);
+        await medicine('${name}dol', [Ingredient(s)]);
         await repo.saveFact(
           ctx,
           MedicalSubject.substance(s),
-          Topic.drowsiness,
+          Topic.lactation,
           MedicalInput(value: v, source: source),
         );
       }
-      await repo.approve(ctx, await repo.all(), pharmacist: 'د. تجربة');
+      await approveAll();
+      // مكتوب أنه مناسب، ولم يعتمده أحد.
+      final c = await repo.saveSubstance(ctx, name: 'Gamma');
+      await medicine('Gammadol', [Ingredient(c)]);
+      await repo.saveFact(
+        ctx,
+        MedicalSubject.substance(c),
+        Topic.lactation,
+        const MedicalInput(value: 'ok', source: source),
+      );
     });
-    await tester.pumpWidget(host(const InventoryScreen()));
-    await go(tester);
-    expect(find.text('Betadol'), findsOneWidget);
-    await tester.tap(find.text('خصائص الدواء'));
-    await go(tester);
-    await tester.scrollUntilVisible(
-      find.text('يسبب النعاس'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await go(tester);
-    final row = find
-        .ancestor(
-          of: find.widgetWithText(ChoiceChip, 'ممكن'),
-          matching: find.byType(Wrap),
-        )
-        .first;
-    await tap(
-      tester,
-      find.descendant(of: row, matching: find.widgetWithText(ChoiceChip, 'لا')),
-    );
-    await shot(tester, 'traits');
-    await tester.tap(find.text('عرض الأدوية'));
-    await go(tester);
+    await open(tester, const InventoryScreen());
+    for (final name in ['Alphadol', 'Betadol', 'Gammadol']) {
+      expect(find.text(name), findsOneWidget);
+    }
+    await press(tester, find.widgetWithText(ChoiceChip, 'يناسب…'));
+    await press(tester, find.widgetWithText(FilterChip, 'المرضع'));
+    await shot(tester, 'suits');
+    await press(tester, find.text('عرض الأدوية'));
+    expect(find.widgetWithText(ChoiceChip, 'يناسب المرضع'), findsOneWidget);
     expect(find.text('Alphadol'), findsOneWidget);
     expect(find.text('Betadol'), findsNothing);
+    expect(find.text('Gammadol'), findsNothing);
     await shot(tester, 'inventory');
-    await close(tester);
+    await closeApp(tester);
   });
 }

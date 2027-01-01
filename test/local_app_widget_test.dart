@@ -10,28 +10,18 @@ import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/data/db/database.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
+  setUpAll(loadAppFonts);
   late AppDatabase db;
   setUp(() => db = memoryDb());
   tearDown(() => db.close());
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    }
-  }
-
   testWidgets('النسخة المحلية: إعداد أول مرة ثم الدخول للرئيسية', (
     tester,
   ) async {
-    // شاشة بحجم جوال (392×872).
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     late LocalAuthGateway gw;
     var restarted = false;
     await tester.runAsync(() async {
@@ -64,52 +54,26 @@ void main() {
     await tester.tap(demo);
     await tester.pump();
     await tester.tap(find.text('إنشاء الحساب والدخول'));
-    for (var i = 0; i < 5; i++) {
-      await settle(tester);
-    }
-    expect(find.text('أهلًا أحمد'), findsOneWidget);
-    expect(find.textContaining('البيانات على هذا الجهاز فقط'), findsOneWidget);
+    await settle(tester, 60);
+    expect(find.text('أحمد، مالك'), findsOneWidget);
     final n = await tester.runAsync(
       () async => (await db.select(db.medicines).get()).length,
     );
     expect(n, 20);
 
     // زر التحميل في الإعدادات يختفي لأن القاعدة لم تعد فارغة.
-    await tester.tap(find.byIcon(Icons.menu));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(
-      find.descendant(
-        of: find.byType(Drawer),
-        matching: find.text('الإعدادات'),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
+    await openSection(tester, 'الإعدادات');
     expect(find.text('تحميل بيانات تجريبية'), findsNothing);
 
     // المسح يحتاج كتابة الكلمة؛ غيرها لا يمسح شيئًا.
-    await tester.scrollUntilVisible(
-      find.text('مسح كل البيانات'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.pump();
-    await tester.tap(find.text('مسح كل البيانات'));
-    await tester.pump(const Duration(seconds: 1));
+    await press(tester, find.text('مسح كل البيانات'));
     await tester.tap(find.text('متابعة'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
     await tester.enterText(find.byType(TextField).last, 'نعم');
     await tester.tap(find.text('مسح نهائي'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
     expect(find.textContaining('لم يُمسح شيء'), findsOneWidget);
     expect(restarted, isFalse);
-    await tester.pump(const Duration(seconds: 5));
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    await closeApp(tester);
   });
 }

@@ -36,7 +36,7 @@ const _labels = {
   'purchase_invoice_voids': 'إلغاء فاتورة شراء',
   'payments': 'دفعة',
   'expenses': 'مصروف',
-  'employee_pay_terms': 'أجر موظف',
+  'employee_pay_terms': 'راتب موظف',
   'attendance_events': 'دوام',
   'employee_ledger': 'حركة راتب',
   'audit_log': 'سجل العمليات',

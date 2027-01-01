@@ -143,8 +143,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
           const FieldLabel('التصنيف'),
           Live<List<ExpenseCategory>>(
             watch: s.expenses.watchCategories,
-            builder: (context, cats) => Wrap(
-              spacing: 8,
+            builder: (context, cats) => ChipWrap(
               children: [
                 for (final c in cats ?? const <ExpenseCategory>[])
                   ChoiceChip(

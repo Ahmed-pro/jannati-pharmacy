@@ -233,9 +233,7 @@ class _InvoiceRow extends StatelessWidget {
           MethodBadge(inv.paymentMethod),
         ],
       ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      trailing: RowEnd(
         children: [
           Text(
             x.total.format(),

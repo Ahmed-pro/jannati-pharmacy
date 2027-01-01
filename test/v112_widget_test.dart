@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
 import 'package:pharmaflow/app_services.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
 import 'package:pharmaflow/core/dates.dart';
+import 'package:pharmaflow/core/format.dart';
 import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/core/session.dart';
 import 'package:pharmaflow/data/db/database.dart';
@@ -17,10 +17,9 @@ import 'package:pharmaflow/ui/screens/sales/invoice_detail_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
 import 'package:pharmaflow/ui/screens/sales/sales_history_screen.dart';
 
-import 'package:pharmaflow/ui/widgets/method_picker.dart';
-
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: تعديل فاتورة بيع، وتسجيل فاتورة ليوم سابق.
 void main() {
@@ -33,33 +32,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('شاشات 1.12', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final shots = Platform.environment['SHOTS'];
     Future<void> shot(String name) async {
       expect(tester.takeException(), isNull, reason: name);
@@ -122,11 +100,11 @@ void main() {
       await tester.enterText(find.byType(TextField).last, 'Nexium');
       await go(tester);
       await tap(find.widgetWithText(ListTile, 'Nexium').last);
-      await tap(find.widgetWithText(ListTile, 'علبة').last);
+      await tap(find.text('علبة').last);
     }
 
-    final now = DateTime.now();
-    final yesterday = formatDate(DateTime(now.year, now.month, now.day - 1));
+    Finder more() => find.byTooltip('أكثر');
+    final yesterday = fullDayText(addDays(todayLocal(), -1));
 
     // فاتورة بتاريخ أمس من شاشة الفواتير.
     await push(const SalesHistoryScreen());
@@ -135,8 +113,8 @@ void main() {
     await shot('1_history');
     await tap(find.text('فاتورة بهذا التاريخ'));
     await addNexium();
-    await tap(find.byIcon(Icons.add_circle_outline));
-    await tap(find.byIcon(Icons.add_circle_outline));
+    await tap(more());
+    await tap(more());
     expect(find.text('تاريخ البيع: $yesterday'), findsOneWidget);
     await shot('2_old');
     await tap(find.text('إتمام البيع'));
@@ -145,18 +123,17 @@ void main() {
 
     // تعديلها: كل الكمية مباعة، فيُحذف الصنف ويُضاف من جديد.
     await tester.pump(const Duration(seconds: 6));
-    await tap(find.byType(MethodBadge).last);
+    await tap(find.widgetWithText(ListTile, 'Nexium'));
     await shot('3_detail');
     await tap(find.text('تعديل الفاتورة'));
-    for (var i = 0; i < 3; i++) {
-      await tap(find.byIcon(Icons.remove_circle_outline));
-    }
-    expect(find.textContaining('السلة فارغة'), findsOneWidget);
+    await tap(find.byTooltip('أقل'));
+    await tap(find.byTooltip('أقل'));
+    await tap(find.byTooltip('حذف'));
+    expect(find.text('السلة فارغة'), findsOneWidget);
     await addNexium();
-    await tap(find.byIcon(Icons.add_circle_outline));
+    await tap(more());
     await tap(find.byTooltip('إنقاص لعدد صحيح'));
     await tap(find.text('PalPay'));
-    await tap(find.text('تخطي'));
     await shot('4_edit');
     await tap(find.text('حفظ التعديل'));
     await tap(find.textContaining('وصلني الإشعار'));
@@ -182,7 +159,7 @@ void main() {
 
     // البحث باسم الدواء من يوم آخر، ثم حذف الفاتورة.
     await tap(find.byTooltip('اليوم التالي'));
-    expect(find.text('لا توجد فواتير'), findsOneWidget);
+    expect(find.text('لا فواتير'), findsWidgets);
     await tester.enterText(find.byType(TextField).last, 'nexi');
     await go(tester);
     await shot('6_search');
@@ -194,16 +171,17 @@ void main() {
     );
     await tap(find.text('حذف الفاتورة نهائيًا'));
     await shot('6_delete');
-    await tap(find.widgetWithText(FilledButton, 'حذف'));
-    expect(find.text('لا توجد فواتير'), findsOneWidget);
+    await tap(find.widgetWithText(FilledButton, 'حذف الفاتورة'));
+    expect(find.text('لا فاتورة بهذا البحث'), findsOneWidget);
     expect(await stock(), 3);
     await tester.pump(const Duration(seconds: 6));
     nav.pop();
     await go(tester);
 
     // شاشة البيع نفسها: اليوم افتراضيًا.
-    await push(Scaffold(body: PosScreen(cart: Cart())));
-    expect(find.text('اليوم'), findsOneWidget);
+    await push(PosScreen(cart: Cart()));
+    expect(find.textContaining('تاريخ البيع'), findsNothing);
+    expect(find.byTooltip('بيع بتاريخ سابق'), findsOneWidget);
     await shot('7_pos');
 
     await tester.pumpWidget(const SizedBox());

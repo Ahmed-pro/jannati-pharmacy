@@ -211,7 +211,8 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
                 ? null
                 : Strength(
                     key.value,
-                    label: key.label,
+                    // «مستحقات الموردين (علينا)»: التوضيح في الملخص تحته.
+                    label: key.label.split(' (').first,
                     tint: key.value.startsWith('-') ? Tint.bad : Tint.info,
                   ),
             actions: [

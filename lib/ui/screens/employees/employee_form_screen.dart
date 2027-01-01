@@ -32,6 +32,17 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   String _payType = 'monthly';
   bool _saving = false;
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed => [
+    _name.text,
+    _phone.text,
+    _rate.text,
+    _hire,
+    _start,
+    _payType,
+  ].join('\u0000');
+  late final _opened = _typed;
+
   Employee? get _old => widget.existing?.employee;
   String get _payFrom => _start ?? widget.existing?.dues.start ?? _hire;
 
@@ -140,110 +151,114 @@ class _EmployeeFormScreenState extends State<EmployeeFormScreen> {
   @override
   Widget build(BuildContext context) {
     final isNew = _old == null;
-    return Scaffold(
-      appBar: BoxBar(title: isNew ? 'موظف جديد' : 'تعديل الموظف'),
-      bottomNavigationBar: BottomAction(
-        child: FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(isNew ? 'إضافة الموظف' : 'حفظ'),
+    return LeaveGuard(
+      dirty: !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: isNew ? 'موظف جديد' : 'تعديل الموظف'),
+        bottomNavigationBar: BottomAction(
+          child: FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(isNew ? 'إضافة الموظف' : 'حفظ التعديل'),
+          ),
         ),
-      ),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: pagePadding(context),
-          children: [
-            Shelf(
-              margin: const EdgeInsets.only(top: 14),
-              padding: const EdgeInsets.all(16),
-              divided: false,
-              children: [
-                TextFormField(
-                  controller: _name,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: 'الاسم'),
-                  validator: (v) =>
-                      (v ?? '').trim().isEmpty ? 'اكتب اسم الموظف' : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.right,
-                  decoration: const InputDecoration(
-                    labelText: 'رقم الهاتف (اختياري)',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DateField(
-                  label: 'تاريخ التوظيف',
-                  value: _hire,
-                  last: DateTime.now().add(const Duration(days: 60)),
-                  onChanged: (d) => setState(() {
-                    _hire = d;
-                    if (_start != null && _start!.compareTo(d) < 0) {
-                      _start = null;
-                    }
-                  }),
-                ),
-              ],
-            ),
-            if (isNew)
+        body: Form(
+          key: _form,
+          onChanged: () => setState(() {}),
+          child: ListView(
+            padding: pagePadding(context),
+            children: [
               Shelf(
-                title: 'الراتب',
+                margin: const EdgeInsets.only(top: 14),
                 padding: const EdgeInsets.all(16),
                 divided: false,
                 children: [
-                  PayTypePicker(
-                    selected: _payType,
-                    onChanged: (v) => setState(() => _payType = v),
-                  ),
-                  const SizedBox(height: 14),
-                  MoneyField(
-                    controller: _rate,
-                    label: 'كم ${payTypeUnit[_payType]}؟',
-                    allowZero: false,
+                  TextFormField(
+                    controller: _name,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(labelText: 'الاسم'),
+                    validator: (v) =>
+                        (v ?? '').trim().isEmpty ? 'اكتب اسم الموظف' : null,
                   ),
                   const SizedBox(height: 12),
-                  _startField(),
+                  TextFormField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                    decoration: const InputDecoration(
+                      labelText: 'رقم الهاتف (اختياري)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DateField(
+                    label: 'تاريخ التوظيف',
+                    value: _hire,
+                    last: DateTime.now().add(const Duration(days: 60)),
+                    onChanged: (d) => setState(() {
+                      _hire = d;
+                      if (_start != null && _start!.compareTo(d) < 0) {
+                        _start = null;
+                      }
+                    }),
+                  ),
                 ],
-              )
-            else
-              // الراتب يُعدّل من هنا فيظهر التغيير فورًا.
-              Live<EmployeeAccount>(
-                watch: () =>
-                    AppScope.of(context).employees.watchAccount(_old!.id),
-                builder: (context, v) {
-                  final a = v ?? widget.existing!;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _Terms(a),
-                      Shelf(
-                        padding: const EdgeInsets.all(16),
-                        divided: false,
-                        children: [_startField()],
-                      ),
-                      const SizedBox(height: 20),
-                      if (a.employee.archived)
-                        OutlinedButton(
-                          onPressed: () => _restore(a),
-                          child: const Text('إرجاعه للعمل'),
-                        )
-                      else
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            foregroundColor: context.colors.error,
-                          ),
-                          onPressed: () => _archive(a),
-                          child: const Text('إنهاء عمل الموظف'),
-                        ),
-                    ],
-                  );
-                },
               ),
-          ],
+              if (isNew)
+                Shelf(
+                  title: 'الراتب',
+                  padding: const EdgeInsets.all(16),
+                  divided: false,
+                  children: [
+                    PayTypePicker(
+                      selected: _payType,
+                      onChanged: (v) => setState(() => _payType = v),
+                    ),
+                    const SizedBox(height: 14),
+                    MoneyField(
+                      controller: _rate,
+                      label: 'كم ${payTypeUnit[_payType]}؟',
+                      allowZero: false,
+                    ),
+                    const SizedBox(height: 12),
+                    _startField(),
+                  ],
+                )
+              else
+                // الراتب يُعدّل من هنا فيظهر التغيير فورًا.
+                Live<EmployeeAccount>(
+                  watch: () =>
+                      AppScope.of(context).employees.watchAccount(_old!.id),
+                  builder: (context, v) {
+                    final a = v ?? widget.existing!;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _Terms(a),
+                        Shelf(
+                          padding: const EdgeInsets.all(16),
+                          divided: false,
+                          children: [_startField()],
+                        ),
+                        const SizedBox(height: 20),
+                        if (a.employee.archived)
+                          OutlinedButton(
+                            onPressed: () => _restore(a),
+                            child: const Text('إرجاعه للعمل'),
+                          )
+                        else
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              foregroundColor: context.colors.error,
+                            ),
+                            onPressed: () => _archive(a),
+                            child: const Text('إنهاء عمل الموظف'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -325,7 +340,7 @@ class _Terms extends StatelessWidget {
               color: context.colors.primary,
             ),
           ),
-          subtitle: const Text('زيادة أو نوع أجر جديد من يوم تحدده'),
+          subtitle: const Text('زيادة أو نوع راتب جديد من يوم تحدده'),
           onTap: () => _openTerm(context, a, null),
         ),
       ],

@@ -306,8 +306,7 @@ class _SuitsFormState extends State<_SuitsForm> {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Wrap(
-        spacing: 8,
+      ChipWrap(
         children: [
           for (final p in Patient.values)
             FilterChip(

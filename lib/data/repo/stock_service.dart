@@ -507,9 +507,7 @@ class StockService {
       final current = await db.batchQty(batchId);
       final delta = countedQty - current;
       if (delta == 0) {
-        throw const BusinessException(
-          'الكمية المعدودة مطابقة للنظام، لا حاجة للتسوية',
-        );
+        throw const BusinessException('الكمية المكتوبة هي المسجلة نفسها');
       }
       final id = await insertMovement(
         ctx,

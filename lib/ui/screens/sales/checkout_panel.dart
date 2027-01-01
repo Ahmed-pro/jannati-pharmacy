@@ -43,10 +43,11 @@ class CheckoutPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.texts;
+    final off = cart.discount.isZero ? null : 'خصم ${cart.discount.format()}';
     final changed = joinText([
-      if (!cart.discount.isZero || !cart.extra.isZero)
+      if (off != null || !cart.extra.isZero)
         'المجموع ${cart.subtotal.format()}',
-      if (!cart.discount.isZero) 'خصم ${cart.discount.format()}',
+      if (!canDiscount) off,
       if (!cart.extra.isZero) 'زيادة ${cart.extra.format()}',
     ]);
     final credit = cart.method == 'credit';
@@ -69,7 +70,8 @@ class CheckoutPanel extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3),
                           child: Text(
-                            cart.discount.isZero ? 'كتابة خصم' : 'تعديل الخصم',
+                            off ?? 'كتابة خصم',
+                            semanticsLabel: off == null ? null : 'تعديل: $off',
                             style: t.labelLarge?.copyWith(
                               color: context.colors.primary,
                             ),

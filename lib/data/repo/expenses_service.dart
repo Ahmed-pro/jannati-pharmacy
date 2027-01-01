@@ -241,7 +241,7 @@ class ExpensesService {
               categoryId: e.categoryId,
               amount: e.amount,
               expenseDate: e.expenseDate,
-              description: Value('عكس: $why'),
+              description: Value('حذف: $why'),
               reversesId: Value(e.id),
             ),
           );

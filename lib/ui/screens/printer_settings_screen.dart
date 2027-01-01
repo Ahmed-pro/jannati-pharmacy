@@ -145,9 +145,13 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     TextInputType? type,
     String? hint,
     bool ltr = false,
+    int lines = 1,
   }) => TextField(
     controller: c,
-    keyboardType: type,
+    // نص صريح، فلا يفتح Enter سطرًا في خانة تلتف على أكثر من سطر.
+    keyboardType: type ?? TextInputType.text,
+    minLines: 1,
+    maxLines: lines,
     textDirection: ltr ? TextDirection.ltr : null,
     textAlign: ltr ? TextAlign.right : TextAlign.start,
     decoration: InputDecoration(labelText: label, hintText: hint),
@@ -191,7 +195,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       const SizedBox(height: 12),
                       _field(_address, 'العنوان'),
                       const SizedBox(height: 12),
-                      _field(_footer, 'سطر أسفل الفاتورة'),
+                      _field(_footer, 'سطر أسفل الفاتورة', lines: 3),
                     ],
                   ),
                   Shelf(

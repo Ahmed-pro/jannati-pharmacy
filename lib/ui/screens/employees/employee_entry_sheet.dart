@@ -216,8 +216,7 @@ class _EntryFormState extends State<_EntryForm> {
           ],
           if (_reason == _absence && oneDay != null) ...[
             const FieldLabel('كم يوم غاب؟'),
-            Wrap(
-              spacing: 8,
+            ChipWrap(
               children: [
                 for (final (half, name) in const [
                   (1, 'نصف يوم'),
@@ -409,7 +408,7 @@ Future<void> _openSalaryEdit(
   final done = await showSheet<String>(
     context,
     title: 'تعديل أيام الراتب',
-    subtitle: 'يُحسب من جديد حسب الأيام والأجر',
+    subtitle: 'يُحسب من جديد حسب الأيام والراتب',
     builder: (_) => _SalaryDays(account: account, entry: e),
   );
   if (done != null && context.mounted) {

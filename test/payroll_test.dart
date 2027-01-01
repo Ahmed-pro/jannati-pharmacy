@@ -279,7 +279,7 @@ void main() {
       expect(a.dues.runningEnd, addDays(today, 2));
       await expectLater(
         () => e.employees.preview(id, addDays(today, 3)),
-        biz('لم تنتهِ'),
+        biz('لم تأتِ بعد'),
       );
       await e.employees.paySalary(
         e.ctx,
@@ -429,7 +429,7 @@ void main() {
       await expectLater(
         () =>
             e.employees.editEntry(e.ctx, adv, newId: newId(), amount: m('10')),
-        biz('معكوس مسبقًا'),
+        biz('محذوفة مسبقًا'),
       );
       await e.employees.reverseEntry(e.ctx, adv2);
       expect((await acc(id)).due, m('280'));
@@ -620,7 +620,10 @@ void main() {
       await expectLater(() => days(id, [11]), biz('قبل تاريخ التوظيف'));
       await expectLater(() => days(id, [2, 2]), biz('متداخلان'));
       await e.employees.settle(e.ctx, id, toDate: today, expectedFrom: ago(10));
-      await expectLater(() => days(id, [2], recalc: false), biz('مقفلة'));
+      await expectLater(
+        () => days(id, [2], recalc: false),
+        biz('راتبه مسجل حتى'),
+      );
       await days(id, [2, 1]);
       a = await acc(id);
       expect(a.balance, m('500'));

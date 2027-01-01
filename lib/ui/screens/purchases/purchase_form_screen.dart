@@ -105,6 +105,27 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   bool _noSupplier = false;
   String? _partError;
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed => [
+    _supplierId,
+    _date,
+    _invNo.text,
+    _note.text,
+    _pay.name,
+    _part.text,
+    _method,
+    for (final l in _lines)
+      for (final i in l.inputs) ...[
+        i.medicineId,
+        i.qty,
+        i.unitCost.agorot,
+        i.expiryInput,
+        i.batchNo,
+        for (final u in i.saleUnits ?? const <SaleUnit>[]) u.price.agorot,
+      ],
+  ].join('\u0000');
+  late final _opened = _typed;
+
   @override
   void dispose() {
     for (final c in [_invNo, _part, _note]) {
@@ -266,129 +287,135 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       _Pay.part => _total - part,
       _Pay.none => _total,
     };
-    return Scaffold(
-      appBar: BoxBar(
-        title: _old == null ? 'فاتورة شراء جديدة' : 'تعديل فاتورة الشراء',
-      ),
-      bottomNavigationBar: BottomAction(
-        child: MoneyButton(
-          label: _lines.isEmpty
-              ? 'حفظ الفاتورة'
-              : 'حفظ الفاتورة ${_total.format()}',
-          busy: _saving,
-          onPressed: _save,
+    return LeaveGuard(
+      dirty: !_saving && (_old == null ? _lines.isNotEmpty : _typed != _opened),
+      child: Scaffold(
+        appBar: BoxBar(
+          title: _old == null ? 'فاتورة شراء جديدة' : 'تعديل فاتورة الشراء',
         ),
-      ),
-      body: ListView(
-        padding: pagePadding(context, top: 16),
-        children: [
-          Live<List<SupplierSummary>>(
-            watch: () => s.suppliers.watchAll(includeArchived: true),
-            builder: (context, list) => PickField(
-              label: 'المورد *',
-              text: list
-                  ?.where((x) => x.supplier.id == _supplierId)
-                  .firstOrNull
-                  ?.supplier
-                  .name,
-              error: _noSupplier ? 'اختر المورد' : null,
-              onTap: _pickSupplier,
-            ),
+        bottomNavigationBar: BottomAction(
+          child: MoneyButton(
+            label: _lines.isEmpty
+                ? 'حفظ الفاتورة'
+                : 'حفظ الفاتورة ${_total.format()}',
+            busy: _saving,
+            onPressed: _save,
           ),
-          const SizedBox(height: 12),
-          DateField(
-            label: 'تاريخ الفاتورة',
-            value: _date,
-            last: DateTime.now(),
-            onChanged: (d) => setState(() => _date = d),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _invNo,
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.right,
-            decoration: const InputDecoration(
-              labelText: 'رقم فاتورة المورد (اختياري)',
-            ),
-          ),
-          Shelf(
-            title: _lines.isEmpty ? 'الأدوية' : 'الأدوية (${_lines.length})',
-            children: [
-              for (final (i, l) in _lines.indexed) _lineRow(i, l),
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: OutlinedButton.icon(
-                  onPressed: _addLine,
-                  icon: const Icon(Icons.add),
-                  label: const Text('إضافة دواء'),
-                ),
+        ),
+        body: ListView(
+          padding: pagePadding(context, top: 16),
+          children: [
+            Live<List<SupplierSummary>>(
+              watch: () => s.suppliers.watchAll(includeArchived: true),
+              builder: (context, list) => PickField(
+                label: 'المورد *',
+                text: list
+                    ?.where((x) => x.supplier.id == _supplierId)
+                    .firstOrNull
+                    ?.supplier
+                    .name,
+                error: _noSupplier ? 'اختر المورد' : null,
+                onTap: _pickSupplier,
               ),
-            ],
-          ),
-          Shelf(
-            title: 'الدفع',
-            divided: false,
-            padding: const EdgeInsets.all(16),
-            children: [
-              ChoiceRow<_Pay>(
-                options: const {
-                  _Pay.none: 'على الحساب',
-                  _Pay.all: 'دفعتها كلها',
-                  _Pay.part: 'دفعت جزءًا',
-                },
-                selected: _pay,
-                onChanged: (v) => setState(() => _pay = v),
+            ),
+            const SizedBox(height: 12),
+            DateField(
+              label: 'تاريخ الفاتورة',
+              value: _date,
+              last: DateTime.now(),
+              onChanged: (d) => setState(() => _date = d),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _invNo,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              decoration: const InputDecoration(
+                labelText: 'رقم فاتورة المورد (اختياري)',
               ),
-              if (_pay == _Pay.part) ...[
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _part,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  textDirection: TextDirection.ltr,
-                  textAlign: TextAlign.right,
-                  style: context.texts.titleMedium,
-                  onChanged: (_) => setState(() => _partError = null),
-                  decoration: InputDecoration(
-                    labelText: 'كم دفعت الآن؟',
-                    suffixText: '₪',
-                    errorText: _partError,
+              onChanged: (_) => setState(() {}),
+            ),
+            Shelf(
+              title: _lines.isEmpty ? 'الأدوية' : 'الأدوية (${_lines.length})',
+              children: [
+                for (final (i, l) in _lines.indexed) _lineRow(i, l),
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: OutlinedButton.icon(
+                    onPressed: _addLine,
+                    icon: const Icon(Icons.add),
+                    label: const Text('إضافة دواء'),
                   ),
                 ),
               ],
-              if (_pay != _Pay.none) ...[
-                const FieldLabel('دُفع من', top: 14),
-                PaidFrom(
-                  value: _method,
-                  onChanged: (m) => setState(() => _method = m!),
+            ),
+            Shelf(
+              title: 'الدفع',
+              divided: false,
+              padding: const EdgeInsets.all(16),
+              children: [
+                ChoiceRow<_Pay>(
+                  options: const {
+                    _Pay.none: 'على الحساب',
+                    _Pay.all: 'دفعتها كلها',
+                    _Pay.part: 'دفعت جزءًا',
+                  },
+                  selected: _pay,
+                  onChanged: (v) => setState(() => _pay = v),
                 ),
+                if (_pay == _Pay.part) ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _part,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                    style: context.texts.titleMedium,
+                    onChanged: (_) => setState(() => _partError = null),
+                    decoration: InputDecoration(
+                      labelText: 'كم دفعت الآن؟',
+                      suffixText: '₪',
+                      errorText: _partError,
+                    ),
+                  ),
+                ],
+                if (_pay != _Pay.none) ...[
+                  const FieldLabel('دُفع من', top: 14),
+                  PaidFrom(
+                    value: _method,
+                    onChanged: (m) => setState(() => _method = m!),
+                  ),
+                ],
+                if (_lines.isNotEmpty && rest.isPositive) ...[
+                  const SizedBox(height: 10),
+                  InfoRow('يُسجل على حسابك للمورد', rest.format(), bold: true),
+                ],
               ],
-              if (_lines.isNotEmpty && rest.isPositive) ...[
-                const SizedBox(height: 10),
-                InfoRow('يُسجل على حسابك للمورد', rest.format(), bold: true),
-              ],
-            ],
-          ),
-          const SizedBox(height: 18),
-          TextField(
-            controller: _note,
-            decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
-          ),
-        ],
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _note,
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _lineRow(int i, _Line l) {
     final med = l.medicine.medicine;
-    final qty = l.locked
-        ? '${l.baseQty}'
+    // بلا اسم وحدة العدد وحده لا يُفهم جنب المبلغ.
+    final qty = l.locked || (med.unit ?? '').isEmpty
+        ? 'الكمية ${l.baseQty}'
         : describeQty(l.baseQty, med.saleUnits);
     return ListTile(
       title: Text(bidi(med.tradeName)),
       subtitle: Text(
-        '$qty، ${l.total.format()}\n'
+        '$qty، المجموع ${l.total.format()}\n'
         '${batchText(l.inputs.first.batchNo, parseExpiry(l.inputs.first.expiryInput)!)}'
         '${l.locked ? '\nقُسمت علبته بعد الفاتورة. لتغييره احذفه وأضفه من جديد' : ''}',
       ),
@@ -536,25 +563,18 @@ class _LineFormState extends State<_LineForm> {
                 (int.tryParse(v ?? '') ?? 0) <= 0 ? 'اكتب كم اشتريت' : null,
           ),
           const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: MoneyField(
-                  controller: _cost,
-                  label: 'سعر الشراء$of *',
-                  onChanged: refresh,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: MoneyField(
-                  controller: _sale,
-                  label: 'سعر البيع$of *',
-                  allowZero: false,
-                ),
-              ),
-            ],
+          FieldPair(
+            MoneyField(
+              controller: _cost,
+              label: 'سعر الشراء$of *',
+              onChanged: refresh,
+            ),
+            MoneyField(
+              controller: _sale,
+              label: 'سعر البيع$of *',
+              allowZero: false,
+            ),
+            need: of.isEmpty ? 112 : 150,
           ),
           const SizedBox(height: 12),
           ExpiryField(controller: _expiry, saved: _saved),

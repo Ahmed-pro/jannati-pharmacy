@@ -1,25 +1,20 @@
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/data/backup/backup_service.dart';
 import 'package:pharmaflow/ui/screens/backup_screen.dart';
 import 'package:pharmaflow/ui/theme.dart';
 
+import 'widget_helpers.dart';
+
 void main() {
-  setUpAll(() async {
-    final font = FontLoader('Tajawal')
-      ..addFont(rootBundle.load('assets/fonts/Tajawal-Regular.ttf'));
-    await font.load();
-  });
+  setUpAll(loadAppFonts);
 
   testWidgets('رفع نسخة: التحديث افتراضي، والاستبدال باختيار صريح', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     RestoreMode? chosen;
     final info = BackupInfo(
       file: File('x'),
@@ -38,19 +33,16 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(Brightness.light),
-          home: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async => chosen = await showDialog<RestoreMode>(
-                  context: context,
-                  builder: (_) => Directionality(
-                    textDirection: TextDirection.rtl,
-                    child: RestoreDialog(info: info, initial: initial),
-                  ),
-                ),
-                child: const Text('open'),
+          builder: (_, child) =>
+              Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => chosen = await askRestoreMode(
+                context,
+                info,
+                initial: initial,
               ),
+              child: const Text('open'),
             ),
           ),
         ),

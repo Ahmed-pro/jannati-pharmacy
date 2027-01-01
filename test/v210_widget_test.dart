@@ -19,10 +19,12 @@ import 'package:pharmaflow/ui/screens/inventory/medicine_form_screen.dart';
 import 'package:pharmaflow/ui/screens/inventory/import_medicines_screen.dart';
 import 'package:pharmaflow/ui/screens/inventory/medicine_detail_screen.dart';
 import 'package:pharmaflow/ui/theme.dart';
+import 'package:pharmaflow/ui/widgets/design.dart';
 import 'package:share_plus/share_plus.dart' show XFile;
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// ملف اختاره المستخدم من الجوال.
 final class _Picked extends PlatformFile {
@@ -71,16 +73,7 @@ void main() {
   late AppUser user;
   late Directory dir;
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-    final icons = FontLoader('MaterialIcons')
-      ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
-    await icons.load();
-  });
+  setUpAll(loadAppFonts);
 
   setUp(() async {
     db = memoryDb();
@@ -92,17 +85,7 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(seconds: 1));
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   Future<void> shot(WidgetTester tester, String name) async {
     expect(tester.takeException(), isNull, reason: name);
@@ -115,9 +98,7 @@ void main() {
   }
 
   Future<void> phone(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     await tester.runAsync(() async {
       user = await auth.signIn('a@ph.ps', 'secret1');
       ctx = SessionContext(
@@ -176,7 +157,7 @@ void main() {
     return id;
   }
 
-  testWidgets('بطاقة الصنف: رئيسي ثم فرعي، ويُحفظ ويظهر', (tester) async {
+  testWidgets('بيانات الدواء: التصنيف بضغطة، ويُحفظ ويظهر', (tester) async {
     await phone(tester);
     late Medicine m;
     await tester.runAsync(() async {
@@ -184,19 +165,12 @@ void main() {
     });
     await tester.pumpWidget(host(MedicineFormScreen(existing: m)));
     await go(tester);
-    expect(find.text('التصنيف الفرعي'), findsNothing);
-    await tester.tap(find.text('التصنيف الرئيسي'));
-    await go(tester);
-    await tester.tap(find.text('المسكنات وخافضات الحرارة').last);
-    await go(tester);
-    await tester.tap(find.text('التصنيف الفرعي'));
-    await go(tester);
-    await tester.tap(find.text('مضاد التهاب ومسكن (NSAID)').last);
-    await go(tester);
+    await press(tester, find.text('التصنيف'));
+    await shot(tester, 'categories');
+    await press(tester, find.text('مضاد التهاب ومسكن (NSAID)'));
+    expect(find.text('مضاد التهاب ومسكن (NSAID)'), findsOneWidget);
     await shot(tester, 'form');
-    await tester.ensureVisible(find.text('حفظ'));
-    await go(tester);
-    await tester.tap(find.text('حفظ'));
+    await tester.tap(find.text('حفظ التعديل'));
     await go(tester);
     await tester.runAsync(() async {
       expect((await MedicinesRepo(db).get(m.id)).category, 'analgesic/nsaid');
@@ -204,15 +178,16 @@ void main() {
     await close(tester);
     await tester.pumpWidget(host(MedicineDetailScreen(medicineId: m.id)));
     await go(tester);
-    expect(
-      find.text('المسكنات وخافضات الحرارة › مضاد التهاب ومسكن (NSAID)'),
-      findsOneWidget,
+    await tester.scrollUntilVisible(
+      find.text('مضاد التهاب ومسكن (NSAID)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
     );
     await shot(tester, 'detail');
     await close(tester);
   });
 
-  testWidgets('المخزون: الفلتر حسب التصنيف', (tester) async {
+  testWidgets('الأدوية: القائمة حسب التصنيف', (tester) async {
     await phone(tester);
     await tester.runAsync(() async {
       final repo = MedicinesRepo(db);
@@ -233,11 +208,18 @@ void main() {
     expect(find.byType(ListTile), findsNWidgets(3));
     await tester.tap(find.text('التصنيف'));
     await go(tester);
-    await tester.tap(find.text('المسكنات وخافضات الحرارة'));
-    await go(tester);
     await shot(tester, 'sheet');
-    await tester.tap(find.text('الكل من هذا التصنيف'));
-    await go(tester);
+    // أول مجموعة هي المسكنات، و«كلها» تجمع فروعها.
+    await press(
+      tester,
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('المسكنات وخافضات الحرارة'),
+          matching: find.byType(Shelf),
+        ),
+        matching: find.text('كلها'),
+      ),
+    );
     expect(find.text('Shampoo'), findsNothing);
     expect(find.text('Panadol'), findsOneWidget);
     expect(find.text('Brufen'), findsOneWidget);
@@ -260,10 +242,8 @@ void main() {
     await go(tester);
     await tester.tap(find.text('اختيار ملف Excel'));
     await go(tester);
-    await tester.scrollUntilVisible(find.text('حفظ تصنيف 1 صنف'), 300);
-    await go(tester);
     await shot(tester, 'import');
-    await tester.tap(find.text('حفظ تصنيف 1 صنف'));
+    await tester.tap(find.text('حفظ تصنيف دواء واحد'));
     await go(tester);
     await tester.runAsync(() async {
       expect((await MedicinesRepo(db).get(id)).category, 'analgesic');
