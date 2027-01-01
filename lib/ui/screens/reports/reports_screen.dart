@@ -67,7 +67,7 @@ class ReportsScreen extends StatelessWidget {
                 if (g.key == 'المخزون' && health)
                   ListTile(
                     leading: const Icon(Icons.health_and_safety_outlined),
-                    title: const Text('فحص الأرباح والمخزون'),
+                    title: const Text('فحص الأرباح والكميات'),
                     subtitle: const Text(
                       'سبب الربح بالسالب والكميات الغلط، وتصحيحها',
                     ),
