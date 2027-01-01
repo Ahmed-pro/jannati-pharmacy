@@ -104,6 +104,7 @@ class _Source {
     TextField(
       controller: url,
       textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
       keyboardType: TextInputType.url,
       decoration: const InputDecoration(labelText: 'رابط المصدر (اختياري)'),
     ),

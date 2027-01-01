@@ -111,6 +111,8 @@ class MedicineStock {
   final int sellableQty;
   final int expiredQty;
   final int nearExpiryQty;
+
+  /// أقرب صلاحية مما يُباع الآن، بلا المنتهي.
   final String? nearestExpiry;
 
   /// في المخزون كمية بسعر بيع مختلف عن بطاقة الصنف.
@@ -590,7 +592,7 @@ class MedicinesRepo {
         COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS expired_qty,
         COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.expiry_date <= ?2 AND b.qty > 0
                           THEN b.qty END), 0) AS near_qty,
-        MIN(CASE WHEN b.qty > 0 THEN b.expiry_date END) AS nearest_expiry,
+        MIN(CASE WHEN b.qty > 0 AND b.expiry_date >= ?1 THEN b.expiry_date END) AS nearest_expiry,
         MAX(CASE WHEN b.qty > 0 AND b.expiry_date >= ?1
                   AND bt.sale_units IS NOT NULL
                   AND bt.created_at >= IFNULL(m.price_set_at, 0)
@@ -646,11 +648,13 @@ class MedicinesRepo {
     StockFilter filter = StockFilter.all,
     bool includeArchived = false,
     String? category,
+    int limit = -1,
   }) => _stockQuery(
     query: query,
     filter: filter,
     category: category,
     includeArchived: includeArchived,
+    limit: limit,
   ).watch();
 
   Future<List<MedicineStock>> searchStock(String query, {int limit = 30}) =>

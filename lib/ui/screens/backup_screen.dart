@@ -262,7 +262,7 @@ class _BackupScreenState extends State<BackupScreen> {
                         subtitle: Text(
                           '${(f.lengthSync() / 1024).toStringAsFixed(0)} KB',
                           textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.end,
+                          textAlign: TextAlign.right,
                         ),
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,

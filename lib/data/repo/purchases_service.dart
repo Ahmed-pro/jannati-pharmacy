@@ -14,6 +14,7 @@ import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
 import 'medicines_repo.dart';
+import 'search.dart';
 import 'stock_service.dart';
 import 'user_names.dart';
 
@@ -736,15 +737,23 @@ class PurchasesService {
     edited: r.read<bool>('edited'),
   );
 
-  Stream<List<PurchaseSummary>> watchAll({
-    String? supplierId,
-    int limit = 300,
-  }) {
+  /// الفواتير بتاريخها، الأحدث أولًا. [query] اسم المورد أو رقم الفاتورة أو
+  /// اسم دواء فيها.
+  Stream<List<PurchaseSummary>> watchAll({String query = '', int limit = 500}) {
+    final search = SearchWords(query, first: 2);
+    final head = searchSql(['s.name', 'p.supplier_invoice_no']);
+    final name = searchSql(['m.trade_name', 'm.scientific_name']);
+    final found = search.where(
+      (like) =>
+          '$head $like OR EXISTS (SELECT 1 FROM purchase_invoice_lines l '
+          'JOIN medicines m ON m.id = l.medicine_id '
+          'WHERE l.purchase_invoice_id = p.id AND $name $like)',
+    );
     return db
         .customSelect(
-          '$_summarySql WHERE (?1 IS NULL OR p.supplier_id = ?1) AND NOT edited '
-          'ORDER BY p.created_at DESC LIMIT ?2',
-          variables: [Variable<String>(supplierId), Variable.withInt(limit)],
+          '$_summarySql WHERE NOT edited AND $found '
+          'ORDER BY p.invoice_date DESC, p.created_at DESC LIMIT ?1',
+          variables: [Variable.withInt(limit), ...search.variables],
           readsFrom: {
             db.purchaseInvoices,
             db.suppliers,
@@ -799,6 +808,66 @@ class PurchasesService {
     }
     return out;
   }
+}
+
+/// حذف دفعة سُجلت وحدها بالخطأ ([loosePayments]): قيد عكسي بنفس المبلغ
+/// والطريقة. الأصل يبقى محفوظًا، ولا يظهر ولا يُحسب في أي يوم.
+Future<String> removePayment(
+  SessionContext ctx,
+  AppDatabase db,
+  AuditLogger audit, {
+  required String paymentId,
+  required Set<String> purposes,
+  required String reason,
+  required String action,
+  required int now,
+}) async {
+  final why = requireText(reason, 'سبب الحذف');
+  final rid = newId();
+  await db.transaction(() async {
+    final p = await (db.select(
+      db.payments,
+    )..where((t) => t.id.equals(paymentId))).getSingleOrNull();
+    if (p == null || !purposes.contains(p.purpose)) {
+      throw const BusinessException('الدفعة غير موجودة');
+    }
+    final done = await (db.select(
+      db.payments,
+    )..where((t) => t.reversesId.equals(paymentId))).getSingleOrNull();
+    if (done != null) throw const BusinessException('هذه الدفعة محذوفة مسبقًا');
+    if (p.method == 'cash' && p.direction == 'in') {
+      await ensureCashAvailable(db, Money(p.amount));
+    }
+    await db
+        .into(db.payments)
+        .insert(
+          PaymentsCompanion.insert(
+            id: rid,
+            createdAt: now,
+            createdBy: ctx.userId,
+            deviceId: ctx.deviceId,
+            direction: p.direction == 'in' ? 'out' : 'in',
+            method: p.method,
+            amount: p.amount,
+            partyType: p.partyType,
+            partyId: Value(p.partyId),
+            purpose: 'reversal',
+            sourceTable: Value(p.sourceTable),
+            sourceId: Value(p.sourceId),
+            reversesId: Value(p.id),
+            confirmedAt: Value(p.method == 'cash' ? null : now),
+            note: Value(why),
+          ),
+        );
+    await audit.log(
+      ctx,
+      action,
+      entityTable: 'payments',
+      entityId: rid,
+      details: {'reverses': paymentId, 'reason': why},
+    );
+  });
+  return rid;
 }
 
 /// يعكس كل الدفعات (غير المعكوسة) المرتبطة بمصدر معيّن.

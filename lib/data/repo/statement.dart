@@ -10,7 +10,9 @@ class StatementEntry {
     required this.balance,
     this.sourceId,
     this.kind = '',
-    this.reversible = false,
+    this.note,
+    this.removed = false,
+    this.own = true,
     this.byName,
   });
 
@@ -27,9 +29,13 @@ class StatementEntry {
   final Money balance;
   final String? sourceId;
 
-  /// نوع السطر (فاتورة، دفعة، عكس...) لاستخدام الشاشات.
+  /// نوع السطر (فاتورة، دفعة...) لاستخدام الشاشات.
   final String kind;
+  final String? note;
 
-  /// قيد يمكن عكسه (دفعة لم تُعكس بعد).
-  final bool reversible;
+  /// دفعة حُذفت: تبقى محفوظة ولا تُحسب في الرصيد.
+  final bool removed;
+
+  /// دفعة سُجلت وحدها، لا مع فاتورة، فتُحذف وحدها.
+  final bool own;
 }

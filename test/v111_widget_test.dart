@@ -168,7 +168,7 @@ void main() {
     await go(tester);
     expect(find.text('إتمام البيع'), findsOneWidget);
     await tap(find.byTooltip('زيادة لعدد صحيح'));
-    expect(find.text('2.00 ₪'), findsOneWidget);
+    expect(find.text('2 ₪'), findsOneWidget);
     expect(find.textContaining('زيادة: 0.30'), findsOneWidget);
     await shot('1_pos');
     await tap(find.text('Jawwal Pay'));
@@ -182,7 +182,7 @@ void main() {
 
     await push(const SalesHistoryScreen());
     await tap(find.widgetWithText(ChoiceChip, 'Jawwal Pay'));
-    expect(find.text('2.00 ₪'), findsWidgets);
+    expect(find.text('2 ₪'), findsWidgets);
     await shot('2_sales');
     await tap(find.widgetWithText(ChoiceChip, 'نقدًا'));
     expect(find.text('لا توجد فواتير'), findsOneWidget);
@@ -212,8 +212,8 @@ void main() {
 
     // بطاقة الصنف: نفس خانات العلبة، وتغيير الحبات يحوّل المخزون.
     await tap(find.byTooltip('تعديل'));
-    expect(find.widgetWithText(TextFormField, '34.00'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, '20.00'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '34'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '20'), findsOneWidget);
     await tester.enterText(field('كم حبة بالشريط؟'), '12');
     await go(tester);
     await shot('5_form');

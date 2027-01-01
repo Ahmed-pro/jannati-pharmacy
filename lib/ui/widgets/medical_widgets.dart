@@ -406,6 +406,7 @@ Future<Ingredient?> askStrength(
           controller: c,
           autofocus: true,
           textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
           decoration: InputDecoration(
             labelText: 'التركيز كما على العلبة',
             hintText: '500mg',

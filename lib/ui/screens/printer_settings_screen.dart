@@ -117,7 +117,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                 ListTile(
                   leading: const Icon(Icons.print),
                   title: Text(d.name),
-                  subtitle: Text(d.macAdress, textDirection: TextDirection.ltr),
+                  subtitle: Text(
+                    d.macAdress,
+                    textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
+                  ),
                   onTap: () => Navigator.pop(ctx, (d.macAdress, d.name)),
                 ),
             ],
@@ -223,7 +227,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                       ),
                       subtitle: s.btAddress.isEmpty
                           ? null
-                          : Text(s.btAddress, textDirection: TextDirection.ltr),
+                          : Text(
+                              s.btAddress,
+                              textDirection: TextDirection.ltr,
+                              textAlign: TextAlign.right,
+                            ),
                       trailing: TextButton(
                         onPressed: _busy ? null : _pickBluetooth,
                         child: const Text('اختيار'),
@@ -240,6 +248,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                         child: TextField(
                           controller: _host,
                           textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.right,
                           keyboardType: TextInputType.url,
                           decoration: const InputDecoration(
                             labelText: 'عنوان IP',
@@ -252,6 +261,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
                         child: TextField(
                           controller: _port,
                           textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.right,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
                             labelText: 'المنفذ',

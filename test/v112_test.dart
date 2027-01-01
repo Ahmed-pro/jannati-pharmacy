@@ -292,11 +292,11 @@ void main() {
       c.setQty(c.lines.single.key, 1);
       await expectLater(
         e.sales.edit(e.ctx, id, request(c, method: 'credit')),
-        biz('اعكس دفعة التحصيل'),
+        biz('احذف دفعته أولًا'),
       );
       await expectLater(
         e.sales.edit(e.ctx, id, request(c, method: 'cash')),
-        biz('اعكس دفعة التحصيل'),
+        biz('احذف دفعته أولًا'),
       );
       c.setQty(c.lines.single.key, 2);
       c.setDiscount(m('2'));

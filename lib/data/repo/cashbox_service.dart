@@ -8,9 +8,11 @@ import '../../core/payment_methods.dart';
 import '../../core/permissions.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
+import '../live.dart';
 import 'audit.dart';
 import 'master_support.dart';
 import 'period_sales.dart';
+import 'purchases_service.dart' show removePayment;
 import 'record_marks.dart';
 import 'user_names.dart';
 
@@ -147,7 +149,8 @@ class CashboxService {
   Future<bool> hasOpeningBalance() async {
     final r = await db
         .customSelect(
-          "SELECT EXISTS (SELECT 1 FROM payments WHERE purpose = 'opening_balance') AS e",
+          "SELECT EXISTS (SELECT 1 FROM payments p WHERE p.purpose = 'opening_balance' "
+          "AND NOT ${paymentHiddenSql('p')}) AS e",
         )
         .getSingle();
     return r.read<bool>('e');
@@ -206,6 +209,25 @@ class CashboxService {
     return id;
   }
 
+  /// حذف رصيد افتتاحي أو إيداع أو سحب سُجل بالخطأ.
+  Future<String> removeCashOperation(
+    SessionContext ctx,
+    String paymentId,
+    String reason,
+  ) {
+    requirePermission(ctx, Permission.manageCash);
+    return removePayment(
+      ctx,
+      db,
+      audit,
+      paymentId: paymentId,
+      purposes: const {'opening_balance', 'cash_deposit', 'cash_withdrawal'},
+      reason: reason,
+      action: 'cash_reverse',
+      now: clock.nowMs(),
+    );
+  }
+
   /// سجل الصندوق النقدي لفترة، الأحدث أولًا.
   Stream<List<CashMovement>> watchCashMovements(int fromMs, int toMs) => db
       .customSelect(
@@ -213,7 +235,7 @@ class CashboxService {
         '${userNameSql('p.created_by')} AS created_by_name FROM payments p '
         'LEFT JOIN payments o ON o.id = p.reverses_id '
         "WHERE p.method = 'cash' AND p.created_at >= ? AND p.created_at < ? "
-        'AND NOT ${salePaymentHiddenSql('p')} '
+        'AND NOT ${paymentHiddenSql('p')} '
         'ORDER BY p.created_at DESC',
         variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         readsFrom: {
@@ -221,6 +243,8 @@ class CashboxService {
           db.appUsers,
           db.salesInvoiceVoids,
           db.auditLog,
+          db.employeeLedger,
+          db.expenses,
         },
       )
       .watch()
@@ -274,7 +298,7 @@ class CashboxService {
           "SUM(CASE WHEN p.direction = 'out' THEN p.amount ELSE 0 END) AS gout "
           'FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id '
           'WHERE p.created_at >= ? AND p.created_at < ? '
-          'AND NOT ${salePaymentHiddenSql('p')} '
+          'AND NOT ${paymentHiddenSql('p')} '
           'GROUP BY 1, 2, 3',
           variables: range,
         )
@@ -322,9 +346,10 @@ class CashboxService {
 
     final salaries = await db
         .customSelect(
-          'SELECT COALESCE(SUM(${_salarySignSql('l', 'o')}), 0) AS t '
-          'FROM employee_ledger l LEFT JOIN employee_ledger o ON o.id = l.reverses_id '
-          "WHERE COALESCE(o.type, l.type) IN ('earning', 'deduction') "
+          "SELECT COALESCE(SUM(CASE l.type WHEN 'earning' THEN l.amount "
+          'ELSE -l.amount END), 0) AS t FROM employee_ledger l '
+          "WHERE l.type IN ('earning', 'deduction') "
+          "AND ${liveRecordSql('employee_ledger', 'l')} "
           'AND l.created_at >= ? AND l.created_at < ?',
           variables: range,
         )
@@ -357,22 +382,15 @@ class CashboxService {
   }
 
   /// يعيد حساب الملخص كلما تغيرت البيانات المؤثرة.
-  Stream<PeriodSummary> watchSummary(int fromMs, int toMs) async* {
-    yield await summary(fromMs, toMs);
-    await for (final _ in db.tableUpdates(
-      TableUpdateQuery.onAllTables([
-        db.salesInvoices,
-        db.salesInvoiceVoids,
-        db.payments,
-        db.expenses,
-        db.employeeLedger,
-        db.stockMovements,
-        db.auditLog,
-      ]),
-    )) {
-      yield await summary(fromMs, toMs);
-    }
-  }
+  Stream<PeriodSummary> watchSummary(int fromMs, int toMs) => liveQuery(db, [
+    db.salesInvoices,
+    db.salesInvoiceVoids,
+    db.payments,
+    db.expenses,
+    db.employeeLedger,
+    db.stockMovements,
+    db.auditLog,
+  ], () => summary(fromMs, toMs));
 
   static String _localDate(int ms) {
     final d = DateTime.fromMillisecondsSinceEpoch(ms);
@@ -380,15 +398,6 @@ class CashboxService {
         '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
 }
-
-/// مساهمة قيد الموظف في المستحق (مصروف الرواتب): الاستحقاق موجب، الخصم سالب،
-/// والعكس بعكس إشارة الأصل.
-String _salarySignSql(String l, String o) =>
-    "CASE WHEN $l.type = 'earning' THEN $l.amount "
-    "WHEN $l.type = 'deduction' THEN -$l.amount "
-    "WHEN $l.type = 'reversal' AND $o.type = 'earning' THEN -$l.amount "
-    "WHEN $l.type = 'reversal' AND $o.type = 'deduction' THEN $l.amount "
-    'ELSE 0 END';
 
 const purposeLabels = {
   'sale': 'مبيعات',
@@ -401,15 +410,15 @@ const purposeLabels = {
   'cash_deposit': 'إيداع',
   'cash_withdrawal': 'سحب',
   'opening_balance': 'رصيد افتتاحي',
-  'reversal': 'عكس',
+  'reversal': 'إلغاء',
 };
 
 String describePayment(String purpose, {String? origPurpose, String? note}) {
   final base = purpose == 'reversal'
-      ? 'عكس ${purposeLabels[origPurpose] ?? ''}'.trim()
+      ? 'إلغاء ${purposeLabels[origPurpose] ?? ''}'.trim()
       : (purposeLabels[purpose] ?? purpose);
   final n = clean(note);
-  return n == null ? base : '$base – $n';
+  return n == null ? base : '$base، $n';
 }
 
 String methodLabel(String m) => paymentMethodLabels[m] ?? m;

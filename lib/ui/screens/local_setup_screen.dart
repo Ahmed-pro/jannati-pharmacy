@@ -145,6 +145,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                         controller: _email,
                         keyboardType: TextInputType.emailAddress,
                         textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
                         decoration: const InputDecoration(
                           labelText: 'البريد الإلكتروني (للدخول)',
                         ),
@@ -156,6 +157,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                         controller: _pass,
                         obscureText: true,
                         textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
                         decoration: const InputDecoration(
                           labelText: 'كلمة المرور',
                         ),
@@ -167,6 +169,7 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
                         controller: _pass2,
                         obscureText: true,
                         textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
                         decoration: const InputDecoration(
                           labelText: 'تأكيد كلمة المرور',
                         ),

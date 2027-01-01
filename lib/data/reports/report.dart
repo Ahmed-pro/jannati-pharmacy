@@ -1,4 +1,5 @@
 import '../../core/dates.dart';
+import '../../core/format.dart';
 import '../../core/money.dart';
 
 /// تقرير جاهز للعرض على الشاشة أو التصدير PDF بنفس المحتوى.
@@ -22,7 +23,7 @@ class Report {
   final DateTime generatedAt;
   final List<ReportLine> summary;
 
-  /// بطاقات على الشاشة فقط؛ نفس أرقامها في أول جدول عند التصدير.
+  /// أسطر على الشاشة فقط؛ نفس أرقامها في أول جدول عند التصدير.
   final List<ReportShare> shares;
   final List<ReportTable> tables;
   final List<String> notes;
@@ -79,7 +80,13 @@ class ReportTable {
     required this.rows,
     this.footer,
     this.emptyText = 'لا توجد بيانات في هذه الفترة.',
+    this.lead = 0,
+    required this.main,
   });
+
+  /// على الشاشة كل صف سطر: العمود [lead] اسمه، و[main] قيمته، والباقي تحته.
+  final int lead;
+  final int main;
 
   final String title;
   final List<ReportColumn> columns;
@@ -129,14 +136,14 @@ class ReportPeriod {
   int get dayCount => daysInclusive(fromDate, toDate);
 
   String get label {
-    if (isSingleDay) return fromDate;
-    if (isWholeMonth) return 'شهر ${fromDate.substring(0, 7)}';
-    return 'من $fromDate إلى $toDate';
+    if (isSingleDay) return fullDayText(fromDate);
+    if (isWholeMonth) return monthText(fromDate);
+    return 'من ${dateText(fromDate)} إلى ${dateText(toDate)}';
   }
 }
 
 /// مبلغ للجداول (بدون رمز العملة، والعمود يذكر ₪).
-String amountCell(Money m) => m.format().replaceAll(' ₪', '');
+String amountCell(Money m) => m.toCell();
 
 String timeOf(int ms) {
   final d = DateTime.fromMillisecondsSinceEpoch(ms);

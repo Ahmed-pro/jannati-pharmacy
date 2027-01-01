@@ -9,8 +9,8 @@ import '../../core/permissions.dart';
 import '../../core/session.dart';
 import '../db/database.dart';
 import 'audit.dart';
-import 'cashbox_service.dart';
 import 'master_support.dart';
+import 'purchases_service.dart' show removePayment;
 import 'record_marks.dart';
 import 'search.dart';
 import 'statement.dart';
@@ -167,7 +167,9 @@ class CustomersRepo {
   ) async {
     requirePermission(ctx, Permission.reversePayments);
     if (archived && !(await balance(id)).isZero) {
-      throw const BusinessException('لا يمكن أرشفة زبون عليه دين');
+      throw const BusinessException(
+        'لا يمكن إخفاء زبون عليه دين. سجّل دفعته أولًا',
+      );
     }
     await _write(
       ctx,
@@ -329,63 +331,26 @@ class CustomersRepo {
     });
   }
 
-  /// عكس دفعة تحصيل خاطئة بقيد عكسي موثق (الأصل يبقى كما هو).
+  /// حذف دفعة تحصيل سُجلت بالخطأ، فيرجع الدين كما كان.
   Future<String> reverseCollection(
     SessionContext ctx,
     String paymentId,
     String reason,
-  ) async {
+  ) {
     requirePermission(ctx, Permission.reversePayments);
-    final why = requireText(reason, 'سبب العكس');
-    final rid = newId();
-    await db.transaction(() async {
-      final p = await (db.select(
-        db.payments,
-      )..where((t) => t.id.equals(paymentId))).getSingleOrNull();
-      if (p == null || p.purpose != 'debt_collection') {
-        throw const BusinessException('هذه ليست دفعة تحصيل');
-      }
-      final done = await (db.select(
-        db.payments,
-      )..where((t) => t.reversesId.equals(paymentId))).getSingleOrNull();
-      if (done != null) {
-        throw const BusinessException('هذه الدفعة معكوسة مسبقًا');
-      }
-      if (p.method == 'cash') await ensureCashAvailable(db, Money(p.amount));
-      final now = clock.nowMs();
-      await db
-          .into(db.payments)
-          .insert(
-            PaymentsCompanion.insert(
-              id: rid,
-              createdAt: now,
-              createdBy: ctx.userId,
-              deviceId: ctx.deviceId,
-              direction: 'out',
-              method: p.method,
-              amount: p.amount,
-              partyType: 'customer',
-              partyId: Value(p.partyId),
-              purpose: 'reversal',
-              sourceTable: const Value('customers'),
-              sourceId: Value(p.partyId),
-              reversesId: Value(p.id),
-              confirmedAt: Value(p.method == 'cash' ? null : now),
-              note: Value(why),
-            ),
-          );
-      await audit.log(
-        ctx,
-        'debt_collection_reverse',
-        entityTable: 'payments',
-        entityId: rid,
-        details: {'reverses': paymentId, 'reason': why},
-      );
-    });
-    return rid;
+    return removePayment(
+      ctx,
+      db,
+      audit,
+      paymentId: paymentId,
+      purposes: const {'debt_collection'},
+      reason: reason,
+      action: 'debt_collection_reverse',
+      now: clock.nowMs(),
+    );
   }
 
-  /// كشف حساب الزبون: الفواتير الآجلة، إلغاؤها، التحصيلات وعكسها.
+  /// كشف حساب الزبون: الفواتير الآجلة، إلغاؤها، والتحصيلات.
   Future<List<StatementEntry>> statement(String customerId) async {
     final rows = await db
         .customSelect(
@@ -402,15 +367,12 @@ class CustomersRepo {
        WHERE i.customer_id = ?1 AND i.payment_method = 'credit'
          AND NOT ${saleHiddenSql('i.id')}
       UNION ALL
-      SELECT p.created_at, CASE WHEN p.purpose = 'reversal' THEN 3 ELSE 1 END,
-             CASE WHEN p.purpose = 'reversal' THEN 'reversal' ELSE 'collection' END,
-             p.amount, p.id, p.method, p.note,
+      SELECT p.created_at, 1, 'collection', p.amount, p.id, p.method, p.note,
              EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id),
              ${userNameSql('p.created_by')}
-        FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id
+        FROM payments p
        WHERE p.party_type = 'customer' AND p.party_id = ?1
-         AND (p.purpose = 'debt_collection'
-              OR (p.purpose = 'reversal' AND o.purpose = 'debt_collection'))
+         AND p.purpose = 'debt_collection'
       ORDER BY at, ord
     ''',
           variables: [Variable.withString(customerId)],
@@ -426,14 +388,10 @@ class CustomersRepo {
       final (desc, debit) = switch (kind) {
         'invoice' => ('فاتورة آجلة رقم $ref', true),
         'void' => ('إلغاء فاتورة رقم $ref', false),
-        'collection' => (
-          'تحصيل (${paymentMethodLabels[ref] ?? ref})'
-              '${who == null ? '' : ' – $who'}',
-          false,
-        ),
-        _ => ('عكس تحصيل (${paymentMethodLabels[ref] ?? ref})', true),
+        _ => ('دفعة ${paymentMethodLabels[ref] ?? ref}', false),
       };
-      bal = debit ? bal + amount : bal - amount;
+      final removed = r.read<bool>('reversed');
+      if (!removed) bal = debit ? bal + amount : bal - amount;
       out.add(
         StatementEntry(
           byName: r.readNullable<String>('by_name'),
@@ -444,7 +402,8 @@ class CustomersRepo {
           balance: bal,
           sourceId: r.read<String>('src'),
           kind: kind,
-          reversible: kind == 'collection' && !r.read<bool>('reversed'),
+          note: who,
+          removed: removed,
         ),
       );
     }

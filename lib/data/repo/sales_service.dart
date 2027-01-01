@@ -718,8 +718,8 @@ class SalesService {
         if (debt.isNegative && debt < debtBefore) {
           throw BusinessException(
             'الزبون دفع من دينه أكثر مما سيبقى عليه بعد التعديل '
-            '(المتبقي الآن ${debtBefore.format()}). اعكس دفعة التحصيل أولًا '
-            'من كشف حساب الزبون ثم عدّل الفاتورة',
+            '(المتبقي الآن ${debtBefore.format()}). احذف دفعته أولًا '
+            'من صفحة الزبون ثم عدّل الفاتورة',
           );
         }
       }
@@ -788,13 +788,15 @@ class SalesService {
         ? null
         : await customers.get(inv.customerId!);
     return Cart.ofInvoice(
-      out,
-      discount: Money(inv.discount),
-      extra: Money(rest),
-      customerId: customer?.id,
-      customerName: customer?.name,
-      freed: freed,
-    );
+        out,
+        discount: Money(inv.discount),
+        extra: Money(rest),
+        customerId: customer?.id,
+        customerName: customer?.name,
+        freed: freed,
+      )
+      ..method = inv.paymentMethod
+      ..payer = PayerInfo.parse(inv.note);
   }
 
   /// آخر نسخة من فاتورة عُدّلت، أو هي نفسها.
@@ -911,13 +913,13 @@ class SalesService {
       if (inv == null) throw const BusinessException('الفاتورة غير موجودة');
       if (inv.paymentMethod == 'credit') {
         // الإلغاء يشطب الدين؛ إذا كان الزبون دفع منه أكثر مما سيبقى عليه
-        // يصبح له رصيد دائن، فنطلب عكس التحصيل أولًا (وإرجاع المبلغ له).
+        // يصبح له رصيد دائن، فنطلب حذف دفعته أولًا (وإرجاع المبلغ له).
         final bal = await customers.balance(inv.customerId!);
         if (bal < Money(inv.total)) {
           throw BusinessException(
             'الزبون دفع من دينه، والمتبقي عليه ${bal.format()} أقل من قيمة '
-            'الفاتورة ${Money(inv.total).format()}. اعكس دفعة التحصيل أولًا '
-            'من كشف حساب الزبون ثم ألغِ الفاتورة',
+            'الفاتورة ${Money(inv.total).format()}. احذف دفعته أولًا '
+            'من صفحة الزبون ثم ألغِ الفاتورة',
           );
         }
       }

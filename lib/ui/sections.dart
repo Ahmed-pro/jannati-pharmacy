@@ -3,34 +3,35 @@ import 'package:material_ui/material_ui.dart';
 import '../core/permissions.dart';
 import '../core/session.dart';
 
-/// أقسام التطبيق ومرحلة تنفيذ كل منها.
+/// أقسام التطبيق.
 enum Section {
-  dashboard('الرئيسية', Icons.space_dashboard_outlined, 1),
-  sales('البيع', Icons.point_of_sale, 2),
-  inventory('الأدوية والمخزون', Icons.medication_outlined, 2),
-  purchases('المشتريات', Icons.local_shipping_outlined, 2),
-  customers('الزبائن والديون', Icons.people_alt_outlined, 3),
-  suppliers('الموردون', Icons.store_outlined, 2),
-  cashbox('الصندوق', Icons.account_balance_wallet_outlined, 3),
-  expenses('المصروفات', Icons.receipt_long_outlined, 3),
-  employees('الموظفون والرواتب', Icons.badge_outlined, 3),
-  medical('المعلومات الطبية', Icons.medical_information_outlined, 4),
-  reports('التقارير', Icons.bar_chart_outlined, 4),
-  settings('الإعدادات', Icons.settings_outlined, 1);
+  dashboard('الرئيسية', Icons.home_outlined),
+  sales('البيع', Icons.point_of_sale),
+  inventory('الأدوية', Icons.medication_outlined),
+  purchases('المشتريات', Icons.local_shipping_outlined),
+  customers('الزبائن', Icons.people_alt_outlined),
+  suppliers('الموردون', Icons.store_outlined),
+  cashbox('الصندوق', Icons.account_balance_wallet_outlined),
+  expenses('المصروفات', Icons.request_quote_outlined),
+  employees('الموظفون', Icons.badge_outlined),
+  medical('المعلومات الطبية', Icons.medical_information_outlined),
+  reports('التقارير', Icons.bar_chart_outlined),
+  settings('الإعدادات', Icons.settings_outlined);
 
-  const Section(this.label, this.icon, this.phase);
+  const Section(this.label, this.icon);
 
   final String label;
   final IconData icon;
-
-  /// المرحلة التي يُبنى فيها القسم.
-  final int phase;
-
-  bool get isAvailable => phase <= currentPhase;
 }
 
-/// المرحلة الحالية من خطة التنفيذ.
-const currentPhase = 4;
+/// الأقسام التي في الشريط السفلي بالترتيب. غيرها يُفتح من الرئيسية.
+const tabSections = [
+  Section.dashboard,
+  Section.inventory,
+  Section.sales,
+  Section.customers,
+  Section.cashbox,
+];
 
 /// هل يظهر القسم لهذا المستخدم حسب صلاحياته.
 bool sectionAllowed(Section s, SessionContext ctx) => switch (s) {

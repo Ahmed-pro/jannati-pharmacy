@@ -102,7 +102,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late final _cost = TextEditingController(
     text: widget.existing == null
         ? ''
-        : widget.existing!.costOf(_from).toPlainString(),
+        : widget.existing!.costOf(_from).toInput(),
   );
   late final _price = TextEditingController(
     text: widget.existing == null
@@ -110,7 +110,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
         : (_top == null
                   ? Money(widget.existing!.salePrice)
                   : widget.existing!.saleUnits.last.price)
-              .toPlainString(),
+              .toInput(),
   );
   late final _min = TextEditingController(
     text: '${(widget.existing?.minStock ?? 0) ~/ (_minInTop ? _from : 1)}',
@@ -158,7 +158,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
   late final List<_PackRow> _packs = [
     if (_top == null)
       for (final p in decodePackUnits(widget.existing?.packUnits))
-        _PackRow(p.name, '${p.factor}', p.price.toPlainString()),
+        _PackRow(p.name, '${p.factor}', p.price.toInput()),
   ];
   bool _saving = false;
 
@@ -267,8 +267,8 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     }
     final was = m?.saleUnits.where((u) => u.name == v).firstOrNull;
     if (was != null) {
-      _cost.text = m!.costOf(was.factor).toPlainString();
-      _price.text = was.price.toPlainString();
+      _cost.text = m!.costOf(was.factor).toInput();
+      _price.text = was.price.toInput();
     } else if (m != null) {
       _cost.clear();
       _price.clear();
@@ -478,11 +478,11 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
     if (price == null || !price.isPositive) return;
     final n = int.parse(box.qty.text);
     setState(() {
-      _price.text = suggestPartPrice(price, n).toPlainString();
+      _price.text = suggestPartPrice(price, n).toInput();
       for (final p in rows.where((p) => p != box)) {
         final q = int.parse(p.qty.text);
         if (n % q == 0) {
-          p.price.text = suggestPartPrice(price, n ~/ q).toPlainString();
+          p.price.text = suggestPartPrice(price, n ~/ q).toInput();
         }
       }
     });
@@ -646,6 +646,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 child: TextFormField(
                   controller: r.expiry,
                   textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
                   keyboardType: TextInputType.datetime,
                   decoration: const InputDecoration(
                     labelText: 'الصلاحية',
@@ -665,6 +666,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                 child: TextFormField(
                   controller: r.batchNo,
                   textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
                   decoration: const InputDecoration(
                     labelText: 'رقم التشغيلة (اختياري)',
                   ),
@@ -721,6 +723,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
               TextFormField(
                 controller: _barcode,
                 textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
                 decoration: InputDecoration(
                   labelText: 'الباركود',
                   helperText: 'اضغط زر الكاميرا لمسح باركود العلبة',
@@ -793,7 +796,7 @@ class _MedicineFormScreenState extends State<MedicineFormScreen> {
                       for (final x in list)
                         DropdownMenuItem(
                           value: x.supplier.id,
-                          child: Text(x.supplier.name),
+                          child: Text(bidi(x.supplier.name)),
                         ),
                     ],
                     onChanged: (v) => setState(() => _supplierId = v),

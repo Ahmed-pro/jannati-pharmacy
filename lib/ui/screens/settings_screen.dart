@@ -126,7 +126,11 @@ class SettingsScreen extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.person_outline),
                 title: Text(user.displayName.isEmpty ? '—' : user.displayName),
-                subtitle: Text(user.email, textDirection: TextDirection.ltr),
+                subtitle: Text(
+                  user.email,
+                  textDirection: TextDirection.ltr,
+                  textAlign: TextAlign.right,
+                ),
                 trailing: Chip(label: Text(user.roleLabel)),
               ),
               FutureBuilder<String>(
@@ -137,6 +141,7 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: SelectableText(
                     snap.data ?? '…',
                     textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
                   ),
                 ),
               ),

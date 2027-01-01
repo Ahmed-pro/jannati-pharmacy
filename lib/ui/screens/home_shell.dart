@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
-import '../../auth/auth_service.dart';
 import '../../core/clock.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
 import '../sections.dart';
-import '../widgets/sync_badge.dart';
+import '../theme.dart';
+import '../widgets/design.dart';
 import 'activation_screen.dart';
 import 'cashbox/cashbox_screen.dart';
 import 'customers/customers_screen.dart';
@@ -19,17 +19,10 @@ import 'expenses/expenses_screen.dart';
 import 'inventory/inventory_screen.dart';
 import 'medical/medical_screen.dart';
 import 'purchases/purchases_screen.dart';
-import 'sales/pos_screen.dart';
-import 'sales/sales_history_screen.dart';
-import '../../data/reports/reports_service.dart';
-import 'reports/report_view_screen.dart';
 import 'reports/reports_screen.dart';
+import 'sales/pos_screen.dart';
 import 'settings_screen.dart';
 import 'suppliers/suppliers_screen.dart';
-import '../widgets/brand.dart';
-import 'inventory/import_medicines_screen.dart';
-import '../../core/permissions.dart';
-import '../theme.dart';
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.user, this.clock = const Clock()});
@@ -49,6 +42,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   Section _section = Section.dashboard;
   StockFilter _inventoryFilter = StockFilter.all;
+  PosStart _posStart = PosStart.none;
 
   /// سلة البيع تبقى محفوظة أثناء التنقل بين الأقسام.
   final _cart = Cart();
@@ -90,14 +84,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _checkDay();
   }
 
-  void _open(Section s, {StockFilter filter = StockFilter.all}) => setState(() {
+  void _open(
+    Section s, {
+    StockFilter filter = StockFilter.all,
+    PosStart start = PosStart.none,
+  }) => setState(() {
     _section = s;
     _inventoryFilter = filter;
+    _posStart = start;
   });
+
+  void _home() => _open(Section.dashboard);
 
   Widget _body() => switch (_section) {
     Section.dashboard => DashboardScreen(user: widget.user, onOpen: _open),
-    Section.sales => PosScreen(cart: _cart),
+    Section.sales => PosScreen(cart: _cart, start: _posStart),
     Section.inventory => InventoryScreen(
       key: ValueKey(_inventoryFilter),
       initialFilter: _inventoryFilter,
@@ -113,39 +114,6 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     Section.settings => SettingsScreen(user: widget.user),
   };
 
-  List<Widget> _actions() => [
-    if (_section == Section.inventory &&
-        can(SessionScope.of(context), Permission.manageInventory))
-      IconButton(
-        tooltip: 'استيراد من Excel',
-        icon: const Icon(Icons.upload_file),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const ImportMedicinesScreen()),
-        ),
-      ),
-    if (_section == Section.inventory &&
-        can(SessionScope.of(context), Permission.viewReports))
-      IconButton(
-        tooltip: 'طباعة المخزون (PDF أو Excel)',
-        icon: const Icon(Icons.print_outlined),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => const ReportViewScreen(kind: ReportKind.inventory),
-          ),
-        ),
-      ),
-    if (_section == Section.sales)
-      IconButton(
-        tooltip: 'فواتير البيع',
-        icon: const Icon(Icons.receipt_long_outlined),
-        onPressed: () => Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => const SalesHistoryScreen())),
-      ),
-    const SyncBadge(),
-    const SizedBox(width: 8),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final session = context
@@ -154,156 +122,172 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (session == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    // البيع يأخذ الشاشة كاملة، ووقت الكتابة لا يبقى إلا ما يُكتب.
+    final bar =
+        _section != Section.sales &&
+        MediaQuery.viewInsetsOf(context).bottom == 0;
+    final license = AppScope.of(context).license;
     return PopScope(
       canPop: _section == Section.dashboard,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _open(Section.dashboard);
+        if (!didPop) _home();
       },
-      child: Scaffold(
-        appBar: AppBar(title: Text(_section.label), actions: _actions()),
-        drawer: _drawer(context),
-        body: Column(
+      child: ColoredBox(
+        color: context.colors.surface,
+        child: Column(
           children: [
-            if (AppScope.of(context).license case final l?)
-              LicenseBanner(service: l, demo: AppScope.of(context).isDemo),
             Expanded(
-              child: TodayScope(today: _today, child: _body()),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: bar,
+                child: ShellScope(
+                  onBack:
+                      _section == Section.sales ||
+                          !tabSections.contains(_section)
+                      ? _home
+                      : null,
+                  child: TodayScope(today: _today, child: _body()),
+                ),
+              ),
             ),
+            if (bar) ...[
+              if (license != null)
+                LicenseBanner(
+                  service: license,
+                  demo: AppScope.of(context).isDemo,
+                ),
+              _TabBar(
+                sections: [
+                  for (final s in tabSections)
+                    if (sectionAllowed(s, session)) s,
+                ],
+                current: _section,
+                onOpen: _open,
+              ),
+            ],
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _drawer(BuildContext context) => Drawer(
-    child: SafeArea(
-      child: ListView(
-        children: [
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              gradient: LinearGradient(
-                begin: AlignmentDirectional.topStart,
-                end: AlignmentDirectional.bottomEnd,
-                colors: [
-                  context.appColors.heroStart,
-                  context.appColors.heroEnd,
-                ],
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+/// الشريط السفلي: الأقسام اليومية بجانب الإبهام، والبيع كبسولة خضراء بينها.
+class _TabBar extends StatelessWidget {
+  const _TabBar({
+    required this.sections,
+    required this.current,
+    required this.onOpen,
+  });
+  final List<Section> sections;
+  final Section current;
+  final void Function(Section) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final x = context.appColors;
+    // قسم مفتوح من الرئيسية يبقى ضمنها.
+    final at = sections.contains(current) ? current : Section.dashboard;
+    return Material(
+      color: c.surface,
+      shape: Border(top: BorderSide(color: c.outlineVariant)),
+      child: SafeArea(
+        top: false,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.15,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
               children: [
-                const Row(
-                  children: [
-                    BrandLogo(size: 48),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        brandName,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 21,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Colors.white.withValues(alpha: 0.2),
-                      child: const Icon(Icons.person, color: Colors.white),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.user.displayName.isEmpty
-                                ? widget.user.email
-                                : widget.user.displayName,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 16,
+                for (final s in sections)
+                  Expanded(
+                    flex: s == Section.sales ? 12 : 10,
+                    child: Semantics(
+                      button: true,
+                      selected: s == at,
+                      child: s == Section.sales
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 9,
+                              ),
+                              child: Material(
+                                color: x.success,
+                                shape: const StadiumBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () => onOpen(s),
+                                  child: SizedBox(
+                                    height: 50,
+                                    child: Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          s.icon,
+                                          size: 21,
+                                          color: x.onSuccess,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          s.label,
+                                          style: context.texts.labelLarge
+                                              ?.copyWith(color: x.onSuccess),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : InkResponse(
+                              onTap: () => onOpen(s),
+                              radius: 44,
+                              child: _tab(context, s, s == at),
                             ),
-                          ),
-                          Text(
-                            widget.user.roleLabel,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                    ValueListenableBuilder<ThemeMode>(
-                      valueListenable: ThemeController.instance,
-                      builder: (context, mode, _) {
-                        final isDark =
-                            Theme.of(context).brightness == Brightness.dark;
-                        return IconButton(
-                          tooltip: isDark ? 'الوضع الفاتح' : 'الوضع الليلي',
-                          color: Colors.white,
-                          icon: Icon(
-                            isDark
-                                ? Icons.light_mode_outlined
-                                : Icons.dark_mode_outlined,
-                          ),
-                          onPressed: () => ThemeController.instance.set(
-                            isDark ? ThemeMode.light : ThemeMode.dark,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
+                  ),
               ],
             ),
           ),
-          for (final s in Section.values)
-            if (sectionAllowed(s, SessionScope.of(context)))
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 1,
-                ),
-                child: ListTile(
-                  leading: Icon(s.icon),
-                  title: Text(
-                    s.label,
-                    style: TextStyle(
-                      fontWeight: s == _section ? FontWeight.bold : null,
-                    ),
-                  ),
-                  selected: s == _section,
-                  trailing: s.isAvailable
-                      ? null
-                      : Text(
-                          'المرحلة ${s.phase}',
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _open(s);
-                  },
-                ),
-              ),
-          const Divider(),
-          const DeveloperCredit(),
+        ),
+      ),
+    );
+  }
+
+  Widget _tab(BuildContext context, Section s, bool on) {
+    final c = context.colors;
+    final color = on ? c.primary : c.onSurfaceVariant;
+    return SizedBox(
+      height: 68,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 54,
+            height: 30,
+            decoration: ShapeDecoration(
+              color: on ? c.primaryContainer : Colors.transparent,
+              shape: const StadiumBorder(),
+            ),
+            child: Icon(s.icon, size: 23, color: color),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            s.label,
+            maxLines: 1,
+            style: context.texts.labelMedium?.copyWith(
+              fontSize: 12.5,
+              height: 1.3,
+              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+              color: color,
+            ),
+          ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// غلاف يتحقق من المستخدم الحالي.

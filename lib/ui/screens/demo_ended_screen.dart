@@ -36,6 +36,7 @@ class DemoEndedScreen extends StatelessWidget {
                   Text(
                     contact,
                     textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
                     style: t.headlineMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),

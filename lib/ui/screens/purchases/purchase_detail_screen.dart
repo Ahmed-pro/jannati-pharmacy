@@ -2,13 +2,18 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
 import '../../../core/money.dart';
-import '../../../core/units.dart';
+import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
+import '../../../core/units.dart';
+import '../../../data/db/database.dart';
 import '../../../data/repo/purchases_service.dart';
 import '../../../data/repo/user_names.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/live.dart';
 import 'purchase_form_screen.dart';
 
+/// فاتورة شراء محفوظة: ما فيها، وما دُفع منها، وتعديلها أو إلغاؤها.
 class PurchaseDetailScreen extends StatelessWidget {
   const PurchaseDetailScreen({super.key, required this.invoiceId});
   final String invoiceId;
@@ -17,101 +22,116 @@ class PurchaseDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    return StreamBuilder<PurchaseSummary>(
-      stream: s.purchases.watchOne(invoiceId),
-      builder: (context, snap) {
-        final p = snap.data;
-        if (p == null) {
+    final cancel = can(ctx, Permission.voidInvoices);
+    final edit = cancel && can(ctx, Permission.managePurchases);
+    return Live<(PurchaseSummary, List<PurchaseLineView>, Payment?)>(
+      on: invoiceId,
+      watch: () => s.purchases
+          .watchOne(invoiceId)
+          .asyncMap(
+            (p) async => (
+              p,
+              await s.purchases.lines(invoiceId),
+              await s.purchases.paymentOf(invoiceId),
+            ),
+          ),
+      builder: (context, data) {
+        if (data == null) {
           return const Scaffold(
+            appBar: BoxBar(title: ''),
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        final (p, lines, payment) = data;
+        final inv = p.invoice;
         return Scaffold(
-          appBar: AppBar(title: const Text('فاتورة شراء')),
+          appBar: BoxBar(
+            entity: true,
+            title: p.supplierName,
+            strength: Strength(
+              p.total.format(),
+              tint: p.voided ? Tint.bad : Tint.info,
+              label: p.edited
+                  ? 'نسخة قديمة قبل التعديل'
+                  : p.voided
+                  ? 'فاتورة ملغاة'
+                  : 'فاتورة ${fullDayText(inv.invoiceDate)}',
+            ),
+          ),
+          bottomNavigationBar: !p.voided && edit
+              ? BottomAction(
+                  child: FilledButton(
+                    onPressed: () => _edit(context, p, payment),
+                    child: const Text('تعديل الفاتورة'),
+                  ),
+                )
+              : null,
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: pagePadding(context),
             children: [
               if (p.voided)
-                Card(
-                  color: Theme.of(context).colorScheme.errorContainer,
-                  child: ListTile(
-                    leading: const Icon(Icons.block),
-                    title: Text(
-                      p.edited ? 'نسخة قبل التعديل' : 'هذه الفاتورة ملغاة',
-                    ),
-                    subtitle: Text(
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Text(
+                    joinText([
                       p.edited
-                          ? 'حلّت محلها النسخة المعدّلة'
-                                '${p.voidedByName == null ? '' : '\nعدّلها: ${p.voidedByName}'}'
-                          : 'أُعيدت الكميات وعُكست الدفعات بقيود موثقة'
-                                '${p.voidedByName == null ? '' : '\nألغاها: ${p.voidedByName}'}',
-                    ),
+                          ? 'حلّت محلها نسخة معدّلة، وهذه للمراجعة فقط'
+                          : 'رجعت كمياتها ودفعاتها، ولا تُحسب في أي يوم',
+                      if (p.voidedByName != null)
+                        p.edited
+                            ? 'عدّلها ${p.voidedByName}'
+                            : 'ألغاها ${p.voidedByName}',
+                    ]),
+                    style: context.texts.bodyMedium,
                   ),
                 ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      InfoRow('المورد', p.supplierName, bold: true),
-                      InfoRow('التاريخ', p.invoice.invoiceDate),
-                      if (p.invoice.supplierInvoiceNo != null)
-                        InfoRow(
-                          'رقم فاتورة المورد',
-                          p.invoice.supplierInvoiceNo!,
-                        ),
-                      InfoRow('الإجمالي', p.total.format(), bold: true),
-                      InfoRow('المدفوع', p.paid.format()),
-                      if (p.invoice.note != null)
-                        InfoRow('الدفع باسم', p.invoice.note!),
-                      if (!p.voided)
-                        InfoRow('المتبقي', p.remaining.format(), bold: true),
-                      InfoRow('أُدخلت في', formatDateTime(p.invoice.createdAt)),
-                      InfoRow('أدخلها', p.createdByName ?? unknownUser),
-                    ],
+              Shelf(
+                margin: const EdgeInsets.only(top: 14),
+                divided: false,
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                children: [
+                  if (inv.supplierInvoiceNo != null)
+                    InfoRow('رقم فاتورة المورد', inv.supplierInvoiceNo!),
+                  InfoRow(
+                    'دُفع وقت الشراء',
+                    p.paid.format(),
+                    hint: payment == null || p.paid.isZero
+                        ? null
+                        : 'من ${paymentMethodLabels[payment.method]}',
                   ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              FutureBuilder<List<PurchaseLineView>>(
-                future: s.purchases.lines(invoiceId),
-                builder: (context, snap) => Card(
-                  child: Column(
-                    children: [
-                      for (final l in snap.data ?? const <PurchaseLineView>[])
-                        ListTile(
-                          title: Text(l.medicineName),
-                          subtitle: Text(
-                            'تشغيلة ${l.batchNo} • صلاحية ${l.expiry}',
-                          ),
-                          trailing: Text(
-                            '${baseQtyLabel(l.line.qty, l.unit, l.packUnits)} × ${Money(l.line.unitCost).format()}\n'
-                            '${Money(l.line.lineTotal).format()}',
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                    ],
+                  if (p.remaining.isPositive)
+                    InfoRow('سُجل على الحساب', p.remaining.format()),
+                  if (inv.note != null) InfoRow('ملاحظة', inv.note!),
+                  InfoRow(
+                    'أدخلها',
+                    joinText([
+                      p.createdByName ?? unknownUser,
+                      dateTimeText(inv.createdAt),
+                    ]),
                   ),
-                ),
-              ),
-              if (!p.voided && can(ctx, Permission.voidInvoices)) ...[
-                const SizedBox(height: 16),
-                if (can(ctx, Permission.managePurchases)) ...[
-                  FilledButton.icon(
-                    onPressed: () => _edit(context, p),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('تعديل الفاتورة'),
-                  ),
-                  const SizedBox(height: 12),
                 ],
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
-                  onPressed: () => _void(context),
-                  icon: const Icon(Icons.block),
-                  label: const Text('إلغاء الفاتورة'),
-                ),
+              ),
+              Shelf(
+                title: 'الأدوية',
+                children: [
+                  for (final l in lines)
+                    ListTile(
+                      title: Text(bidi(l.medicineName)),
+                      subtitle: Text(
+                        '${baseQtyLabel(l.line.qty, l.unit, l.packUnits)}'
+                        ' بسعر ${Money(l.line.unitCost).format()}'
+                        '\n${batchText(l.batchNo, l.expiry)}',
+                      ),
+                      trailing: Text(
+                        Money(l.line.lineTotal).format(),
+                        style: context.texts.titleSmall,
+                      ),
+                    ),
+                ],
+              ),
+              if (!p.voided && cancel) ...[
+                const SizedBox(height: 18),
+                DangerButton('إلغاء الفاتورة', onPressed: () => _void(context)),
               ],
             ],
           ),
@@ -121,14 +141,18 @@ class PurchaseDetailScreen extends StatelessWidget {
   }
 
   /// بعد الحفظ تُفتح النسخة المعدّلة مكان هذه الشاشة.
-  Future<void> _edit(BuildContext context, PurchaseSummary p) async {
+  Future<void> _edit(
+    BuildContext context,
+    PurchaseSummary p,
+    Payment? payment,
+  ) async {
     final s = AppScope.of(context);
     late PurchaseEdit edit;
     if (!await runGuarded(context, () async {
       edit = PurchaseEdit(
         summary: p,
         lines: await s.purchases.editLines(invoiceId),
-        payment: await s.purchases.paymentOf(invoiceId),
+        payment: payment,
       );
     })) {
       return;
@@ -148,29 +172,18 @@ class PurchaseDetailScreen extends StatelessWidget {
   Future<void> _void(BuildContext context) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final reason = await askText(
+    final reason = await askReason(
       context,
       title: 'إلغاء فاتورة الشراء',
-      label: 'سبب الإلغاء',
-      confirm: 'متابعة',
+      message: 'تنقص كمياتها من المخزون وترجع دفعتها. لا يمكن التراجع بعدها.',
+      reasons: const ['سُجلت بالخطأ', 'سُجلت مرتين', 'رجعت البضاعة للمورد'],
+      confirm: 'إلغاء الفاتورة',
     );
     if (reason == null || !context.mounted) return;
-    if (!await confirmDialog(
-      context,
-      title: 'تأكيد الإلغاء',
-      message:
-          'ستُعاد كميات الفاتورة من المخزون وتُعكس دفعاتها. '
-          'الفاتورة الأصلية تبقى محفوظة. متابعة؟',
-      confirm: 'إلغاء الفاتورة',
-      danger: true,
-    )) {
-      return;
-    }
-    if (!context.mounted) return;
     final ok = await runGuarded(
       context,
       () => s.purchases.voidInvoice(ctx, invoiceId, reason),
     );
-    if (ok && context.mounted) showSuccess(context, 'تم إلغاء الفاتورة');
+    if (ok && context.mounted) showSuccess(context, 'أُلغيت الفاتورة');
   }
 }

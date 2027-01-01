@@ -108,7 +108,7 @@ class _HealthScreenState extends State<HealthScreen> {
   }
 
   Widget _sale(LossLine l) => ListTile(
-    title: Text(l.medicineName),
+    title: Text(bidi(l.medicineName)),
     subtitle: Text(
       '${formatDateTime(l.line.createdAt)}\n'
       'بيع ${Money(l.line.lineTotal).format()} • تكلفة ${l.cost.format()}'

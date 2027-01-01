@@ -142,7 +142,7 @@ void main() {
 
     await push(const HealthScreen());
     expect(find.text('كميات تكلفتها غلط (1)'), findsOneWidget);
-    expect(find.text('الربح المسجل سيزيد 27.00 ₪'), findsOneWidget);
+    expect(find.text('الربح المسجل سيزيد 27 ₪'), findsOneWidget);
     await shot('v113_health');
     await tap(find.text('صحّح الكل'));
     await tap(find.widgetWithText(FilledButton, 'صحّح'));

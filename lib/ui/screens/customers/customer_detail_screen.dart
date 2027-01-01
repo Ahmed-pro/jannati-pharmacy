@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app_services.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
-import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/statement.dart';
@@ -11,8 +10,10 @@ import '../../widgets/common.dart';
 import '../../widgets/live.dart';
 import '../../widgets/payment_dialog.dart';
 import '../../widgets/statement_list.dart';
+import '../sales/invoice_detail_screen.dart';
 import 'customer_form_screen.dart';
 
+/// صفحة الزبون: ما عليه، وتسجيل دفعته، وكشف حسابه.
 class CustomerDetailScreen extends StatelessWidget {
   const CustomerDetailScreen({super.key, required this.customerId});
   final String customerId;
@@ -22,85 +23,107 @@ class CustomerDetailScreen extends StatelessWidget {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final db = s.db;
-    final t = Theme.of(context);
-    return StreamBuilder<(Customer, Money, List<StatementEntry>)>(
-      stream: liveQuery(
+    return Live<(Customer, Money, List<StatementEntry>)>(
+      on: customerId,
+      watch: () => liveQuery(
         db,
-        [db.customers, db.salesInvoices, db.salesInvoiceVoids, db.payments],
+        [
+          db.customers,
+          db.salesInvoices,
+          db.salesInvoiceVoids,
+          db.payments,
+          db.auditLog,
+        ],
         () async => (
           await s.customers.get(customerId),
           await s.customers.balance(customerId),
           await s.customers.statement(customerId),
         ),
       ),
-      builder: (context, snap) {
-        final data = snap.data;
+      builder: (context, data) {
         if (data == null) {
           return const Scaffold(
+            appBar: BoxBar(title: ''),
             body: Center(child: CircularProgressIndicator()),
           );
         }
         final (c, balance, statement) = data;
+        final collect = balance.isPositive && can(ctx, Permission.collectDebts);
         return Scaffold(
-          appBar: AppBar(
-            title: Text(c.name),
+          appBar: BoxBar(
+            entity: true,
+            title: c.name,
+            strength: Strength(
+              (balance.isNegative ? -balance : balance).format(),
+              label: balance.isZero
+                  ? 'لا دين عليه'
+                  : balance.isNegative
+                  ? 'رصيد له عندك'
+                  : 'الدين عليه',
+            ),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: 'تعديل',
+              TextButton(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
+                  MaterialPageRoute<void>(
                     builder: (_) => CustomerFormScreen(existing: c),
                   ),
                 ),
+                child: const Text('تعديل'),
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      InfoRow(
-                        'الدين المتبقي',
-                        balance.format(),
-                        bold: true,
-                        color: balance.isPositive ? t.colorScheme.error : null,
-                      ),
-                      if (c.creditLimit != null)
-                        InfoRow('سقف الدين', Money(c.creditLimit!).format()),
-                      if (c.phone != null) InfoRow('الهاتف', c.phone!),
-                      if (c.notes != null) InfoRow('ملاحظات', c.notes!),
-                    ],
+          bottomNavigationBar: collect
+              ? BottomAction(
+                  child: MoneyButton(
+                    label: 'تسجيل دفعة',
+                    onPressed: () => _collect(context, c, balance),
                   ),
+                )
+              : null,
+          body: ListView(
+            padding: pagePadding(context),
+            children: [
+              if (c.phone != null || c.creditLimit != null || c.notes != null)
+                Shelf(
+                  margin: const EdgeInsets.only(top: 12),
+                  divided: false,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  children: [
+                    if (c.phone != null) InfoRow('الهاتف', c.phone!),
+                    if (c.creditLimit != null)
+                      InfoRow('سقف الدين', Money(c.creditLimit!).format()),
+                    if (c.notes != null) InfoRow('ملاحظات', c.notes!),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed:
-                    balance.isPositive && can(ctx, Permission.collectDebts)
-                    ? () => _collect(context, c, balance)
-                    : null,
-                icon: const Icon(Icons.payments_outlined),
-                label: const Text('تحصيل دفعة'),
-              ),
-              const SizedBox(height: 16),
-              Text('كشف الحساب', style: t.textTheme.titleMedium),
-              const SizedBox(height: 8),
               StatementList(
                 entries: statement,
-                debitColor: t.colorScheme.error,
-                onReverse: can(ctx, Permission.reversePayments)
-                    ? (e) => _reverse(context, e)
-                    : null,
+                onTap: (e) => _open(context, c, e),
               ),
             ],
           ),
         );
       },
+    );
+  }
+
+  void _open(BuildContext context, Customer c, StatementEntry e) {
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    if (e.kind != 'collection') {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => InvoiceDetailScreen(invoiceId: e.sourceId!),
+        ),
+      );
+      return;
+    }
+    openStatementPayment(
+      context,
+      e,
+      party: c.name,
+      remove: can(ctx, Permission.reversePayments)
+          ? (why) => s.customers.reverseCollection(ctx, e.sourceId!, why)
+          : null,
     );
   }
 
@@ -111,29 +134,12 @@ class CustomerDetailScreen extends StatelessWidget {
     final id = newId();
     final p = await askPayment(
       context,
-      title: 'تحصيل من ${c.name}',
+      title: 'دفعة من ${c.name}',
+      action: 'تسجيل دفعة',
       due: due,
-      dueLabel: 'الدين المتبقي',
-      prefillDue: false,
+      dueLabel: 'الدين',
     );
     if (p == null || !context.mounted) return;
-    var confirmed = false;
-    if (electronicMethods.contains(p.method)) {
-      confirmed = await confirmElectronicPayment(
-        context,
-        method: p.method,
-        amount: p.amount,
-      );
-      if (!confirmed) return;
-    } else if (!await confirmDialog(
-      context,
-      title: 'تأكيد التحصيل',
-      message: 'استلام ${p.amount.format()} نقدًا من ${c.name}؟',
-      confirm: 'استلمت المبلغ',
-    )) {
-      return;
-    }
-    if (!context.mounted) return;
     final ok = await runGuarded(
       context,
       () => s.customers.recordCollection(
@@ -143,26 +149,11 @@ class CustomerDetailScreen extends StatelessWidget {
         amount: p.amount,
         method: p.method,
         note: p.note,
-        electronicConfirmed: confirmed,
+        electronicConfirmed: p.confirmed,
       ),
     );
-    if (ok && context.mounted) showSuccess(context, 'تم تسجيل الدفعة');
-  }
-
-  Future<void> _reverse(BuildContext context, StatementEntry e) async {
-    final s = AppScope.of(context);
-    final ctx = SessionScope.of(context);
-    final why = await askText(
-      context,
-      title: 'عكس دفعة ${e.credit.format()}',
-      label: 'سبب العكس (يبقى السجل الأصلي محفوظًا)',
-      confirm: 'عكس الدفعة',
-    );
-    if (why == null || !context.mounted) return;
-    final ok = await runGuarded(
-      context,
-      () => s.customers.reverseCollection(ctx, e.sourceId!, why),
-    );
-    if (ok && context.mounted) showSuccess(context, 'تم عكس الدفعة');
+    if (ok && context.mounted) {
+      showSuccess(context, 'سُجلت دفعة ${p.amount.format()}');
+    }
   }
 }

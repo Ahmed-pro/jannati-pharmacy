@@ -124,8 +124,8 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, unit).last);
       await go(tester);
     }
-    expect(find.text('50.00 ₪ × 1 علبة = 50.00 ₪'), findsOneWidget);
-    expect(find.text('2.00 ₪ × 1 حبة = 2.00 ₪'), findsOneWidget);
+    expect(find.text('50 ₪ × 1 علبة = 50 ₪'), findsOneWidget);
+    expect(find.text('2 ₪ × 1 حبة = 2 ₪'), findsOneWidget);
     // دواء بالعلبة فقط: يظهر خيار حبة/شريط ويُقسم من صفحة البيع نفسها.
     await tester.enterText(find.byType(TextField).last, 'Boxed');
     await go(tester);
@@ -185,7 +185,7 @@ void main() {
     await tester.enterText(field('تكلفة الوحدة الصافية *'), '47');
     await tester.tap(find.text('إضافة'));
     await go(tester);
-    expect(find.textContaining('2 علبة = 94.00 ₪'), findsOneWidget);
+    expect(find.textContaining('2 علبة = 94 ₪'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));

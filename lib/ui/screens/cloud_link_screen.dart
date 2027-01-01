@@ -125,6 +125,7 @@ class _CloudLinkScreenState extends State<CloudLinkScreen> {
               controller: _email,
               keyboardType: TextInputType.emailAddress,
               textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
               decoration: const InputDecoration(
                 labelText: 'بريد حساب الصيدلية',
                 prefixIcon: Icon(Icons.email_outlined),
@@ -135,6 +136,7 @@ class _CloudLinkScreenState extends State<CloudLinkScreen> {
               controller: _password,
               obscureText: true,
               textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
               decoration: const InputDecoration(
                 labelText: 'كلمة مرور حساب الصيدلية',
                 prefixIcon: Icon(Icons.lock_outline),

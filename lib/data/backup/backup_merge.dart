@@ -12,6 +12,7 @@ import '../db/database.dart';
 import '../db/schema_sql.dart';
 import '../integrity.dart';
 import '../repo/audit.dart';
+import '../repo/record_marks.dart';
 import '../repo/stock_service.dart';
 
 /// ما نتج عن دمج نسخة احتياطية.
@@ -500,6 +501,10 @@ class BackupMerger {
         }
         terms[k] = r['id']! as String;
       }
+      // علامات الأجر تتبع الموظف والأجر المربوطين هنا.
+      if (r['action'] case payTermFix || payStart) {
+        r['entity_id'] = _ids[r['entity_id']] ?? r['entity_id'];
+      }
       if (t == 'stock_movements') {
         r['medicine_id'] = batchMedicine[r['batch_id']] ?? r['medicine_id'];
         r['_own'] = own;
@@ -515,7 +520,9 @@ class BackupMerger {
   /// رصيد افتتاحي في النسخة غير الموجود هنا: الرصيدان عدّان لنفس الصندوق
   /// أو لصندوقين، وفي الحالتين المعدود على هذا الجهاز هو المعتمد.
   Future<bool> _cashConflict() async {
-    const sql = "SELECT id FROM payments WHERE purpose = 'opening_balance'";
+    const sql =
+        "SELECT id FROM payments p WHERE purpose = 'opening_balance' "
+        'AND NOT EXISTS (SELECT 1 FROM payments r WHERE r.reverses_id = p.id)';
     final mine = {for (final r in await _local(sql)) r['id']! as String};
     final theirs = [for (final r in src.select(sql)) r['id'] as String];
     if (mine.isNotEmpty) {

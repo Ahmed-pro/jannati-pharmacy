@@ -83,6 +83,12 @@ class Money implements Comparable<Money> {
   bool get isNegative => agorot < 0;
   bool get isPositive => agorot > 0;
 
+  /// كما يُكتب في حقل: "1234.50"، و"1234" بلا كسور.
+  String toInput() {
+    final s = toPlainString();
+    return s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
+  }
+
   /// "1234.50"
   String toPlainString() {
     final neg = agorot < 0;
@@ -91,18 +97,22 @@ class Money implements Comparable<Money> {
     return neg ? '-$s' : s;
   }
 
-  /// "1,234.50 ₪"
-  String format() {
-    final neg = agorot < 0;
+  /// "1,234.50 ₪"، والمبلغ الصحيح بلا كسور: "1,234 ₪".
+  String format() => '${_grouped(agorot % 100 != 0)} ₪';
+
+  /// لأعمدة الجداول: "1,234.50" بخانتين دائمًا وبلا رمز العملة.
+  String toCell() => _grouped(true);
+
+  String _grouped(bool cents) {
     final abs = agorot.abs();
     final whole = (abs ~/ 100).toString();
-    final grouped = StringBuffer();
+    final out = StringBuffer(agorot < 0 ? '-' : '');
     for (var i = 0; i < whole.length; i++) {
-      if (i > 0 && (whole.length - i) % 3 == 0) grouped.write(',');
-      grouped.write(whole[i]);
+      if (i > 0 && (whole.length - i) % 3 == 0) out.write(',');
+      out.write(whole[i]);
     }
-    final s = '$grouped.${(abs % 100).toString().padLeft(2, '0')} ₪';
-    return neg ? '-$s' : s;
+    if (cents) out.write('.${(abs % 100).toString().padLeft(2, '0')}');
+    return out.toString();
   }
 
   @override

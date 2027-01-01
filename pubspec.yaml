@@ -82,19 +82,27 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
-  # خط احتياطي صغير لرموز ليست في Tajawal (₪) داخل ملفات PDF.
+  # خطوط ملفات PDF: Tajawal، وخط احتياطي صغير لرموز ليست فيه (₪).
   assets:
     - assets/fonts/SymbolsFallback.ttf
+    - assets/fonts/Tajawal-Regular.ttf
+    - assets/fonts/Tajawal-Bold.ttf
     - assets/sounds/
     - assets/brand/
 
   fonts:
-    - family: Tajawal
+    # النصوص والأرقام: أرقامه بعرض واحد، ويميّز I و l و 1 في أسماء الأدوية.
+    - family: Plex
       fonts:
-        - asset: assets/fonts/Tajawal-Regular.ttf
-        - asset: assets/fonts/Tajawal-Medium.ttf
+        - asset: assets/fonts/PlexArabic-Regular.ttf
+        - asset: assets/fonts/PlexArabic-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Tajawal-Bold.ttf
+        - asset: assets/fonts/PlexArabic-Bold.ttf
+          weight: 700
+    # أسماء الشاشات والأقسام.
+    - family: Kufi
+      fonts:
+        - asset: assets/fonts/NotoKufiArabic-Bold.ttf
           weight: 700
 
   # To add assets to your application, add an assets section, like this:

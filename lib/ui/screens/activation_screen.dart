@@ -84,6 +84,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                           SelectableText(
                             s.deviceCode,
                             textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.right,
                             style: t.textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.bold,
                               letterSpacing: 2,
@@ -111,6 +112,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
                     minLines: 2,
                     maxLines: 5,
                     textDirection: TextDirection.ltr,
+                    textAlign: TextAlign.right,
                     decoration: InputDecoration(
                       labelText: 'كود التفعيل',
                       errorText: _error,

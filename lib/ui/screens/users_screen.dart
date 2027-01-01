@@ -192,6 +192,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
             controller: _login,
             enabled: _isNew,
             textDirection: TextDirection.ltr,
+            textAlign: TextAlign.right,
             decoration: const InputDecoration(
               labelText: 'اسم الدخول',
               helperText: 'بالإنجليزي دون مسافات، مثل: ali',
@@ -202,6 +203,7 @@ class _UserFormScreenState extends State<UserFormScreen> {
             controller: _password,
             obscureText: true,
             textDirection: TextDirection.ltr,
+            textAlign: TextAlign.right,
             decoration: InputDecoration(
               labelText: _isNew ? 'كلمة المرور' : 'كلمة مرور جديدة (اختياري)',
               helperText: '6 أحرف على الأقل',

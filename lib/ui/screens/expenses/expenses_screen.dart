@@ -6,9 +6,12 @@ import '../../../core/money.dart';
 import '../../../core/payment_methods.dart';
 import '../../../core/permissions.dart';
 import '../../../data/repo/expenses_service.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/live.dart';
 import 'expense_form_screen.dart';
 
+/// مصروفات شهر: مجموعها، وكم لكل تصنيف، وكل مصروف يُفتح لتعديله أو حذفه.
 class ExpensesScreen extends StatefulWidget {
   const ExpensesScreen({super.key});
 
@@ -17,151 +20,195 @@ class ExpensesScreen extends StatefulWidget {
 }
 
 class _ExpensesScreenState extends State<ExpensesScreen> {
-  /// 0 = هذا الشهر، 1 = الشهر الماضي.
-  int _month = 0;
+  /// أول يوم في الشهر المعروض، أو null للشهر الحالي.
+  String? _picked;
 
-  (String, String) _range() {
-    final today = TodayScope.of(context);
-    final start = _month == 0
-        ? monthStart(today)
-        : monthStart(addDays(monthStart(today), -1));
-    return (start, monthEnd(start));
-  }
-
-  Future<void> _reverse(ExpenseView x) async {
-    final s = AppScope.of(context);
-    final ctx = SessionScope.of(context);
-    final why = await askText(
-      context,
-      title: 'عكس مصروف ${Money(x.expense.amount).format()}',
-      label: 'سبب العكس (يبقى السجل الأصلي محفوظًا)',
-      confirm: 'عكس المصروف',
-    );
-    if (why == null || !mounted) return;
-    final ok = await runGuarded(
-      context,
-      () => s.expenses.reverse(ctx, x.expense.id, why),
-    );
-    if (ok && mounted) showSuccess(context, 'تم عكس المصروف');
-  }
+  void _add() => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => const ExpenseFormScreen()));
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final t = Theme.of(context);
     if (!can(ctx, Permission.manageExpenses)) {
-      return const EmptyState(
-        icon: Icons.lock_outline,
-        text: 'ليس لديك صلاحية المصروفات',
+      return const Scaffold(
+        appBar: BoxBar(title: 'المصروفات'),
+        body: EmptyState(
+          icon: Icons.lock_outline,
+          text: 'المصروفات غير متاحة لحسابك',
+          hint: 'صاحب الصيدلية يقدر يفتحها لك من الإعدادات، المستخدمون',
+        ),
       );
     }
-    final (from, to) = _range();
-    final canReverse = can(ctx, Permission.reversePayments);
-    return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute(builder: (_) => const ExpenseFormScreen())),
-        icon: const Icon(Icons.add),
-        label: const Text('مصروف جديد'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-        children: [
-          SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(value: 0, label: Text('هذا الشهر')),
-              ButtonSegment(value: 1, label: Text('الشهر الماضي')),
-            ],
-            selected: {_month},
-            showSelectedIcon: false,
-            onSelectionChanged: (v) => setState(() => _month = v.first),
+    final now = monthStart(TodayScope.of(context));
+    final month = _picked ?? now;
+    final end = monthEnd(month);
+    return Live<List<ExpenseView>>(
+      on: month,
+      watch: () => s.expenses.watchBetween(month, end),
+      builder: (context, all) {
+        final list = [
+          for (final x in all ?? const <ExpenseView>[])
+            if (!x.reversed) x,
+        ];
+        final by = <String, Money>{};
+        for (final x in list) {
+          by[x.categoryName] =
+              (by[x.categoryName] ?? const Money.zero()) +
+              Money(x.expense.amount);
+        }
+        final cats = by.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        final total = by.values.fold(const Money.zero(), (a, b) => a + b);
+        return Scaffold(
+          appBar: BoxBar(
+            title: 'المصروفات',
+            strength: Strength(
+              all == null ? '—' : total.format(),
+              label: month == now ? 'هذا الشهر' : 'في ${monthText(month)}',
+            ),
           ),
-          const SizedBox(height: 12),
-          StreamBuilder<Map<String, Money>>(
-            key: ValueKey('t$_month'),
-            stream: s.expenses.watchTotalsByCategory(from, to),
-            builder: (context, snap) {
-              final m = snap.data ?? const {};
-              final total = m.values.fold(const Money.zero(), (a, b) => a + b);
-              return Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
+          floatingActionButton: FloatingActionButton.extended(
+            onPressed: _add,
+            icon: const Icon(Icons.add),
+            label: const Text('مصروف جديد'),
+          ),
+          body: ListView(
+            padding: pagePadding(context, top: 12, bottom: 96),
+            children: [
+              Shelf(
+                margin: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                children: [
+                  PeriodBar(
+                    unit: 'الشهر',
+                    label: monthText(month),
+                    onPrevious: () =>
+                        setState(() => _picked = addMonths(month, -1)),
+                    onNext: month.compareTo(now) < 0
+                        ? () => setState(() {
+                            final next = addMonths(month, 1);
+                            _picked = next == now ? null : next;
+                          })
+                        : null,
+                  ),
+                ],
+              ),
+              if (all == null)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (list.isEmpty)
+                EmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  text: 'لا مصروفات في ${monthText(month)}',
+                  hint: 'سجّل الإيجار والكهرباء وغيرها ليظهر الربح الصحيح',
+                )
+              else ...[
+                if (cats.length > 1)
+                  Shelf(
+                    title: 'حسب التصنيف',
+                    divided: false,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
                     children: [
-                      InfoRow('إجمالي المصروفات', total.format(), bold: true),
-                      for (final e in m.entries)
-                        InfoRow(e.key, e.value.format()),
+                      for (final e in cats) InfoRow(e.key, e.value.format()),
                     ],
                   ),
+                Shelf(
+                  title: 'كل المصروفات',
+                  children: [for (final x in list) _row(x)],
                 ),
-              );
-            },
+              ],
+            ],
           ),
-          const SizedBox(height: 12),
-          StreamBuilder<List<ExpenseView>>(
-            key: ValueKey('l$_month'),
-            stream: s.expenses.watchBetween(from, to),
-            builder: (context, snap) {
-              final list = snap.data;
-              if (list == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (list.isEmpty) {
-                return const EmptyState(
-                  icon: Icons.receipt_long_outlined,
-                  text: 'لا توجد مصروفات في هذه الفترة',
-                );
-              }
-              return Card(
-                child: Column(
-                  children: [
-                    for (final x in list)
-                      ListTile(
-                        title: Text(
-                          [
-                            x.categoryName,
-                            if (x.expense.description != null)
-                              x.expense.description!,
-                          ].join(' – '),
-                          style: x.reversed
-                              ? const TextStyle(
-                                  decoration: TextDecoration.lineThrough,
-                                )
-                              : null,
-                        ),
-                        subtitle: Text(
-                          '${x.expense.expenseDate} · '
-                          '${paymentMethodLabels[x.method] ?? ''}'
-                          '${x.createdByName == null ? '' : ' · ${x.createdByName}'}'
-                          '${x.reversed ? ' · معكوس' : ''}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              Money(x.expense.amount).format(),
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: x.reversed ? t.disabledColor : null,
-                              ),
-                            ),
-                            if (canReverse && !x.reversed)
-                              IconButton(
-                                tooltip: 'عكس',
-                                icon: const Icon(Icons.undo, size: 20),
-                                onPressed: () => _reverse(x),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
+
+  Widget _row(ExpenseView x) => ListTile(
+    title: Text(x.categoryName),
+    subtitle: Text(
+      joinText([dayText(x.expense.expenseDate), x.expense.description]),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: Text(
+      Money(x.expense.amount).format(),
+      style: context.texts.titleSmall,
+    ),
+    onTap: () => openExpense(context, x),
+  );
+}
+
+/// تفاصيل مصروف، ومنها تعديله أو حذفه.
+Future<void> openExpense(BuildContext context, ExpenseView x) {
+  final s = AppScope.of(context);
+  final fix = can(SessionScope.of(context), Permission.reversePayments);
+  final e = x.expense;
+  return showSheet<void>(
+    context,
+    title: '${x.categoryName} ${Money(e.amount).format()}',
+    subtitle: e.description,
+    builder: (sheet) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InfoRow('التاريخ', fullDayText(e.expenseDate)),
+        InfoRow('دُفع من', paymentMethodLabels[x.method] ?? 'غير معروف'),
+        if (x.createdByName != null) InfoRow('سجّله', x.createdByName!),
+        if (fix) ...[
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(sheet);
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ExpenseFormScreen(existing: x),
+                      ),
+                    );
+                  },
+                  child: const Text('تعديل'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(54),
+                    foregroundColor: sheet.colors.error,
+                  ),
+                  onPressed: () async {
+                    final why = await askReason(
+                      sheet,
+                      title: 'حذف المصروف',
+                      message: 'لا يُحسب بعدها في أي يوم، ويرجع مبلغه لمكانه',
+                      reasons: const ['مبلغ خاطئ', 'سُجل مرتين'],
+                      confirm: 'حذف المصروف',
+                    );
+                    if (why == null || !sheet.mounted) return;
+                    final ok = await runGuarded(
+                      sheet,
+                      () => s.expenses.reverse(
+                        SessionScope.of(context),
+                        e.id,
+                        why,
+                      ),
+                    );
+                    if (!ok || !sheet.mounted) return;
+                    Navigator.pop(sheet);
+                    showSuccess(context, 'حُذف المصروف');
+                  },
+                  child: const Text('حذف'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    ),
+  );
 }

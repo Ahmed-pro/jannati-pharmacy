@@ -74,7 +74,7 @@ void main() {
     // الزبائن والديون: إجمالي الدين = 2×16 + 13 − 20 + 18 = 43
     await open('الزبائن والديون');
     expect(find.text('إجمالي الديون على الزبائن'), findsOneWidget);
-    expect(find.text('43.00 ₪'), findsOneWidget);
+    expect(find.text('43 ₪'), findsOneWidget);
     await tester.tap(find.text('أبو محمد'));
     await go(tester);
     expect(find.text('تحصيل دفعة'), findsOneWidget);
@@ -111,7 +111,7 @@ void main() {
     // الموظفون: سارة مستحقها 300، ومحمد بالساعة
     await open('الموظفون والرواتب');
     expect(find.text('سارة أحمد'), findsOneWidget);
-    expect(find.text('300.00 ₪'), findsOneWidget);
+    expect(find.text('300 ₪'), findsOneWidget);
     await tester.tap(find.text('محمد خليل'));
     await go(tester);
     expect(find.text('احتساب المستحقات'), findsOneWidget);
@@ -121,7 +121,7 @@ void main() {
     expect(find.text('8س 0د'), findsNWidgets(3));
     await tester.tap(find.text('طريقة الأجر'));
     await go(tester);
-    expect(find.textContaining('بالساعة: 25.00 ₪'), findsOneWidget);
+    expect(find.textContaining('بالساعة: 25 ₪'), findsOneWidget);
     await tester.tap(find.text('الحساب'));
     await go(tester);
     await tester.tap(find.text('احتساب المستحقات'));
@@ -129,7 +129,7 @@ void main() {
     await tester.tap(find.text('معاينة'));
     await go(tester);
     expect(find.text('معاينة الاحتساب'), findsOneWidget);
-    expect(find.text('600.00 ₪'), findsNWidgets(2)); // الجزء والإجمالي
+    expect(find.text('600 ₪'), findsNWidgets(2)); // الجزء والإجمالي
     await tester.tap(find.text('ترحيل الاحتساب'));
     await go(tester);
     final bal = await tester.runAsync(() async {

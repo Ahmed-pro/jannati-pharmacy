@@ -52,7 +52,7 @@ class PriceTier {
       .firstOrNull
       ?.price;
 
-  /// سعر أكبر وحدة للعرض: "12.00 ₪ (علبة)".
+  /// سعر أكبر وحدة للعرض: "12 ₪ (علبة)".
   String get label {
     final u = units.reduce((a, b) => b.factor > a.factor ? b : a);
     return u.name.isEmpty

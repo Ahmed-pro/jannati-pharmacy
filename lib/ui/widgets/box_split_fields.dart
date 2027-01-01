@@ -26,11 +26,11 @@ class BoxSplitInput {
     final base = units.firstWhere((u) => u.factor == 1);
     if (top != 'شريط' && strip != null && box % strip.factor == 0) {
       strips.text = '${box ~/ strip.factor}';
-      stripPrice.text = strip.price.toPlainString();
+      stripPrice.text = strip.price.toInput();
     }
     if (base.name != 'شريط' && base.name != top) {
       perStrip.text = '${box ~/ (stripCount ?? 1)}';
-      piecePrice.text = base.price.toPlainString();
+      piecePrice.text = base.price.toInput();
     }
   }
 
@@ -59,7 +59,7 @@ class BoxSplitInput {
       if (edited) return;
       c.text = parts == null || box == null || !box.isPositive
           ? ''
-          : suggestPartPrice(box, parts).toPlainString();
+          : suggestPartPrice(box, parts).toInput();
     }
 
     fill(stripPrice, stripCount, _stripEdited);

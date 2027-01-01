@@ -185,7 +185,7 @@ void main() {
       expect(find.text('12.50 ₪ × 1 = 12.50 ₪'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.add_circle_outline));
       await settle(tester);
-      expect(find.text('25.00 ₪'), findsWidgets);
+      expect(find.text('25 ₪'), findsWidgets);
 
       await tester.tap(find.text('إتمام البيع'));
       await settle(tester);

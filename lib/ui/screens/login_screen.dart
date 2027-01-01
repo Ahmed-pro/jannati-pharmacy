@@ -99,6 +99,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _email,
                         keyboardType: TextInputType.emailAddress,
                         textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
                         autofillHints: const [AutofillHints.email],
                         decoration: InputDecoration(
                           labelText: AppScope.of(context).isLocal
@@ -112,6 +113,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _password,
                         obscureText: _obscure,
                         textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
                         autofillHints: const [AutofillHints.password],
                         onSubmitted: (_) => _busy ? null : _submit(),
                         decoration: InputDecoration(

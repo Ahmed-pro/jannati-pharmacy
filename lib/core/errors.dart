@@ -24,7 +24,7 @@ String _sqliteMessage(String m) {
   }
   if (m.contains('EXPIRED_BATCH')) return 'لا يمكن بيع دواء منتهي الصلاحية';
   if (m.contains('IMMUTABLE_RECORD')) {
-    return 'لا يمكن تعديل أو حذف سجل مالي أو مخزني. استخدم الإلغاء أو العكس';
+    return 'لا يمكن تعديل أو حذف سجل مالي أو مخزني. استخدم زر الإلغاء أو الحذف';
   }
   if (m.contains('ARCHIVE_INSTEAD_OF_DELETE')) {
     return 'لا يمكن الحذف. استخدم الأرشفة';
@@ -41,7 +41,7 @@ String _sqliteMessage(String m) {
     return 'هذه الفاتورة ملغاة مسبقًا';
   }
   if (m.contains('UNIQUE') && m.contains('reverses_id')) {
-    return 'تم عكس هذا القيد مسبقًا';
+    return 'هذا السجل محذوف مسبقًا';
   }
   if (m.contains('FOREIGN KEY')) return 'البيانات مرتبطة بسجل غير موجود';
   if (m.contains('CHECK')) return 'البيانات المدخلة غير صالحة';

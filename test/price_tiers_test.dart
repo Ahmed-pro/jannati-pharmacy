@@ -121,7 +121,7 @@ void main() {
       throwsA(isA<BusinessException>()),
     );
     final r = await sell('Amoxil', t.first, 1);
-    expect(r.priceNotices.single, contains('12.00'));
+    expect(r.priceNotices.single, contains('12 ₪'));
 
     final after = await med('Amoxil');
     expect(after.st.hasPriceTiers, isFalse);
@@ -144,7 +144,7 @@ void main() {
     final t = await tiers('Brufen', PricePolicy.newFirst);
     final r = await sell('Brufen', t.first, 2);
     expect((await e.sales.lines(r.invoiceId)).single.line.unitCost, 800);
-    expect(r.priceNotices.single, contains('10.00'));
+    expect(r.priceNotices.single, contains('10 ₪'));
     expect((await med('Brufen')).st.medicine.salePrice, 1000);
   });
 
@@ -154,8 +154,8 @@ void main() {
     await PricePolicy.average.save(e.db);
     final t = (await tiers('Aspirin', PricePolicy.average)).single;
     final r = await sell('Aspirin', t, 1);
-    expect(r.priceNotices.single, contains('11.00'));
-    expect(r.priceNotices.single, contains('12.00'));
+    expect(r.priceNotices.single, contains('11 ₪'));
+    expect(r.priceNotices.single, contains('12 ₪'));
   });
 
   test('نفس السعر لا يصنع سعرين، ونفاد القديم يحدّث البطاقة', () async {

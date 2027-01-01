@@ -8,11 +8,21 @@ import '../../../data/db/database.dart';
 import '../../../data/repo/cart.dart';
 import '../../../data/repo/sales_service.dart';
 import '../../../data/repo/user_names.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/live.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/print_actions.dart';
 import 'pos_screen.dart';
 
+typedef _Loaded = ({
+  InvoiceSummary inv,
+  List<InvoiceLineView> lines,
+  SalesInvoiceVoid? cancel,
+  InvoiceEdit? edit,
+});
+
+/// فاتورة بيع: ما بيع فيها، وكيف دُفعت، وطباعتها وتعديلها وإلغاؤها.
 class InvoiceDetailScreen extends StatelessWidget {
   const InvoiceDetailScreen({super.key, required this.invoiceId});
   final String invoiceId;
@@ -21,25 +31,46 @@ class InvoiceDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final showCost = can(ctx, Permission.viewCosts);
-    return StreamBuilder<InvoiceSummary>(
-      stream: s.sales.watchOne(invoiceId),
-      builder: (context, snap) {
-        final inv = snap.data;
-        if (inv == null) {
+    final fix = can(ctx, Permission.voidInvoices);
+    return Live<_Loaded>(
+      on: invoiceId,
+      watch: () => s.sales
+          .watchOne(invoiceId)
+          .asyncMap(
+            (inv) async => (
+              inv: inv,
+              lines: await s.sales.lines(invoiceId),
+              cancel: await s.sales.voidOf(invoiceId),
+              edit: await s.sales.editOf(invoiceId),
+            ),
+          ),
+      builder: (context, data) {
+        if (data == null) {
           return const Scaffold(
+            appBar: BoxBar(title: ''),
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        final inv = data.inv;
         final i = inv.invoice;
         if (inv.edited) return _OpenLatest(invoiceId);
         return Scaffold(
-          appBar: AppBar(
-            title: Text('فاتورة ${i.invoiceNo}'),
+          appBar: BoxBar(
+            entity: true,
+            title: 'فاتورة ${i.invoiceNo}',
+            strength: Strength(
+              inv.total.format(),
+              tint: inv.voided ? Tint.bad : Tint.info,
+              label: inv.deleted
+                  ? 'محذوفة'
+                  : inv.voided
+                  ? 'ملغاة'
+                  : dateTimeText(i.createdAt),
+            ),
             actions: [
               IconButton(
                 tooltip: 'مشاركة PDF',
-                icon: const Icon(Icons.picture_as_pdf_outlined),
+                icon: const Icon(Icons.ios_share),
                 onPressed: () =>
                     shareInvoicePdf(context, invoiceId, i.invoiceNo),
               ),
@@ -48,133 +79,60 @@ class InvoiceDetailScreen extends StatelessWidget {
                 icon: const Icon(Icons.print_outlined),
                 onPressed: () => printInvoice(context, invoiceId),
               ),
+              const SizedBox(width: 4),
             ],
           ),
+          bottomNavigationBar: !inv.voided && fix && can(ctx, Permission.sell)
+              ? BottomAction(
+                  child: FilledButton(
+                    onPressed: () => _edit(context, i),
+                    child: const Text('تعديل الفاتورة'),
+                  ),
+                )
+              : null,
           body: ListView(
-            padding: const EdgeInsets.all(16),
+            padding: pagePadding(context),
             children: [
               if (inv.voided)
-                FutureBuilder<SalesInvoiceVoid?>(
-                  future: s.sales.voidOf(invoiceId),
-                  builder: (context, v) => Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: ListTile(
-                      leading: const Icon(Icons.block),
-                      title: Text(
-                        inv.deleted
-                            ? 'هذه الفاتورة محذوفة'
-                            : 'هذه الفاتورة ملغاة',
-                      ),
-                      subtitle: Text(
-                        v.data == null || inv.deleted
-                            ? ''
-                            : 'السبب: ${v.data!.reason}\n'
-                                  'ألغاها: ${inv.voidedByName ?? unknownUser}'
-                                  ' • ${formatDateTime(v.data!.createdAt)}',
-                      ),
+                Shelf(
+                  title: inv.deleted ? 'فاتورة محذوفة' : 'فاتورة ملغاة',
+                  divided: false,
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  children: [
+                    Text(
+                      'رجعت كمياتها ومبلغها، ولا تُحسب في أي يوم',
+                      style: context.texts.bodyMedium,
                     ),
-                  ),
-                ),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    children: [
-                      InfoRow('التاريخ', formatDateTime(i.createdAt)),
-                      InfoRow('البائع', inv.sellerName ?? unknownUser),
-                      FutureBuilder<InvoiceEdit?>(
-                        future: s.sales.editOf(invoiceId),
-                        builder: (context, e) => e.data == null
-                            ? const SizedBox.shrink()
-                            : InfoRow(
-                                'آخر تعديل',
-                                '${e.data!.byName ?? unknownUser}'
-                                    ' • ${formatDateTime(e.data!.at)}',
-                              ),
+                    if (data.cancel case final v? when !inv.deleted) ...[
+                      InfoRow('السبب', v.reason),
+                      InfoRow(
+                        'ألغاها',
+                        joinText([
+                          inv.voidedByName ?? unknownUser,
+                          dateTimeText(v.createdAt),
+                        ]),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'طريقة الدفع',
-                                style: TextStyle(fontSize: 15),
-                              ),
-                            ),
-                            MethodBadge(i.paymentMethod),
-                          ],
-                        ),
-                      ),
-                      if (i.note != null) InfoRow('صاحب الدفعة', i.note!),
-                      if (inv.customerName != null)
-                        InfoRow('الزبون', inv.customerName!),
-                      InfoRow('المجموع', Money(i.subtotal).format()),
-                      if (i.discount > 0)
-                        InfoRow('الخصم', Money(i.discount).format()),
-                      InfoRow('الإجمالي', inv.total.format(), bold: true),
-                      if (i.paymentMethod == 'credit')
-                        const InfoRow('المحصّل عند البيع', 'لا شيء (آجل)')
-                      else
-                        InfoRow('المحصّل', inv.paid.format()),
-                      if (showCost && !inv.voided) ...[
-                        InfoRow('تكلفة البضاعة', inv.cost.format()),
-                        InfoRow('الربح', inv.profit.format()),
-                      ],
                     ],
-                  ),
+                  ],
                 ),
+              Shelf(
+                margin: const EdgeInsets.only(top: 14),
+                children: [for (final l in data.lines) _line(context, l)],
               ),
-              const SizedBox(height: 12),
-              FutureBuilder<List<InvoiceLineView>>(
-                future: s.sales.lines(invoiceId),
-                builder: (context, snap) => Card(
-                  child: Column(
-                    children: [
-                      for (final l in snap.data ?? const <InvoiceLineView>[])
-                        ListTile(
-                          title: Text(l.medicineName),
-                          subtitle: Text(
-                            'تشغيلة ${l.batchNo} • صلاحية ${l.expiry}',
-                          ),
-                          trailing: Text(
-                            '${l.qtyAndPrice}\n'
-                            '${Money(l.line.lineTotal).format()}',
-                            textAlign: TextAlign.end,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
+              _Payment(
+                data: data,
+                showCost: can(ctx, Permission.viewCosts) && !inv.voided,
               ),
-              if (!inv.voided && can(ctx, Permission.voidInvoices)) ...[
-                const SizedBox(height: 16),
-                if (can(ctx, Permission.sell)) ...[
-                  FilledButton.icon(
-                    onPressed: () => _edit(context, i),
-                    icon: const Icon(Icons.edit_outlined),
-                    label: const Text('تعديل الفاتورة'),
+              if (fix && !inv.deleted) ...[
+                const SizedBox(height: 18),
+                if (!inv.voided)
+                  DangerButton(
+                    'إلغاء الفاتورة',
+                    onPressed: () => _void(context, inv),
                   ),
-                  const SizedBox(height: 8),
-                ],
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
-                  onPressed: () => _void(context, inv),
-                  icon: const Icon(Icons.block),
-                  label: const Text('إلغاء الفاتورة'),
-                ),
-              ],
-              if (!inv.deleted && can(ctx, Permission.voidInvoices)) ...[
-                const SizedBox(height: 8),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
+                DangerButton(
+                  'حذف الفاتورة نهائيًا',
                   onPressed: () => _delete(context, inv),
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('حذف الفاتورة نهائيًا'),
                 ),
               ],
             ],
@@ -183,6 +141,15 @@ class InvoiceDetailScreen extends StatelessWidget {
       },
     );
   }
+
+  Widget _line(BuildContext context, InvoiceLineView l) => ListTile(
+    title: Text(bidi(l.medicineName)),
+    subtitle: Text('${l.qtyAndPrice}\n${batchText(l.batchNo, l.expiry)}'),
+    trailing: Text(
+      Money(l.line.lineTotal).format(),
+      style: context.texts.titleSmall,
+    ),
+  );
 
   Future<void> _edit(BuildContext context, SalesInvoice inv) async {
     final s = AppScope.of(context);
@@ -205,7 +172,7 @@ class InvoiceDetailScreen extends StatelessWidget {
     );
     cart!.dispose();
     if (saved == null || !context.mounted) return;
-    showSuccess(context, 'تم حفظ التعديل – فاتورة رقم ${saved.invoiceNo}');
+    showSuccess(context, 'حُفظ تعديل الفاتورة رقم ${saved.invoiceNo}');
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => InvoiceDetailScreen(invoiceId: saved.invoiceId),
@@ -213,49 +180,43 @@ class InvoiceDetailScreen extends StatelessWidget {
     );
   }
 
+  /// ما يرجع مع إلغاء الفاتورة أو حذفها.
+  String _back(InvoiceSummary inv) {
+    final method = inv.invoice.paymentMethod;
+    return method == 'credit'
+        ? 'ترجع كمياتها للمخزون، ويُشطب دينها عن الزبون.'
+        : 'ترجع كمياتها للمخزون، وينقص ${inv.paid.format()} من '
+              '${paymentMethodLabels[method]}.';
+  }
+
   Future<void> _void(BuildContext context, InvoiceSummary inv) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final reason = await askText(
+    final reason = await askReason(
       context,
       title: 'إلغاء الفاتورة ${inv.invoice.invoiceNo}',
-      label: 'سبب الإلغاء',
-      confirm: 'متابعة',
+      message: '${_back(inv)} تبقى في القائمة ومكتوب عليها ملغاة.',
+      reasons: const ['رجّع الزبون الدواء', 'سُجلت بالخطأ', 'سُجلت مرتين'],
+      confirm: 'إلغاء الفاتورة',
     );
     if (reason == null || !context.mounted) return;
-    final refund = inv.invoice.paymentMethod == 'credit'
-        ? 'سيُشطب الدين من حساب الزبون.'
-        : 'سيُسجل رد ${inv.paid.format()} (${paymentMethodLabels[inv.invoice.paymentMethod]}).';
-    if (!await confirmDialog(
-      context,
-      title: 'تأكيد الإلغاء',
-      message: 'ستُعاد الكميات للمخزون. $refund\nالفاتورة الأصلية تبقى محفوظة.',
-      confirm: 'إلغاء الفاتورة',
-      danger: true,
-    )) {
-      return;
-    }
-    if (!context.mounted) return;
     final ok = await runGuarded(
       context,
       () => s.sales.voidInvoice(ctx, invoiceId, reason),
     );
-    if (ok && context.mounted) showSuccess(context, 'تم إلغاء الفاتورة');
+    if (ok && context.mounted) showSuccess(context, 'أُلغيت الفاتورة');
   }
 
   Future<void> _delete(BuildContext context, InvoiceSummary inv) async {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final back = inv.voided
-        ? ''
-        : 'ستُعاد الكميات للمخزون. '
-              '${inv.invoice.paymentMethod == 'credit' ? 'ويُشطب الدين من حساب الزبون. ' : 'ويُخصم ${inv.paid.format()} (${paymentMethodLabels[inv.invoice.paymentMethod]}). '}';
     if (!await confirmDialog(
       context,
-      title: 'حذف الفاتورة',
+      title: 'حذف الفاتورة نهائيًا',
       message:
-          '$backلن تظهر الفاتورة في القوائم ولا التقارير، ولا يمكن استرجاعها.',
-      confirm: 'حذف',
+          '${inv.voided ? '' : '${_back(inv)}\n'}'
+          'لن تظهر في القوائم ولا في التقارير، ولا يمكن استرجاعها.',
+      confirm: 'حذف الفاتورة',
       danger: true,
     )) {
       return;
@@ -266,9 +227,67 @@ class InvoiceDetailScreen extends StatelessWidget {
       () => s.sales.deleteInvoice(ctx, invoiceId),
     );
     if (!ok || !context.mounted) return;
-    showSuccess(context, 'تم حذف الفاتورة');
+    showSuccess(context, 'حُذفت الفاتورة');
     Navigator.pop(context);
   }
+}
+
+/// كيف دُفعت الفاتورة، ومن باعها.
+class _Payment extends StatelessWidget {
+  const _Payment({required this.data, required this.showCost});
+  final _Loaded data;
+  final bool showCost;
+
+  @override
+  Widget build(BuildContext context) {
+    final inv = data.inv;
+    final i = inv.invoice;
+    final credit = i.paymentMethod == 'credit';
+    final edit = data.edit;
+    return Shelf(
+      children: [
+        _group([
+          if (i.discount > 0) ...[
+            InfoRow('المجموع', Money(i.subtotal).format()),
+            InfoRow('الخصم', Money(i.discount).format()),
+          ],
+          InfoRow('الإجمالي', inv.total.format(), bold: true),
+          InfoRow(
+            'طريقة الدفع',
+            paymentMethodLabels[i.paymentMethod] ?? i.paymentMethod,
+            swatch: methodColor(context, i.paymentMethod),
+          ),
+          if (inv.customerName != null) InfoRow('الزبون', inv.customerName!),
+          if (i.note != null)
+            InfoRow(credit ? 'ملاحظة' : 'صاحب الدفعة', i.note!),
+        ]),
+        if (showCost)
+          _group([
+            InfoRow('تكلفة الأدوية', inv.cost.format()),
+            InfoRow(
+              'الربح',
+              inv.profit.format(),
+              bold: true,
+              color: inv.profit.isNegative ? context.colors.error : null,
+            ),
+          ]),
+        _group([
+          InfoRow('التاريخ', dateTimeText(i.createdAt)),
+          InfoRow('البائع', inv.sellerName ?? unknownUser),
+          if (edit != null)
+            InfoRow(
+              'آخر تعديل',
+              joinText([edit.byName ?? unknownUser, dateTimeText(edit.at)]),
+            ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _group(List<Widget> rows) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+    child: Column(children: rows),
+  );
 }
 
 /// فاتورة عُدّلت: تُفتح آخر نسخة منها مباشرة بدل القديمة.
@@ -307,12 +326,12 @@ class _OpenLatestState extends State<_OpenLatest> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(),
+    appBar: const BoxBar(title: 'فاتورة'),
     body: _missing
         ? const EmptyState(
             icon: Icons.sync,
-            text:
-                'عُدّلت هذه الفاتورة على جهاز آخر، والنسخة الجديدة لم تصل بعد',
+            text: 'عُدّلت هذه الفاتورة على جهاز آخر',
+            hint: 'النسخة الجديدة لم تصل بعد. تظهر بعد المزامنة.',
           )
         : const Center(child: CircularProgressIndicator()),
   );

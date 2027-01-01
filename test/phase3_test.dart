@@ -6,6 +6,7 @@ import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/repo/customers_repo.dart';
 import 'package:pharmaflow/data/repo/employees_service.dart';
+import 'package:pharmaflow/data/repo/sales_service.dart' show dayRangeMs;
 
 import 'helpers.dart';
 import 'phase2_helpers.dart';
@@ -161,12 +162,25 @@ void main() {
         expect(await e.cashBalance(), Money.zero());
         await expectLater(
           () => e.customers.reverseCollection(e.ctx, pid, 'مرة ثانية'),
-          bizError('معكوسة مسبقًا'),
+          bizError('محذوفة مسبقًا'),
         );
+        // المحذوفة تبقى ظاهرة بعلامتها ولا تدخل في الرصيد الجاري.
         final st = await e.customers.statement(c);
-        expect(st.map((x) => x.kind), ['invoice', 'collection', 'reversal']);
-        expect(st[1].reversible, isFalse);
+        expect(st.map((x) => (x.kind, x.removed)), [
+          ('invoice', false),
+          ('collection', true),
+        ]);
+        expect(st.last.balance, m('100'));
         expect(await e.db.select(e.db.payments).get(), hasLength(2));
+        // ولا يظهر الدخول ولا الرجوع في حركات الصندوق.
+        final day = dayRangeMs(DateTime.now());
+        expect(
+          await e.cashbox.watchCashMovements(day.$1, day.$2).first,
+          isEmpty,
+        );
+        final sum = await e.cashbox.summary(day.$1, day.$2);
+        expect((sum.cashIn, sum.cashOut), (Money.zero(), Money.zero()));
+        expect(sum.collectionsCash, Money.zero());
       },
     );
 
@@ -181,7 +195,7 @@ void main() {
       );
       await expectLater(
         () => e.sales.voidInvoice(e.ctx, inv, 'خطأ'),
-        bizError('اعكس دفعة التحصيل أولًا'),
+        bizError('احذف دفعته أولًا'),
       );
       expect(await e.db.select(e.db.salesInvoiceVoids).get(), isEmpty);
       await e.customers.reverseCollection(e.ctx, pid, 'إرجاع المبلغ للزبون');
@@ -269,6 +283,57 @@ void main() {
           amount: m('1'),
         ),
         throwsA(isA<BusinessException>()),
+      );
+    });
+
+    test('حذف حركة صندوق مسجلة بالخطأ، والافتتاحي يُسجل من جديد', () async {
+      final opening = await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'opening',
+        amount: m('5000'),
+      );
+      await e.cashbox.removeCashOperation(e.ctx, opening, 'مبلغ خاطئ');
+      expect(await e.cashBalance(), Money.zero());
+      expect(await e.cashbox.hasOpeningBalance(), isFalse);
+      await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'opening',
+        amount: m('500'),
+      );
+      final out = await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'withdrawal',
+        amount: m('200'),
+        note: 'سحب شخصي',
+      );
+      await expectLater(
+        () => e.cashbox.removeCashOperation(e.pharmacist, out, 'خطأ'),
+        throwsA(isA<BusinessException>()),
+      );
+      await e.cashbox.removeCashOperation(e.ctx, out, 'خطأ');
+      await expectLater(
+        () => e.cashbox.removeCashOperation(e.ctx, out, 'ثانية'),
+        bizError('محذوفة مسبقًا'),
+      );
+      expect(await e.cashBalance(), m('500'));
+      final day = dayRangeMs(DateTime.now());
+      final moves = await e.cashbox.watchCashMovements(day.$1, day.$2).first;
+      expect(moves.map((x) => x.signedAmount), [m('500')]);
+      // ما دخل وصُرف منه لا يُحذف فيصير الصندوق سالبًا.
+      final second = await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'deposit',
+        amount: m('100'),
+      );
+      await e.cashbox.recordCashOperation(
+        e.ctx,
+        kind: 'withdrawal',
+        amount: m('550'),
+        note: 'سحب شخصي',
+      );
+      await expectLater(
+        () => e.cashbox.removeCashOperation(e.ctx, second, 'خطأ'),
+        bizError('لا يكفي'),
       );
     });
 
@@ -412,7 +477,7 @@ void main() {
       expect(await e.cashBalance(), m('300'));
       await expectLater(
         () => e.expenses.reverse(e.ctx, id, 'ثانية'),
-        bizError('معكوس مسبقًا'),
+        bizError('محذوف مسبقًا'),
       );
       final list = await e.expenses
           .watchBetween('2000-01-01', '2100-01-01')
@@ -423,6 +488,85 @@ void main() {
           .watchTotalsByCategory('2000-01-01', '2100-01-01')
           .first;
       expect(totals, isEmpty);
+    });
+
+    test('تعديل مصروف: يبقى بوقته، ويُحسب بقيمته الجديدة فقط', () async {
+      await e.fundCash('300');
+      final cats = defaultExpenseCategories.keys.toList();
+      final old = newId();
+      await e.expenses.record(
+        e.ctx,
+        id: old,
+        categoryId: cats[0],
+        amount: m('120'),
+        date: todayLocal(),
+        method: 'cash',
+      );
+      final at = (await e.db.select(e.db.expenses).getSingle()).createdAt;
+      final id = newId();
+      // الضغط مرتين على حفظ لا يكرر التعديل.
+      for (var i = 0; i < 2; i++) {
+        await e.expenses.edit(
+          e.ctx,
+          old,
+          id: id,
+          categoryId: cats[1],
+          amount: m('80.50'),
+          date: todayLocal(),
+          method: 'palpay',
+          description: 'صيانة',
+        );
+      }
+      expect(await e.cashBalance(), m('300'));
+      final live = [
+        for (final x
+            in await e.expenses.watchBetween('2000-01-01', '2100-01-01').first)
+          if (!x.reversed) x,
+      ];
+      expect(live.single.expense.id, id);
+      expect(live.single.expense.createdAt, at);
+      expect(
+        (live.single.method, live.single.expense.description),
+        ('palpay', 'صيانة'),
+      );
+      final totals = await e.expenses
+          .watchTotalsByCategory('2000-01-01', '2100-01-01')
+          .first;
+      expect(totals.values, [m('80.50')]);
+      final day = dayRangeMs(DateTime.now());
+      final sum = await e.cashbox.summary(day.$1, day.$2);
+      expect((sum.expenses, sum.cashOut), (m('80.50'), Money.zero()));
+      // مبلغ لا يكفيه الصندوق: لا يُحذف القديم ولا يُسجل الجديد.
+      await expectLater(
+        () => e.expenses.edit(
+          e.ctx,
+          id,
+          id: newId(),
+          categoryId: cats[1],
+          amount: m('500'),
+          date: todayLocal(),
+          method: 'cash',
+        ),
+        bizError('لا يكفي'),
+      );
+      expect(
+        (await e.expenses.watchBetween('2000-01-01', '2100-01-01').first).where(
+          (x) => !x.reversed,
+        ),
+        hasLength(1),
+      );
+      await expectLater(
+        () => e.expenses.edit(
+          e.cashier,
+          id,
+          id: newId(),
+          categoryId: cats[1],
+          amount: m('5'),
+          date: todayLocal(),
+          method: 'cash',
+        ),
+        throwsA(isA<BusinessException>()),
+      );
     });
 
     test(
@@ -605,56 +749,60 @@ void main() {
       expect((await e.employees.preview(w, '2026-05-10')).total, m('1000'));
     });
 
-    test('الحضور: لا حضور مزدوج، لا انصراف قبل الحضور، الدوام المفتوح يمنع الاحتساب', () async {
-      final id = await e.employees.create(
-        e.ctx,
-        const EmployeeInput(name: 'ريم', hireDate: '2026-01-01'),
-        payType: 'hourly',
-        rate: m('20'),
-      );
-      final inAt = DateTime.now()
-          .subtract(const Duration(hours: 3))
-          .millisecondsSinceEpoch;
-      await expectLater(
-        () => e.employees.checkOut(e.ctx, id),
-        bizError('لا يوجد حضور مفتوح'),
-      );
-      await e.employees.checkIn(e.ctx, id, at: inAt);
-      await expectLater(
-        () => e.employees.checkIn(e.ctx, id),
-        bizError('مسجّل حضوره مسبقًا'),
-      );
-      expect((await e.employees.watchAll().first).single.onShift, isTrue);
-      await expectLater(
-        () => e.employees.preview(id, todayLocal()),
-        bizError('بدون انصراف'),
-      );
-      await expectLater(
-        () => e.employees.checkOut(e.ctx, id, at: inAt - 1000),
-        bizError('بعد وقت الحضور'),
-      );
-      await e.employees.checkOut(e.ctx, id);
-      expect((await e.employees.watchAll().first).single.onShift, isFalse);
-      final shifts = await e.employees.shifts(id);
-      expect(shifts.single.minutes, inInclusiveRange(179, 181));
-      await expectLater(
-        () => e.employees.addManualShift(
+    test(
+      'الحضور: لا حضور مزدوج، لا انصراف قبل الحضور، الدوام المفتوح لا يُحسب',
+      () async {
+        final id = await e.employees.create(
+          e.ctx,
+          const EmployeeInput(name: 'ريم', hireDate: '2026-01-01'),
+          payType: 'hourly',
+          rate: m('20'),
+        );
+        final inAt = DateTime.now()
+            .subtract(const Duration(hours: 3))
+            .millisecondsSinceEpoch;
+        await expectLater(
+          () => e.employees.checkOut(e.ctx, id),
+          bizError('لا يوجد حضور مفتوح'),
+        );
+        await e.employees.checkIn(e.ctx, id, at: inAt);
+        await expectLater(
+          () => e.employees.checkIn(e.ctx, id),
+          bizError('مسجّل حضوره مسبقًا'),
+        );
+        expect((await e.employees.watchAll().first).single.onShift, isTrue);
+        // الدوام المفتوح لا يُحسب حتى يُسجل انصرافه، ولا يمنع الحساب.
+        expect(
+          (await e.employees.preview(id, todayLocal())).total,
+          Money.zero(),
+        );
+        await expectLater(
+          () => e.employees.checkOut(e.ctx, id, at: inAt - 1000),
+          bizError('بعد وقت الحضور'),
+        );
+        await e.employees.checkOut(e.ctx, id);
+        expect((await e.employees.watchAll().first).single.onShift, isFalse);
+        final shifts = await e.employees.shifts(id);
+        expect(shifts.single.minutes, inInclusiveRange(179, 181));
+        await expectLater(
+          () => e.employees.addManualShift(
+            e.ctx,
+            id,
+            start: inAt + 60000,
+            end: inAt + 120000,
+          ),
+          bizError('يتداخل'),
+        );
+        await e.employees.reverseShift(
           e.ctx,
           id,
-          start: inAt + 60000,
-          end: inAt + 120000,
-        ),
-        bizError('يتداخل'),
-      );
-      await e.employees.reverseShift(
-        e.ctx,
-        id,
-        shifts.single.checkIn.id,
-        'سُجل بالخطأ',
-      );
-      expect(await e.employees.shifts(id), isEmpty);
-      expect(await e.db.select(e.db.attendanceEvents).get(), hasLength(4));
-    });
+          shifts.single.checkIn.id,
+          'سُجل بالخطأ',
+        );
+        expect(await e.employees.shifts(id), isEmpty);
+        expect(await e.db.select(e.db.attendanceEvents).get(), hasLength(4));
+      },
+    );
 
     test('سلفة، خصم، دفعة لا تتجاوز المستحق، والعكس يعيد النقد', () async {
       await e.fundCash('5000');
@@ -722,14 +870,14 @@ void main() {
       await e.employees.reverseEntry(e.ctx, payId, 'صُرفت بالخطأ');
       expect(await e.employees.balance(id), m('2400'));
       expect(await e.cashBalance(), m('4500'));
-      final st = await e.employees.watchStatement(id).first;
-      expect(st.map((x) => x.balance.toPlainString()), [
+      // الحركة المحذوفة تخرج من الكشف وتبقى في المحذوفات.
+      final a = await e.employees.account(id);
+      expect(a.entries.map((x) => x.balance.toPlainString()), [
         '-500.00',
         '2500.00',
         '2400.00',
-        '0.00',
-        '2400.00',
       ]);
+      expect(a.removed.single.amount, m('2400'));
     });
 
     test('عكس الاحتساب من الأحدث فقط، ويفتح الفترة لإعادة الاحتساب', () async {

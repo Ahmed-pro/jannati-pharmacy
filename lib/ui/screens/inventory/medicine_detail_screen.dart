@@ -264,6 +264,7 @@ class MedicineDetailScreen extends StatelessWidget {
                                   ? '+${mv.qtyDelta}'
                                   : '${mv.qtyDelta}',
                               textDirection: TextDirection.ltr,
+                              textAlign: TextAlign.right,
                               style: TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.bold,

@@ -97,8 +97,8 @@ void main() {
     await tester.enterText(field('كم شريط بالعلبة؟'), '2');
     await tester.enterText(field('كم حبة بالشريط؟'), '12');
     await go(tester);
-    expect(find.widgetWithText(TextFormField, '12.00'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, '1.00'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '12'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '1'), findsOneWidget);
     await shot('form');
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'حفظ'));
     await go(tester);

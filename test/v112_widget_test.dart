@@ -141,7 +141,7 @@ void main() {
     await shot('2_old');
     await tap(find.text('إتمام البيع'));
     expect(await stock(), 0);
-    expect(find.text('102.00 ₪'), findsWidgets);
+    expect(find.text('102 ₪'), findsWidgets);
 
     // تعديلها: كل الكمية مباعة، فيُحذف الصنف ويُضاف من جديد.
     await tester.pump(const Duration(seconds: 6));
@@ -167,15 +167,15 @@ void main() {
     await shot('5_edited');
     nav.pop();
     await go(tester);
-    expect(find.text('67.00 ₪'), findsWidgets);
-    expect(find.text('102.00 ₪'), findsNothing);
+    expect(find.text('67 ₪'), findsWidgets);
+    expect(find.text('102 ₪'), findsNothing);
     // النسخة القديمة تفتح الأخيرة مباشرة، وتُعدل منها.
     final first = (await tester.runAsync(
       () => db.select(db.salesInvoiceVoids).getSingle(),
     ))!.invoiceId;
     await push(InvoiceDetailScreen(invoiceId: first));
     await go(tester);
-    expect(find.text('67.00 ₪'), findsWidgets);
+    expect(find.text('67 ₪'), findsWidgets);
     expect(find.text('تعديل الفاتورة'), findsOneWidget);
     nav.pop();
     await go(tester);

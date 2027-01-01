@@ -85,8 +85,8 @@ void main() {
       expect(st.medicine.minStock, 60);
       expect(st.medicine.saleUnits.map((u) => '$u'), [
         'حبة×1=1.70 ₪',
-        'شريط×10=17.00 ₪',
-        'علبة×30=50.00 ₪',
+        'شريط×10=17 ₪',
+        'علبة×30=50 ₪',
       ]);
       expect(
         (await e.meds.batches(id)).where((b) => b.qty > 0).single.unitCost,

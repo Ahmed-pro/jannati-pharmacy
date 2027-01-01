@@ -1,12 +1,15 @@
 import 'package:flutter/services.dart';
-
-import '../theme.dart';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/errors.dart';
 import '../../core/money.dart';
 import '../../core/sfx.dart';
+import '../../core/format.dart';
+import '../theme.dart';
+import 'design.dart';
+
+export '../../core/format.dart';
+export 'design.dart';
 
 /// رسالة خطأ واضحة في نافذة.
 Future<void> showErrorDialog(BuildContext context, Object error) {
@@ -16,7 +19,7 @@ Future<void> showErrorDialog(BuildContext context, Object error) {
     builder: (ctx) => AlertDialog(
       icon: Icon(Icons.error_outline, color: Theme.of(ctx).colorScheme.error),
       title: const Text('تعذر إتمام العملية'),
-      content: Text(userMessage(error)),
+      content: Text(friendlyDates(userMessage(error))),
       actions: [
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
@@ -28,18 +31,49 @@ Future<void> showErrorDialog(BuildContext context, Object error) {
   );
 }
 
-void showSuccess(BuildContext context, String message, {bool sound = true}) {
+/// تم: شريط أخضر أسفل الشاشة. [action] زر فيه لما قد يلزم بعدها، كالطباعة.
+void showSuccess(
+  BuildContext context,
+  String message, {
+  bool sound = true,
+  String? action,
+  VoidCallback? onAction,
+}) {
   if (sound) Sounds.instance.play(Sfx.saved);
+  final ink = context.appColors.onSuccess;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontSize: 16)),
+        content: Row(
+          children: [
+            Icon(Icons.check_circle, color: ink),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(message, style: TextStyle(color: ink)),
+            ),
+          ],
+        ),
         backgroundColor: context.appColors.success,
-        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: action == null ? 4 : 6),
+        // بدونها يبقى الشريط ظاهرًا ويغطي الأزرار حتى يُضغط.
+        persist: false,
+        action: action == null
+            ? null
+            : SnackBarAction(
+                label: action,
+                textColor: ink,
+                onPressed: onAction!,
+              ),
       ),
     );
 }
+
+/// خبر قصير أسفل الشاشة.
+void showNote(BuildContext context, String message) =>
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
 
 /// تنفيذ عملية مع إظهار الخطأ إن فشلت. يعيد true عند النجاح.
 Future<bool> runGuarded(
@@ -122,6 +156,161 @@ Future<String?> askText(
   );
 }
 
+/// سبب بضغطة: أسباب جاهزة أولها محدد، و«سبب آخر» للكتابة. null = رجوع.
+Future<String?> askReason(
+  BuildContext context, {
+  required String title,
+  required List<String> reasons,
+  required String confirm,
+  String? message,
+  bool danger = true,
+}) => showSheet<String>(
+  context,
+  title: title,
+  subtitle: message,
+  builder: (_) =>
+      _ReasonForm(reasons: reasons, confirm: confirm, danger: danger),
+);
+
+class _ReasonForm extends StatefulWidget {
+  const _ReasonForm({
+    required this.reasons,
+    required this.confirm,
+    required this.danger,
+  });
+  final List<String> reasons;
+  final String confirm;
+  final bool danger;
+
+  @override
+  State<_ReasonForm> createState() => _ReasonFormState();
+}
+
+class _ReasonFormState extends State<_ReasonForm> {
+  static const _other = 'سبب آخر';
+  late String _picked = widget.reasons.first;
+  final _text = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final typed = _text.text.trim();
+    if (_picked == _other && typed.isEmpty) {
+      setState(() => _error = 'اكتب السبب، أو اختر واحدًا من فوق');
+      return;
+    }
+    Navigator.pop(context, _picked == _other ? typed : _picked);
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ChoiceRow<String>(
+        options: {for (final r in widget.reasons) r: r, _other: _other},
+        selected: _picked,
+        onChanged: (v) => setState(() => _picked = v),
+      ),
+      if (_picked == _other) ...[
+        const SizedBox(height: 12),
+        TextField(
+          controller: _text,
+          autofocus: true,
+          onSubmitted: (_) => _done(),
+          decoration: InputDecoration(labelText: 'السبب', errorText: _error),
+        ),
+      ],
+      const SizedBox(height: 20),
+      FilledButton(
+        style: widget.danger
+            ? FilledButton.styleFrom(
+                backgroundColor: context.colors.error,
+                foregroundColor: context.colors.onError,
+              )
+            : null,
+        onPressed: _done,
+        child: Text(widget.confirm),
+      ),
+    ],
+  );
+}
+
+/// ما أُخفي من قائمة، مطويًا في آخرها.
+class HiddenRows extends StatelessWidget {
+  const HiddenRows({
+    super.key,
+    required this.label,
+    required this.open,
+    required this.onToggle,
+    required this.children,
+  });
+  final String label;
+  final bool open;
+  final VoidCallback onToggle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => children.isEmpty
+      ? const SizedBox.shrink()
+      : Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: onToggle,
+              child: Text(open ? 'طيّ $label' : '$label (${children.length})'),
+            ),
+            if (open) Shelf(margin: EdgeInsets.zero, children: children),
+          ],
+        );
+}
+
+/// إخفاء زبون أو مورد من القائمة أو إرجاعه إليها، آخر نموذج تعديله.
+class HideButton extends StatelessWidget {
+  const HideButton({
+    super.key,
+    required this.name,
+    required this.hidden,
+    required this.onSet,
+  });
+  final String name;
+  final bool hidden;
+  final Future<void> Function({required bool hidden}) onSet;
+
+  Future<void> _tap(BuildContext context) async {
+    if (!hidden &&
+        !await confirmDialog(
+          context,
+          title: 'إخفاء $name',
+          message:
+              'لا يظهر في القائمة ولا في الاختيار. فواتيره وحسابه تبقى كما هي، '
+              'وتقدر ترجعه من آخر القائمة.',
+          confirm: 'إخفاء',
+          danger: true,
+        )) {
+      return;
+    }
+    if (!context.mounted) return;
+    final ok = await runGuarded(context, () => onSet(hidden: !hidden));
+    if (!ok || !context.mounted) return;
+    showSuccess(context, hidden ? 'رجع $name للقائمة' : 'أُخفي $name');
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => hidden
+      ? OutlinedButton(
+          onPressed: () => _tap(context),
+          child: const Text('إرجاع للقائمة'),
+        )
+      : DangerButton('إخفاء من القائمة', onPressed: () => _tap(context));
+}
+
 /// يطلب عددًا صحيحًا.
 Future<int?> askInt(
   BuildContext context, {
@@ -176,6 +365,9 @@ class MoneyField extends StatelessWidget {
     this.required = true,
     this.allowZero = true,
     this.onChanged,
+    this.big = false,
+    this.autofocus = false,
+    this.helper,
   });
 
   final TextEditingController controller;
@@ -184,14 +376,28 @@ class MoneyField extends StatelessWidget {
   final bool allowZero;
   final ValueChanged<String>? onChanged;
 
+  /// المبلغ هو أهم ما في النافذة: بخط كبير.
+  final bool big;
+  final bool autofocus;
+  final String? helper;
+
   @override
   Widget build(BuildContext context) {
     return TextFormField(
       controller: controller,
+      autofocus: autofocus,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textDirection: TextDirection.ltr,
+      textAlign: TextAlign.right,
+      style: big
+          ? context.texts.headlineMedium?.copyWith(height: 1.2)
+          : context.texts.titleMedium,
       onChanged: onChanged,
-      decoration: InputDecoration(labelText: label, suffixText: '₪'),
+      decoration: InputDecoration(
+        labelText: label,
+        suffixText: '₪',
+        helperText: helper,
+      ),
       validator: (v) {
         if ((v ?? '').trim().isEmpty) return required ? 'مطلوب' : null;
         final m = Money.tryParse(v!);
@@ -203,76 +409,7 @@ class MoneyField extends StatelessWidget {
   }
 }
 
-class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.icon, required this.text});
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 56, color: t.colorScheme.outline),
-            const SizedBox(height: 12),
-            Text(
-              text,
-              textAlign: TextAlign.center,
-              style: t.textTheme.bodyLarge,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// المبلغ السالب يُكتب من اليسار، وإلا تظهر إشارة الناقص بعد الرقم.
-TextDirection? amountDirection(String v) =>
-    v.startsWith('-') ? TextDirection.ltr : null;
-
-/// سطر "عنوان: قيمة".
-class InfoRow extends StatelessWidget {
-  const InfoRow(
-    this.label,
-    this.value, {
-    super.key,
-    this.bold = false,
-    this.color,
-  });
-  final String label;
-  final String value;
-  final bool bold;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontWeight: bold ? FontWeight.bold : FontWeight.normal,
-      fontSize: bold ? 17 : 15,
-      color: color,
-    );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: style)),
-          Text(value, style: style, textDirection: amountDirection(value)),
-        ],
-      ),
-    );
-  }
-}
-
-String formatDateTime(int ms) {
-  final d = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
-  String two(int x) => x.toString().padLeft(2, '0');
-  return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
-}
+String formatDateTime(int ms) => dateTimeText(ms);
 
 /// لون تاريخ الصلاحية: أحمر منتهي، برتقالي قريب.
 Color? expiryColor(
