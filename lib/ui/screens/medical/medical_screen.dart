@@ -8,26 +8,30 @@ import 'package:share_plus/share_plus.dart';
 import '../../../app_services.dart';
 import '../../../core/medical.dart';
 import '../../../core/permissions.dart';
-import '../../../data/db/database.dart';
+import '../../../core/plural.dart';
 import '../../../data/import/medical_import.dart';
 import '../../../data/import/xlsx.dart';
-import '../../../data/repo/medical_repo.dart';
+import '../../../data/repo/medicine_sheet.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/live.dart';
-import '../../widgets/medical_widgets.dart';
-import 'record_card.dart';
-import 'record_editors.dart';
-import 'subject_screen.dart';
+import '../../widgets/search_scaffold.dart';
+import 'interactions_screen.dart';
+import 'medicine_sheet_screen.dart';
+import 'substances_screen.dart';
 
-enum _Tab { substances, pending, interactions }
+enum _More {
+  interactions('التداخلات بين الأدوية'),
+  substances('المواد الفعالة'),
+  export('تنزيل ملف Excel'),
+  import('رفع ملف Excel');
 
-typedef _Data = ({
-  List<Substance> substances,
-  List<MedicalRecord> records,
-  Map<String, String> names,
-});
+  const _More(this.label);
+  final String label;
+}
 
-/// كتابة المعلومات الطبية ومراجعتها: المواد، وما ينتظر الاعتماد، والتداخلات.
+/// المعلومات الطبية دواءً دواءً: ما ينتظر المراجعة، وما بلا معلومات. الضغط على
+/// دواء يفتح صفحته.
 class MedicalScreen extends StatefulWidget {
   const MedicalScreen({super.key});
 
@@ -36,45 +40,32 @@ class MedicalScreen extends StatefulWidget {
 }
 
 class _MedicalScreenState extends State<MedicalScreen> {
-  final _q = TextEditingController();
-  _Tab _tab = _Tab.substances;
-  Stream<_Data>? _data;
+  SheetStatus? _status;
   bool _busy = false;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final s = AppScope.of(context);
-    _data ??= liveQuery(
-      s.db,
-      [s.db.substances, s.db.medicalInfo, s.db.medicines],
-      () async => (
-        substances: await s.medical.substances(),
-        records: await s.medical.all(),
-        names: await s.medical.names(),
-      ),
-    );
-  }
+  Future<void> _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-  @override
-  void dispose() {
-    _q.dispose();
-    super.dispose();
-  }
-
-  Future<void> _addSubstance() async {
-    final s = await pickSubstance(context);
-    if (s != null && mounted) _openSubstance(s);
-  }
-
-  void _openSubstance(Substance s) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => MedicalSubjectScreen(
-        subject: MedicalSubject.substance(s.id),
-        title: s.name,
-      ),
+  /// يفتح أول دواء ينتظر المراجعة، وكل حفظ يفتح الذي بعده.
+  void _review(List<MedicineSheet> waiting, [int from = 0]) => _push(
+    MedicineSheetScreen(
+      medicineId: waiting[from].medicine.id,
+      queue: [for (final s in waiting.skip(from + 1)) s.medicine.id],
     ),
   );
+
+  Future<void> _more(_More v) async {
+    switch (v) {
+      case _More.interactions:
+        await _push(const InteractionsScreen());
+      case _More.substances:
+        await _push(const SubstancesScreen());
+      case _More.export:
+        await _export();
+      case _More.import:
+        await _import();
+    }
+  }
 
   Future<void> _export() async {
     setState(() => _busy = true);
@@ -122,50 +113,65 @@ class _MedicalScreenState extends State<MedicalScreen> {
     if (!mounted) return;
     setState(() {
       _busy = false;
-      if (ok) _tab = _Tab.pending;
+      if (ok) _status = SheetStatus.review;
     });
-    if (ok) showSuccess(context, 'دخلت $n معلومة، وتنتظر اعتماد الصيدلي');
+    if (ok) showSuccess(context, 'دخلت ${_facts(n)}، وتنتظر المراجعة');
   }
 
+  static String _facts(int n) =>
+      arabicCount(n, 'معلومة واحدة', 'معلومتان', 'معلومات', 'معلومة', 'معلومة');
+
   Future<bool> _preview(MedicalImportPlan plan) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(plan.errors.isEmpty ? 'قبل الحفظ' : 'صحّح الملف وارفعه'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: ListView(
-            shrinkWrap: true,
-            children: [
-              if (plan.errors.isNotEmpty) ...[
-                for (final e in plan.errors.take(30)) Text('• $e'),
-                if (plan.errors.length > 30)
-                  Text('… و${plan.errors.length - 30} أخطاء أخرى'),
-              ] else ...[
-                InfoRow('معلومات جديدة', '${plan.added}'),
-                InfoRow('معلومات تتغير', '${plan.changed}'),
-                if (plan.unapproved > 0)
-                  InfoRow('منها معتمدة وترجع مسودة', '${plan.unapproved}'),
-                InfoRow('بلا تغيير', '${plan.unchanged}'),
-                if (plan.newSubstances.isNotEmpty)
-                  Text(
-                    'مواد جديدة، تأكد من كتابتها:\n'
-                    '${plan.newSubstances.join('، ')}',
-                  ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(d, false),
-            child: Text(plan.ok ? 'إلغاء' : 'حسنًا'),
-          ),
+    final bad = plan.errors.isNotEmpty;
+    final ok = await showSheet<bool>(
+      context,
+      title: bad
+          ? 'صحّح الملف وارفعه من جديد'
+          : plan.ok
+          ? 'قبل الحفظ'
+          : 'لا جديد في الملف',
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (bad) ...[
+            for (final e in plan.errors.take(30))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(e),
+              ),
+            if (plan.errors.length > 30)
+              Text('وأخطاء أخرى: ${plan.errors.length - 30}'),
+          ] else ...[
+            InfoRow('معلومات جديدة', '${plan.added}'),
+            InfoRow('معلومات تتغير', '${plan.changed}'),
+            if (plan.unapproved > 0)
+              InfoRow('منها معتمدة وترجع للمراجعة', '${plan.unapproved}'),
+            InfoRow('بلا تغيير', '${plan.unchanged}'),
+            if (plan.skipped > 0)
+              InfoRow(
+                'لا يعرضها البرنامج، وتُترك',
+                '${plan.skipped}',
+                hint: 'مثل الكبد والكلى والطعام',
+              ),
+            if (plan.newSubstances.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(
+                  'مواد فعالة جديدة، تأكد من كتابتها: '
+                  '${plan.newSubstances.map(bidi).join('، ')}',
+                ),
+              ),
+          ],
+          const SizedBox(height: 20),
           if (plan.ok)
             FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-              onPressed: () => Navigator.pop(d, true),
-              child: const Text('حفظ كمسودات'),
+              onPressed: () => Navigator.pop(sheet, true),
+              child: const Text('حفظ للمراجعة'),
+            )
+          else
+            FilledButton(
+              onPressed: () => Navigator.pop(sheet, false),
+              child: const Text('حسنًا'),
             ),
         ],
       ),
@@ -175,212 +181,177 @@ class _MedicalScreenState extends State<MedicalScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = AppScope.of(context);
     final edit = can(SessionScope.of(context), Permission.editMedical);
-    return Scaffold(
-      floatingActionButton: !edit
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _tab == _Tab.interactions
-                  ? () => openInteractionEditor(context)
-                  : _addSubstance,
-              icon: const Icon(Icons.add),
-              label: Text(
-                _tab == _Tab.interactions ? 'تداخل جديد' : 'مادة فعالة',
-              ),
+    return Live<List<MedicineSheet>>(
+      watch: s.medical.watchSheets,
+      builder: (context, all) {
+        final ready = all
+            ?.where((x) => x.status == SheetStatus.approved)
+            .length;
+        return SearchScaffold(
+          title: 'المعلومات الطبية',
+          strength: Strength(
+            ready == null ? '—' : '$ready',
+            label: all == null ? '' : 'معتمدة من ${medicinesText(all.length)}',
+          ),
+          actions: [
+            PopupMenuButton<_More>(
+              tooltip: 'المزيد',
+              enabled: !_busy,
+              onSelected: _more,
+              itemBuilder: (_) => [
+                for (final m in _More.values)
+                  if (edit || m == _More.interactions)
+                    PopupMenuItem(value: m, child: Text(m.label)),
+              ],
             ),
-      body: StreamBuilder<_Data>(
-        stream: _data,
-        builder: (context, snap) {
-          final d = snap.data;
-          if (d == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final pending = [
-            for (final r in d.records)
-              if (!r.isApproved) r,
-          ];
-          return Column(
-            children: [
-              if (_busy) const LinearProgressIndicator(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
-                child: Row(
+          ],
+          hint: 'ابحث باسم الدواء أو مادته',
+          builder: (context, query) => all == null
+              ? const Center(child: CircularProgressIndicator())
+              : Column(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _q,
-                        onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(
-                          hintText: 'ابحث باسم المادة أو الدواء',
-                          prefixIcon: Icon(Icons.search),
-                        ),
-                      ),
-                    ),
-                    if (edit)
-                      PopupMenuButton<bool>(
-                        tooltip: 'ملف Excel',
-                        icon: const Icon(Icons.table_view_outlined),
-                        enabled: !_busy,
-                        onSelected: (v) => v ? _export() : _import(),
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: true,
-                            child: Text('تنزيل ملف المعلومات (Excel)'),
-                          ),
-                          PopupMenuItem(
-                            value: false,
-                            child: Text('رفع ملف المعلومات'),
-                          ),
-                        ],
-                      ),
+                    if (_busy) const LinearProgressIndicator(),
+                    Expanded(child: _list(all, query)),
                   ],
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: SegmentedButton<_Tab>(
-                  showSelectedIcon: false,
-                  segments: [
-                    const ButtonSegment(
-                      value: _Tab.substances,
-                      label: Text('المواد'),
-                    ),
-                    ButtonSegment(
-                      value: _Tab.pending,
-                      label: Text('للاعتماد (${pending.length})'),
-                    ),
-                    const ButtonSegment(
-                      value: _Tab.interactions,
-                      label: Text('التداخلات'),
-                    ),
-                  ],
-                  selected: {_tab},
-                  onSelectionChanged: (s) => setState(() => _tab = s.first),
-                ),
-              ),
-              Expanded(
-                child: switch (_tab) {
-                  _Tab.substances => _substances(d),
-                  _Tab.pending => _cards(
-                    pending,
-                    d.names,
-                    'لا شيء ينتظر الاعتماد',
-                    approve: true,
-                  ),
-                  _Tab.interactions => _cards(
-                    [
-                      for (final r in d.records)
-                        if (r.kind == 'interaction') r,
-                    ],
-                    d.names,
-                    'لا توجد تداخلات مكتوبة بعد',
-                  ),
-                },
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  bool _hit(String text) => nameKey(text).contains(nameKey(_q.text));
-
-  Widget _substances(_Data d) {
-    final list = [
-      for (final s in d.substances)
-        if (_hit('${s.name} ${s.aliases ?? ''}')) s,
-    ];
-    if (list.isEmpty) {
-      return const EmptyState(
-        icon: Icons.science_outlined,
-        text:
-            'لا توجد مواد فعالة بعد\nأضفها من هنا، أو من بطاقة الدواء، أو من '
-            'ملف تصنيف الأدوية',
-      );
-    }
-    final total = Topic.values.where((t) => !t.product).length;
-    return ListView.separated(
-      padding: const EdgeInsets.only(bottom: 88),
-      itemCount: list.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (_, i) {
-        final s = list[i];
-        final mine = [
-          for (final r in d.records)
-            if (r.subjectId == s.id || r.otherId == s.id) r,
-        ];
-        final done = {
-          for (final r in mine)
-            if (r.kind == 'fact' && r.isApproved) r.topic,
-        }.length;
-        final waiting = mine.where((r) => !r.isApproved).length;
-        return ListTile(
-          title: Text(
-            s.name,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          subtitle: Text(
-            [
-              ?s.aliases,
-              'معتمد $done من $total خاصية',
-              if (mine.any((r) => r.kind == 'dose' && r.isApproved))
-                'فيها جرعة أطفال',
-            ].join(' • '),
-          ),
-          trailing: waiting == 0
-              ? const Icon(Icons.chevron_right)
-              : ToneTag('مسودة $waiting', toneColor(context, Tone.warn)),
-          onTap: () => _openSubstance(s),
         );
       },
     );
   }
 
-  Widget _cards(
-    List<MedicalRecord> records,
-    Map<String, String> names,
-    String empty, {
-    bool approve = false,
-  }) {
-    final list = [
-      for (final r in records)
-        if (_hit('${names[r.subjectId]} ${names[r.otherId] ?? ''}')) r,
+  Widget _list(List<MedicineSheet> all, String query) {
+    final key = nameKey(query);
+    final waiting = [
+      for (final x in all)
+        if (x.status == SheetStatus.review) x,
     ];
-    if (list.isEmpty) {
-      return EmptyState(icon: Icons.fact_check_outlined, text: empty);
-    }
-    // دفعات صغيرة: لا يعتمد أحد مئة معلومة بضغطة واحدة دون قراءتها.
-    final batch = list.take(20).toList();
-    final canApprove =
-        approve && can(SessionScope.of(context), Permission.approveMedical);
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
-      children: [
-        if (canApprove)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: FilledButton.icon(
-              onPressed: () => approveRecords(context, batch, names),
-              icon: const Icon(Icons.verified_outlined),
-              label: Text(
-                list.length > batch.length
-                    ? 'مراجعة واعتماد أول ${batch.length}'
-                    : 'مراجعة واعتماد (${batch.length})',
+    final list = [
+      for (final x in all)
+        if (_status == null || x.status == _status)
+          if (key.isEmpty ||
+              nameKey(
+                '${x.medicine.tradeName} '
+                '${x.index.composition(x.medicine) ?? ''}',
+              ).contains(key))
+            x,
+    ];
+    return ShelfListView(
+      bottom: 24,
+      top: [
+        if (query.isEmpty || _status != null) _filters(all),
+        if (waiting.isNotEmpty && query.isEmpty && _status == null)
+          Shelf(
+            children: [
+              AttentionRow(
+                icon: Icons.fact_check_outlined,
+                tint: Tint.warn,
+                text:
+                    'معلومات ${afterWord(medicinesText(waiting.length))} '
+                    'تنتظر المراجعة',
+                hint: 'لا تظهر للموظفين قبل اعتمادها. اضغط لتبدأ',
+                onTap: () => _review(waiting),
               ),
-            ),
+            ],
           ),
-        for (final r in list)
-          MedicalRecordCard(
-            r,
-            key: ValueKey(r.id),
-            names: names,
-            showSubject: true,
+        if (list.isEmpty)
+          _empty(query)
+        else if (query.isNotEmpty || _status != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(4, 12, 0, 8),
+            child: Text(
+              medicinesText(list.length),
+              style: context.texts.bodyMedium,
+            ),
+          )
+        else
+          const SizedBox(height: 14),
+      ],
+      count: list.length,
+      row: (i) => _SheetRow(
+        list[i],
+        onTap: () => _status == SheetStatus.review
+            ? _review(list, i)
+            : _push(MedicineSheetScreen(medicineId: list[i].medicine.id)),
+      ),
+    );
+  }
+
+  Widget _filters(List<MedicineSheet> all) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    clipBehavior: Clip.none,
+    child: Row(
+      spacing: 8,
+      children: [
+        for (final v in SheetStatus.values)
+          ChoiceChip(
+            label: Text(
+              '${v.label} (${all.where((x) => x.status == v).length})',
+            ),
+            selected: _status == v,
+            showCheckmark: false,
+            onSelected: (on) => setState(() => _status = on ? v : null),
           ),
       ],
+    ),
+  );
+
+  Widget _empty(String query) => query.isNotEmpty
+      ? EmptyState(
+          icon: Icons.search_off,
+          text: _status == null
+              ? 'لا دواء بهذا الاسم'
+              : 'لا دواء بهذا الاسم ضمن اختيارك',
+          hint: 'جرّب جزءًا من الاسم',
+        )
+      : switch (_status) {
+          SheetStatus.review => const EmptyState(
+            icon: Icons.verified_outlined,
+            text: 'لا شيء ينتظر المراجعة',
+          ),
+          SheetStatus.empty => const EmptyState(
+            icon: Icons.verified_outlined,
+            text: 'كل الأدوية فيها معلومات',
+          ),
+          SheetStatus.approved => const EmptyState(
+            icon: Icons.fact_check_outlined,
+            text: 'لم تُعتمد معلومات أي دواء بعد',
+            hint: 'افتح دواءً من القائمة، واختر معلوماته، ثم «حفظ واعتماد».',
+          ),
+          null => const EmptyState(
+            icon: Icons.medication_outlined,
+            text: 'لا أدوية بعد',
+            hint: 'أضف أدويتك أولًا من صفحة الأدوية.',
+          ),
+        };
+}
+
+class _SheetRow extends StatelessWidget {
+  const _SheetRow(this.s, {required this.onTap});
+  final MedicineSheet s;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final made = s.index.composition(s.medicine);
+    final missing = s.missing;
+    return ListTile(
+      title: Text(bidi(s.medicine.tradeName)),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(made == null ? 'المادة الفعالة غير مكتوبة' : bidi(made)),
+          if (s.status != SheetStatus.empty && missing.isNotEmpty)
+            Text('ينقصها: ${missing.map((p) => p.label).join('، ')}'),
+        ],
+      ),
+      trailing: switch (s.status) {
+        SheetStatus.review => Tag(s.status.label, tint: Tint.warn),
+        SheetStatus.approved => Tag(s.status.label, tint: Tint.good),
+        SheetStatus.empty => const Icon(Icons.chevron_right),
+      },
+      onTap: onTap,
     );
   }
 }

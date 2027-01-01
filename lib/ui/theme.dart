@@ -376,6 +376,14 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: c.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      labelTextStyle: WidgetStatePropertyAll(t.bodyLarge),
+    ),
+    // مساحة اللمس (48) أعلى من الكبسولة، فتفصل بين صفوفها بلا runSpacing.
     chipTheme: ChipThemeData(
       shape: capsule,
       side: BorderSide(color: c.outlineVariant),

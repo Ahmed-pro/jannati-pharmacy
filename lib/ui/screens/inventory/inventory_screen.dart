@@ -308,7 +308,6 @@ class _SuitsFormState extends State<_SuitsForm> {
     children: [
       Wrap(
         spacing: 8,
-        runSpacing: 8,
         children: [
           for (final p in Patient.values)
             FilterChip(

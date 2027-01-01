@@ -18,7 +18,7 @@ import '../../widgets/category_picker.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
 import '../../widgets/live.dart';
-import '../../widgets/medical_widgets.dart';
+import '../../widgets/composition_fields.dart';
 import '../../widgets/supplier_picker.dart';
 import '../barcode_scanner_screen.dart';
 

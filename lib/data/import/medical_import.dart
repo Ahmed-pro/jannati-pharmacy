@@ -47,16 +47,45 @@ class MedicalImportRow {
   final MedicalRecord? old;
 }
 
+/// مواضيع كانت في ملفات 2.1 ولم يعد البرنامج يعرضها: أسطرها تُترك.
+final _retired = {
+  for (final t in const [
+    'البالغون',
+    'مرضى الكبد',
+    'مرضى الكلى',
+    'مرضى القلب',
+    'مرضى السكري',
+    'مرضى الضغط',
+    'مرضى الربو',
+    'يسبب النعاس',
+    'الطعام',
+    'يحتاج وصفة طبية',
+    'يحتاج تبريد',
+    'يحتوي على سكر',
+    'يحتوي على لاكتوز',
+    'يحتوي على صوديوم',
+    'دواء عالي الخطورة',
+    'تشابه بالاسم أو العبوة',
+    'موانع الاستعمال',
+    'الحساسية',
+  ])
+    nameKey(t),
+};
+
 class MedicalImportPlan {
   const MedicalImportPlan({
     required this.rows,
     required this.errors,
     required this.unchanged,
+    required this.skipped,
     required this.newSubstances,
   });
   final List<MedicalImportRow> rows;
   final List<String> errors;
   final int unchanged;
+
+  /// أسطر عن مواضيع لا يعرضها البرنامج.
+  final int skipped;
   final List<String> newSubstances;
 
   int get added => rows.where((r) => r.old == null).length;
@@ -68,9 +97,9 @@ class MedicalImportPlan {
   bool get ok => errors.isEmpty && rows.isNotEmpty;
 }
 
-/// الخصائص والتداخلات من Excel. كلها تدخل مسودات تنتظر اعتماد الصيدلي، وكل
-/// سطر بلا مصدر يُرفض. جرعات الأطفال تُكتب من التطبيق فقط: أرقامها تُفحص
-/// وتُعرض جملة كاملة قبل الحفظ.
+/// المعلومات والتداخلات من Excel. كلها تدخل مسودات تنتظر اعتماد الصيدلي، وكل
+/// سطر بلا مصدر يُرفض. الجرعات تُكتب من التطبيق فقط: أرقامها تُفحص وتُعرض جملة
+/// كاملة قبل الحفظ.
 class MedicalImporter {
   MedicalImporter(this.db) : repo = MedicalRepo(db);
   final AppDatabase db;
@@ -138,12 +167,17 @@ class MedicalImporter {
     final fresh = <String, String>{};
     final seen = <String>{};
     var unchanged = 0;
+    var skipped = 0;
 
     for (var r = 1; r < sheet.length; r++) {
       String cell(int c) => idx[c] >= 0 && idx[c] < sheet[r].length
           ? sheet[r][idx[c]].trim()
           : '';
       if (sheet[r].every((v) => v.trim().isEmpty)) continue;
+      if (_retired.contains(nameKey(cell(2)))) {
+        skipped++;
+        continue;
+      }
       final where = 'السطر ${r + 1} (${cell(0)})';
       final bad = <String>[];
 
@@ -178,25 +212,18 @@ class MedicalImporter {
         return fresh.putIfAbsent(nameKey(name), () => name);
       }
 
-      // الخاصية التي تختلف بين الشركات تُكتب على الدواء، والباقي على المادة،
-      // إلا إن كان الاسم اسم دواء عندنا وليس اسم مادة.
+      // تُكتب على المادة، إلا إن كان الاسم اسم دواء عندنا وليس اسم مادة.
       final named = meds
           .where((m) => nameKey(m.tradeName) == nameKey(cell(0)))
           .toList();
       final onMedicine =
           topic != null &&
-          (topic.product ||
-              named.isNotEmpty &&
-                  MedicalRepo.findIn(substances, cell(0)) == null);
+          named.isNotEmpty &&
+          MedicalRepo.findIn(substances, cell(0)) == null;
       String? subject;
       if (onMedicine) {
         if (named.length != 1) {
-          bad.add(
-            named.isEmpty
-                ? '«${topic.label}» تُكتب على الدواء نفسه: اكتب اسمه التجاري '
-                      'كما في البرنامج'
-                : 'أكثر من دواء بنفس الاسم. اكتبها من التطبيق',
-          );
+          bad.add('أكثر من دواء بنفس الاسم. اكتبها من التطبيق');
         } else {
           subject = named.single.id;
         }
@@ -289,6 +316,7 @@ class MedicalImporter {
       rows: rows,
       errors: errors,
       unchanged: unchanged,
+      skipped: skipped,
       newSubstances: fresh.values.toList(),
     );
   }

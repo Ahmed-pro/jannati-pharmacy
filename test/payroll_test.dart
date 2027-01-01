@@ -427,7 +427,8 @@ void main() {
           .first;
       expect(moves.map((x) => x.signedAmount), [m('2000')]);
       await expectLater(
-        () => e.employees.editEntry(e.ctx, adv, newId: newId(), amount: m('10')),
+        () =>
+            e.employees.editEntry(e.ctx, adv, newId: newId(), amount: m('10')),
         biz('معكوس مسبقًا'),
       );
       await e.employees.reverseEntry(e.ctx, adv2);

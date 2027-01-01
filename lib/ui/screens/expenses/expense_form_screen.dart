@@ -145,7 +145,6 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
             watch: s.expenses.watchCategories,
             builder: (context, cats) => Wrap(
               spacing: 8,
-              runSpacing: 8,
               children: [
                 for (final c in cats ?? const <ExpenseCategory>[])
                   ChoiceChip(

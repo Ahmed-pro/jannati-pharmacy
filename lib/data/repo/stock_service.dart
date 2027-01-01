@@ -648,7 +648,9 @@ class StockService {
       }
       if (b.qty < 0 && e == null) {
         if (!link.converts) continue;
-        throw const BusinessException('كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا');
+        throw const BusinessException(
+          'كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا',
+        );
       }
       if (b.qty == 0 && (e == null || e.qty == 0)) {
         if (applyCost &&
@@ -918,7 +920,9 @@ class StockService {
         SaleUnit(name: 'علبة', factor: factor, price: cardBox),
       ];
       if (batches.any((b) => b.qty < 0)) {
-        throw const BusinessException('كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا');
+        throw const BusinessException(
+          'كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا',
+        );
       }
       final made = <String>[];
       for (final b in batches.where((b) => b.qty > 0)) {

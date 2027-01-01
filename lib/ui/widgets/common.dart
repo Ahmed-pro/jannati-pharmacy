@@ -94,6 +94,7 @@ Future<bool> confirmDialog(
   required String title,
   required String message,
   String confirm = 'تأكيد',
+  String cancel = 'إلغاء',
   bool danger = false,
 }) async {
   final ok = await showDialog<bool>(
@@ -104,7 +105,7 @@ Future<bool> confirmDialog(
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('إلغاء'),
+          child: Text(cancel),
         ),
         FilledButton(
           style: FilledButton.styleFrom(
@@ -120,14 +121,42 @@ Future<bool> confirmDialog(
   return ok == true;
 }
 
-/// يطلب نصًا إلزاميًا (سبب الإلغاء، سبب التلف...).
+/// صفحة فيها ما لم يُحفظ: الرجوع بالخطأ يسأل أولًا.
+class LeaveGuard extends StatelessWidget {
+  const LeaveGuard({super.key, required this.dirty, required this.child});
+  final bool dirty;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !dirty,
+    onPopInvokedWithResult: (didPop, _) async {
+      if (didPop) return;
+      final leave = await confirmDialog(
+        context,
+        title: 'الخروج بدون حفظ',
+        message: 'ما كتبته في هذه الصفحة لم يُحفظ بعد.',
+        confirm: 'خروج بدون حفظ',
+        cancel: 'متابعة',
+        danger: true,
+      );
+      if (leave && context.mounted) Navigator.of(context).pop();
+    },
+    child: child,
+  );
+}
+
+/// يطلب نصًا (سبب الإلغاء، ملاحظة...). الفارغ مقبول عند [optional].
 Future<String?> askText(
   BuildContext context, {
   required String title,
   required String label,
   String confirm = 'حفظ',
+  String? initial,
+  bool optional = false,
+  bool number = false,
 }) {
-  final c = TextEditingController();
+  final c = TextEditingController(text: initial);
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -135,8 +164,12 @@ Future<String?> askText(
       content: TextField(
         controller: c,
         autofocus: true,
+        keyboardType: number
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : null,
         decoration: InputDecoration(labelText: label),
-        maxLines: 2,
+        minLines: 1,
+        maxLines: number ? 1 : 3,
       ),
       actions: [
         TextButton(
@@ -146,7 +179,7 @@ Future<String?> askText(
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
           onPressed: () {
-            if (c.text.trim().isEmpty) return;
+            if (!optional && c.text.trim().isEmpty) return;
             Navigator.pop(ctx, c.text.trim());
           },
           child: Text(confirm),

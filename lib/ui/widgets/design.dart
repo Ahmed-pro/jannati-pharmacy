@@ -1431,7 +1431,6 @@ class ChoiceRow<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Wrap(
     spacing: 8,
-    runSpacing: 8,
     children: [
       for (final e in options.entries)
         ChoiceChip(
@@ -1461,7 +1460,7 @@ class FieldLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(top: top, bottom: 8),
+    padding: EdgeInsets.only(top: top, bottom: 6),
     child: Text(text, style: context.texts.titleSmall),
   );
 }

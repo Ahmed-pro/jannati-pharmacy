@@ -218,7 +218,6 @@ class _EntryFormState extends State<_EntryForm> {
             const FieldLabel('كم يوم غاب؟'),
             Wrap(
               spacing: 8,
-              runSpacing: 8,
               children: [
                 for (final (half, name) in const [
                   (1, 'نصف يوم'),

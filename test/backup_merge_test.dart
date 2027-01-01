@@ -299,9 +299,19 @@ void main() {
       ingredients: [Ingredient(sa, amount: 500, unit: 'mg')],
     );
     const input = MedicalInput(value: 'caution', source: 'نشرة');
-    await ra.saveFact(a.ctx, MedicalSubject.substance(sa), Topic.liver, input);
+    await ra.saveFact(
+      a.ctx,
+      MedicalSubject.substance(sa),
+      Topic.lactation,
+      input,
+    );
     await ra.approve(a.ctx, await ra.all(), pharmacist: 'د. تجربة');
-    await rb.saveFact(b.ctx, MedicalSubject.substance(sb), Topic.heart, input);
+    await rb.saveFact(
+      b.ctx,
+      MedicalSubject.substance(sb),
+      Topic.elderly,
+      input,
+    );
 
     await b.merge(await a.backup());
     expect(await rb.substances(), hasLength(1));
@@ -310,8 +320,8 @@ void main() {
     final index = await rb.index();
     expect(index.composition(m), contains('500 ملغ'));
     // المعتمدة تبقى معتمدة، والمسودة تبقى مسودة.
-    expect(index.topic(m, Topic.liver).value?.code, 'caution');
-    expect(index.topic(m, Topic.heart).value, isNull);
+    expect(index.topic(m, Topic.lactation).value?.code, 'caution');
+    expect(index.topic(m, Topic.elderly).value, isNull);
     expect(await rb.all(), hasLength(2));
     await b.merge(await a.backup());
     expect(await rb.all(), hasLength(2));

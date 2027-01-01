@@ -104,7 +104,6 @@ class _CategoryPageState extends State<_CategoryPage> {
           children: [
             Wrap(
               spacing: 8,
-              runSpacing: 8,
               children: [
                 _chip(
                   widget.filter ? 'كلها' : 'عام',
@@ -147,7 +146,6 @@ class _CategoryPageState extends State<_CategoryPage> {
                 if (q.isEmpty)
                   Wrap(
                     spacing: 8,
-                    runSpacing: 8,
                     children: [
                       if (widget.filter)
                         _chip(
