@@ -367,9 +367,10 @@ class _Row extends StatelessWidget {
       for (final (i, c) in table.columns.indexed)
         if (i != table.main && i != (total ? 0 : table.lead))
           if (!_nothing.contains(cells[i]))
-            c.numeric
+            c.named
                 ? '${c.title.replaceAll(' ₪', '')} '
-                      '${bidi(cells[i])}${c.title.endsWith('₪') ? ' ₪' : ''}'
+                      '${bidi(friendlyDates(cells[i]))}'
+                      '${c.title.endsWith('₪') ? ' ₪' : ''}'
                 : friendlyDates(cells[i]),
     ]);
     final unit = table.columns[table.main].title.endsWith('₪') ? ' ₪' : '';

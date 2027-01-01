@@ -303,27 +303,24 @@ class _Batches extends StatelessWidget {
             for (final b in list)
               ListTile(
                 onTap: onEdit,
-                title: Row(
+                title: Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Flexible(
-                      child: Text(
-                        b.qty < 0
-                            ? bidi('${b.qty} ${m.unit ?? ''}'.trim())
-                            : m.unit == null
-                            ? 'الكمية ${b.qty}'
-                            : describeQty(b.qty, m.saleUnits),
-                      ),
+                    Text(
+                      b.qty < 0
+                          ? bidi('${b.qty} ${m.unit ?? ''}'.trim())
+                          : m.unit == null
+                          ? 'الكمية ${b.qty}'
+                          : describeQty(b.qty, m.saleUnits),
                     ),
-                    if (b.qty < 0) ...[
-                      const SizedBox(width: 8),
-                      const Tag('ناقصة، صحّحها', tint: Tint.bad),
-                    ] else if (b.expiryDate.compareTo(today) < 0) ...[
-                      const SizedBox(width: 8),
-                      const Tag('منتهية', tint: Tint.bad),
-                    ] else if (b.expiryDate.compareTo(near) <= 0) ...[
-                      const SizedBox(width: 8),
+                    if (b.qty < 0)
+                      const Tag('ناقصة، صحّحها', tint: Tint.bad)
+                    else if (b.expiryDate.compareTo(today) < 0)
+                      const Tag('منتهية', tint: Tint.bad)
+                    else if (b.expiryDate.compareTo(near) <= 0)
                       const Tag('تنتهي قريبًا', tint: Tint.warn),
-                    ],
                   ],
                 ),
                 subtitle: Text(

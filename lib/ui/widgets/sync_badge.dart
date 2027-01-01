@@ -19,12 +19,12 @@ class SyncBadge extends StatelessWidget {
       watch: s.watchSyncCounts,
       builder: (context, v) {
         final c = v ?? const SyncCounts();
-        final (icon, color, tip) = c.conflicts > 0
-            ? (
-                Icons.warning_amber_rounded,
-                context.colors.error,
-                'تعديل على جهازين يحتاج مراجعتك',
-              )
+        final (
+          icon,
+          color,
+          tip,
+        ) = c.conflicts > 0 && canResolveConflicts(context)
+            ? (Icons.warning_amber_rounded, context.colors.error, conflictsText)
             : c.pending > 0
             ? (
                 Icons.cloud_upload_outlined,

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_services.dart';
 import '../../core/dates.dart';
 import '../../core/permissions.dart';
+import '../../sync/remote_store.dart';
 import '../../sync/sync_engine.dart';
 import '../../sync/sync_runner.dart';
 import '../screens/backup_screen.dart';
@@ -32,20 +33,25 @@ class SyncAlerts extends StatelessWidget {
         builder: (context, run, _) {
           final c = v ?? const SyncCounts();
           final offline = run.last?.status == SyncRunStatus.offline;
+          final quota = isQuotaError(run.last?.error);
           return builder(context, [
-            if (c.conflicts > 0)
+            if (c.conflicts > 0 && canResolveConflicts(context))
               AttentionRow(
                 icon: Icons.warning_amber_rounded,
                 tint: Tint.bad,
-                text: 'تعديل على جهازين يحتاج مراجعتك: ${c.conflicts}',
+                text: '$conflictsText: ${c.conflicts}',
                 onTap: open,
               ),
             if (offline && c.pending > 0)
               AttentionRow(
                 icon: Icons.cloud_off_outlined,
                 tint: Tint.warn,
-                text: 'لا يوجد إنترنت. بياناتك محفوظة على الجهاز',
-                hint: 'تُرفع وحدها عند رجوع الاتصال: ${c.pending}',
+                text: quota
+                    ? quotaText
+                    : 'لا يوجد إنترنت. بياناتك محفوظة على الجهاز',
+                hint: quota
+                    ? 'بياناتك محفوظة على الجهاز، وتُرفع وحدها غدًا: ${c.pending}'
+                    : 'تُرفع وحدها عند رجوع الاتصال: ${c.pending}',
                 onTap: open,
               )
             else if (c.failing > 0 && c.lastError != null)
@@ -53,7 +59,7 @@ class SyncAlerts extends StatelessWidget {
                 icon: Icons.sync_problem,
                 tint: Tint.warn,
                 text: 'لم تُرفع بعض البيانات بعد',
-                hint: c.lastError,
+                hint: syncErrorText(c.lastError!),
                 onTap: open,
               ),
           ]);

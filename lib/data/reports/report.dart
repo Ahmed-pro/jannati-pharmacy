@@ -65,12 +65,20 @@ class ReportShare {
 }
 
 class ReportColumn {
-  const ReportColumn(this.title, {this.numeric = false, this.flex = 2});
+  const ReportColumn(
+    this.title, {
+    this.numeric = false,
+    this.flex = 2,
+    bool? named,
+  }) : named = named ?? numeric;
   final String title;
 
   /// أرقام: تُحاذى لتسهيل المقارنة.
   final bool numeric;
   final int flex;
+
+  /// على الشاشة يُكتب العنوان قبل القيمة، لأنها لا تُفهم وحدها.
+  final bool named;
 }
 
 class ReportTable {

@@ -68,45 +68,52 @@ class Strength extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = tintColors(context, tint);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          flex: 0,
-          child: Container(
-            padding: EdgeInsets.fromLTRB(size * 0.6, 2, size * 0.6, 3),
-            decoration: BoxDecoration(
-              color: t.solid,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              bidi(value),
-              maxLines: 1,
-              style: TextStyle(
-                fontFamily: textFont,
-                fontSize: size,
-                height: 1.35,
-                fontWeight: FontWeight.w700,
-                color: t.onSolid,
+    // الرقم لا يُقص أبدًا: يصغر إن ضاق المكان، والوصف يأخذ ما بقي.
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Container(
+                padding: EdgeInsets.fromLTRB(size * 0.6, 2, size * 0.6, 3),
+                decoration: BoxDecoration(
+                  color: t.solid,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  bidi(value),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontFamily: textFont,
+                    fontSize: size,
+                    height: 1.35,
+                    fontWeight: FontWeight.w700,
+                    color: t.onSolid,
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-        if (label != null) ...[
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              label!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.texts.bodyMedium?.copyWith(
-                color: context.appColors.muted,
-                height: 1.35,
+          if (label != null)
+            Flexible(
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 10),
+                child: Text(
+                  label!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.bodyMedium?.copyWith(
+                    color: context.appColors.muted,
+                    height: 1.35,
+                  ),
+                ),
               ),
             ),
-          ),
         ],
-      ],
+      ),
     );
   }
 }

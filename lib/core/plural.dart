@@ -28,6 +28,10 @@ String weeksText(int n) =>
 String monthsText(int n) =>
     arabicCount(n, 'شهر واحد', 'شهران', 'أشهر', 'شهرًا', 'شهر');
 
+/// «تكرر مرتين»، «3 مرات».
+String timesCount(int n) =>
+    arabicCount(n, 'مرة واحدة', 'مرتين', 'مرات', 'مرة', 'مرة');
+
 String invoicesText(int n) =>
     arabicCount(n, 'فاتورة واحدة', 'فاتورتان', 'فواتير', 'فاتورة', 'فاتورة');
 String medicinesText(int n) =>

@@ -4,12 +4,13 @@ import 'package:drift/drift.dart' hide Column, Table;
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
-import '../../core/errors.dart';
 import '../../core/permissions.dart';
+import '../../core/plural.dart';
 import '../../data/db/database.dart';
 import '../../data/db/schema_sql.dart';
 import '../../data/repo/record_marks.dart';
 import '../../sync/conflict_diff.dart';
+import '../../sync/remote_store.dart';
 import '../../sync/sync_engine.dart';
 import '../../sync/sync_pull.dart';
 import '../../sync/sync_runner.dart';
@@ -44,6 +45,15 @@ const _labels = {
 
 String _label(String table) => _labels[table] ?? table;
 
+const conflictsText = 'بيانات من جهاز آخر تحتاج مراجعتك';
+
+/// اختيار النسخة التي تبقى: للمالك والصيدلي.
+bool canResolveConflicts(BuildContext context) =>
+    can(SessionScope.of(context), Permission.reversePayments);
+
+/// وصل قبل سجل يرتبط به، ويُضاف وحده: لا قرار فيه.
+bool _waits(SyncConflict c) => c.localPayload == waitingParentMarker;
+
 /// هل وصلت بيانات هذا الجهاز لبقية الأجهزة؟ وما يحتاج قرارًا.
 class SyncQueueScreen extends StatelessWidget {
   const SyncQueueScreen({super.key});
@@ -74,12 +84,25 @@ class SyncQueueScreen extends StatelessWidget {
                       ..where((t) => t.resolvedAt.isNull())
                       ..orderBy([(t) => OrderingTerm.desc(t.detectedAt)]))
                     .watch(),
-            builder: (context, list) => list == null || list.isEmpty
-                ? const SizedBox.shrink()
-                : Shelf(
-                    title: 'تحتاج مراجعتك',
-                    children: [for (final c in list) _ConflictTile(c)],
-                  ),
+            builder: (context, list) {
+              final review = [...?list?.where((c) => !_waits(c))];
+              final waiting = [...?list?.where(_waits)];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (review.isNotEmpty)
+                    Shelf(
+                      title: 'تحتاج مراجعتك',
+                      children: [for (final c in review) _ConflictTile(c)],
+                    ),
+                  if (waiting.isNotEmpty)
+                    Shelf(
+                      title: 'بانتظار جهاز آخر',
+                      children: [for (final c in waiting) _ConflictTile(c)],
+                    ),
+                ],
+              );
+            },
           ),
           Live<List<(String, int)>>(
             watch: () => _pendingByKind(db),
@@ -112,7 +135,7 @@ class SyncQueueScreen extends StatelessWidget {
                           subtitle: Text(
                             joinText([
                               'آخر مرة ${dateTimeText(e.at)}',
-                              if (e.n > 1) 'تكرر ${e.n} مرات',
+                              if (e.n > 1) 'تكرر ${timesCount(e.n)}',
                             ]),
                           ),
                         ),
@@ -140,26 +163,30 @@ class SyncQueueScreen extends StatelessWidget {
         ],
       );
 
-  /// الخطأ نفسه يتكرر كل محاولة: سطر واحد وعدد مراته.
+  /// الخطأ نفسه يتكرر كل محاولة، والانقطاع الواحد يأتي بنصوص كثيرة: سطر واحد
+  /// لكل سبب، بآخر مرة وعدد المرات.
   static Stream<List<({String message, int at, int n})>> _errors(
     AppDatabase db,
   ) => db
       .customSelect(
         'SELECT message, MAX(at) AS at, COUNT(*) AS n FROM sync_errors '
-        'GROUP BY message ORDER BY at DESC LIMIT 10',
+        'GROUP BY message ORDER BY at DESC',
         readsFrom: {db.syncErrors},
       )
       .watch()
-      .map(
-        (rows) => [
-          for (final r in rows)
-            (
-              message: r.read<String>('message'),
-              at: r.read<int>('at'),
-              n: r.read<int>('n'),
-            ),
-        ],
-      );
+      .map((rows) {
+        final out = <String, ({String message, int at, int n})>{};
+        for (final r in rows) {
+          final text = syncErrorText(r.read<String>('message'));
+          final old = out[text];
+          out[text] = (
+            message: text,
+            at: old?.at ?? r.read<int>('at'),
+            n: (old?.n ?? 0) + r.read<int>('n'),
+          );
+        }
+        return out.values.take(10).toList();
+      });
 }
 
 /// حالة الرفع الآن، وزر «مزامنة الآن».
@@ -178,6 +205,7 @@ class SyncStatusShelf extends StatelessWidget {
           final pending = v?.pending ?? 0;
           final offline = run.last?.status == SyncRunStatus.offline;
           final failed = run.last?.status == SyncRunStatus.failed;
+          final error = run.last?.error ?? '';
           final t = tintColors(context, pending == 0 ? Tint.good : Tint.warn);
           return Shelf(
             margin: EdgeInsets.zero,
@@ -216,9 +244,11 @@ class SyncStatusShelf extends StatelessWidget {
                         ),
                         Text(
                           offline
-                              ? 'لا يوجد إنترنت. تُرفع وحدها عند رجوعه.'
+                              ? isQuotaError(error)
+                                    ? syncErrorText(error)
+                                    : 'لا يوجد إنترنت. تُرفع وحدها عند رجوعه.'
                               : failed
-                              ? userMessage(run.last?.error ?? '')
+                              ? syncErrorText(error)
                               : run.lastRunAt == null
                               ? 'جارٍ الاتصال…'
                               : 'آخر مزامنة ${clockText(run.lastRunAt!.hour, run.lastRunAt!.minute)}',
@@ -251,14 +281,14 @@ class _ConflictTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final waiting = c.localPayload == waitingParentMarker;
+    final waiting = _waits(c);
     final badHash = c.localPayload == '"__bad_hash__"';
     final rejected = c.localPayload.startsWith(rejectedMarker);
     final master =
         masterTables.contains(c.entityTable) && !badHash && !rejected;
     final puller = s.syncRunner?.engine.puller;
     final canResolve =
-        puller != null && can(ctx, Permission.reversePayments) && !waiting;
+        puller != null && canResolveConflicts(context) && !waiting;
     final text = waiting
         ? 'وصل قبل سجل مرتبط به، ويُضاف وحده عند وصوله'
         : badHash

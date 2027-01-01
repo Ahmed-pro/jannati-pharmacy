@@ -882,7 +882,7 @@ class ReportsService {
           title: 'التشغيلات (الأقرب انتهاءً أولًا)',
           columns: const [
             ReportColumn('الدواء', flex: 4),
-            ReportColumn('التشغيلة', flex: 3),
+            ReportColumn('التشغيلة', flex: 3, named: true),
             ReportColumn('الانتهاء', flex: 3),
             ReportColumn('أيام متبقية', numeric: true),
             ReportColumn('الكمية', numeric: true),
@@ -893,7 +893,7 @@ class ReportsService {
           emptyText: 'لا توجد تشغيلات قريبة من الانتهاء.',
         ),
       ],
-      notes: const ['البيع يصرف هذه التشغيلات أولًا تلقائيًا (FEFO).'],
+      notes: const ['البيع يصرف هذه التشغيلات أولًا تلقائيًا.'],
     );
   }
 
@@ -923,7 +923,7 @@ class ReportsService {
           title: 'التشغيلات المنتهية في المخزون',
           columns: const [
             ReportColumn('الدواء', flex: 4),
-            ReportColumn('التشغيلة', flex: 3),
+            ReportColumn('التشغيلة', flex: 3, named: true),
             ReportColumn('انتهت في', flex: 3),
             ReportColumn('الكمية', numeric: true),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),

@@ -31,7 +31,7 @@ class FirestoreRemoteStore implements RemoteStore {
     } on SocketException catch (e) {
       throw RemoteUnavailableException(e.message);
     } on FirebaseException catch (e) {
-      if (remoteUnavailableCodes.contains(e.code)) {
+      if (isConnectionLost(e.code, e.message)) {
         throw RemoteUnavailableException(e.message ?? e.code);
       }
       rethrow;

@@ -24,6 +24,7 @@ import 'data/repo/suppliers_repo.dart';
 import 'data/reports/reports_service.dart';
 import 'license/license_service.dart';
 import 'printing/printer_service.dart';
+import 'sync/sync_pull.dart' show waitingParentMarker;
 import 'sync/sync_runner.dart';
 
 /// الخدمات المشتركة للتطبيق، تُمرر للشاشات عبر [AppScope].
@@ -92,11 +93,13 @@ class AppServices {
           "COUNT(DISTINCT CASE WHEN status = 'pending' "
           "AND NOT ${localOnlySql('sync_outbox')} "
           "THEN entity_table || ':' || entity_id END) AS pending, "
-          "SUM(CASE WHEN status = 'conflict' THEN 1 ELSE 0 END) AS conflicts, "
+          // ما يحتاج قرارًا في شاشة المزامنة، لا عدد التعديلات المرفوضة.
+          "(SELECT COUNT(*) FROM sync_conflicts WHERE resolved_at IS NULL "
+          "AND local_payload <> '$waitingParentMarker') AS conflicts, "
           "SUM(CASE WHEN status = 'pending' AND attempts > 0 THEN 1 ELSE 0 END) AS failing, "
           "(SELECT message FROM sync_errors ORDER BY id DESC LIMIT 1) AS last_error "
           "FROM sync_outbox",
-          readsFrom: {db.syncOutbox, db.syncErrors},
+          readsFrom: {db.syncOutbox, db.syncErrors, db.syncConflicts},
         )
         .watchSingle()
         .map(

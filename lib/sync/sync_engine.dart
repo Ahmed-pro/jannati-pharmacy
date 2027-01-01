@@ -76,7 +76,10 @@ class SyncEngine {
       await db
           .into(db.syncErrors)
           .insert(
-            SyncErrorsCompanion.insert(at: clock.nowMs(), message: 'سحب: $e'),
+            SyncErrorsCompanion.insert(
+              at: clock.nowMs(),
+              message: '$pullPrefix$e',
+            ),
           );
       return SyncRunResult(
         SyncRunStatus.failed,
@@ -143,7 +146,10 @@ class SyncEngine {
               pushed++;
             }
           } on RemoteUnavailableException catch (err) {
-            await _recordFailure(e ?? batch.first, 'غير متصل: ${err.message}');
+            await _recordFailure(
+              e ?? batch.first,
+              '$offlinePrefix${err.message}',
+            );
             return SyncRunResult(
               SyncRunStatus.offline,
               pushed: pushed,

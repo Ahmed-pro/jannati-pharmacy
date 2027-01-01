@@ -81,17 +81,14 @@ String amountText(double a, double b, String unit, [DrugForm? form]) {
       : '${plainNumber(a)} إلى ${plainNumber(b)} $u';
 }
 
-String _timesCount(int n) =>
-    arabicCount(n, 'مرة واحدة', 'مرتين', 'مرات', 'مرة', 'مرة');
-
 /// «مرتين باليوم»، «حتى 4 مرات باليوم»، «3 إلى 4 مرات باليوم».
 String timesText(int a, int b) => a == b
-    ? '${_timesCount(b)} باليوم'
+    ? '${timesCount(b)} باليوم'
     : a > 1
-    ? '$a إلى ${_timesCount(b)} باليوم'
+    ? '$a إلى ${timesCount(b)} باليوم'
     : b == 2
     ? 'مرة أو مرتين باليوم'
-    : 'حتى ${_timesCount(b)} باليوم';
+    : 'حتى ${timesCount(b)} باليوم';
 
 String hoursText(double h) => h == h.roundToDouble()
     ? arabicCount(h.toInt(), 'ساعة', 'ساعتين', 'ساعات', 'ساعة', 'ساعة')
@@ -245,7 +242,7 @@ class DoseRule {
     if (verdict != DoseVerdict.dose) return verdict.label;
     if (problems().isNotEmpty) return 'الجرعة غير مكتملة';
     final amount = amountText(min!, max!, unit, form);
-    final day = perDay ? 'باليوم، مقسومة على ${_timesCount(timesMax!)}' : null;
+    final day = perDay ? 'باليوم، مقسومة على ${timesCount(timesMax!)}' : null;
     final times = timesText(timesMin!, timesMax!);
     if (byWeight) {
       return day == null ? '$amount لكل كغ، $times' : '$amount لكل كغ $day';

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/dosing.dart';
 import '../../../core/medical.dart';
+import '../../../core/plural.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
 
@@ -340,7 +341,7 @@ class _DoseFormState extends State<_DoseForm> {
             children: [
               for (final n in const [1, 2, 3, 4, 6])
                 _chip(
-                  timesText(n, n).replaceFirst(' باليوم', ''),
+                  timesCount(n),
                   _times.contains(n),
                   () => _toggle(_times, n),
                 ),

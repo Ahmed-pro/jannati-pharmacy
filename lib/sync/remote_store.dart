@@ -111,7 +111,7 @@ class SyncSignedOutException implements Exception {
   const SyncSignedOutException();
   @override
   String toString() =>
-      'انتهى ربط هذا الجهاز. أعد الربط من الإعدادات ← ربط الأجهزة';
+      'انتهى ربط هذا الجهاز. أعد ربطه من الإعدادات، ثم «ربط الأجهزة»';
 }
 
 /// أخطاء مؤقتة: العملية تبقى في الطابور وتُعاد لاحقًا.
@@ -122,3 +122,32 @@ const remoteUnavailableCodes = {
   // انتهت حصة اليوم المجانية؛ تتجدد كل يوم.
   'resource-exhausted',
 };
+
+/// هل هو انقطاع في الاتصال؟ الآيفون يبلّغ عن بعضه برمز unknown ونص فقط.
+bool isConnectionLost(String code, String? message) =>
+    remoteUnavailableCodes.contains(code) ||
+    (message ?? '').contains('Network error');
+
+/// انتهت حصة Firebase المجانية لليوم، والإنترنت موجود.
+bool isQuotaError(String? error) => (error ?? '').contains('Quota');
+
+const quotaText = 'انتهت حصة Firebase المجانية لهذا اليوم';
+
+/// بداية الخطأ المحفوظ عند انقطاع الاتصال، وعند السحب من الخادم.
+const offlinePrefix = 'غير متصل: ';
+const pullPrefix = 'سحب: ';
+
+/// خطأ المزامنة كما يفهمه المستخدم. النص الأصلي يبقى محفوظًا كما ورد.
+String syncErrorText(String raw) {
+  final e = raw.startsWith(pullPrefix) ? raw.substring(pullPrefix.length) : raw;
+  if (isQuotaError(e)) return '$quotaText. تُكمل المزامنة وحدها غدًا';
+  if (e.startsWith(offlinePrefix) || isConnectionLost('', e)) {
+    return 'انقطع الإنترنت أثناء المزامنة';
+  }
+  if (e.contains('permission-denied')) {
+    return 'رفض Firebase بعض البيانات. انشر قواعد Firestore (firestore-rules) '
+        'من لوحة Firebase';
+  }
+  // رسائل البرنامج نفسه عربية وجاهزة للعرض.
+  return RegExp('[\u0600-\u06FF]').hasMatch(e) ? e : 'لم تكتمل المزامنة: $e';
+}
