@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/money.dart';
 import '../../core/units.dart';
+import '../theme.dart';
 import 'common.dart';
 
 /// كم شريط في العلبة وكم حبة في الشريط، وأسعارها المحسوبة من سعر العلبة.
@@ -124,6 +125,14 @@ class BoxSplitFields extends StatelessWidget {
     final cost = purchasePrice;
     String part(int parts) =>
         Money((cost!.agorot * 2 + parts) ~/ (parts * 2)).format();
+    final (strips, pieces) = (input.stripCount, input.pieceCount);
+    final facts = joinText([
+      if (strips != null && pieces != null)
+        'ال${input.top} فيها $pieces ${input.pieceName}',
+      if (cost != null && strips != null) 'شراء الشريط ${part(strips)}',
+      if (cost != null && pieces != null)
+        'شراء ال${input.pieceName} ${part(pieces)}',
+    ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -163,18 +172,13 @@ class BoxSplitFields extends StatelessWidget {
             ],
           ),
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
               [
-                if (input.pieceCount != null)
-                  'ال${input.top} = ${input.pieceCount} ${input.pieceName}',
-                if (cost != null && input.stripCount != null)
-                  'شراء الشريط ${part(input.stripCount!)}',
-                if (cost != null && input.pieceCount != null)
-                  'شراء الحبة ${part(input.pieceCount!)}',
-                'الأسعار محسوبة من سعر ال${input.top} وتقدر تعدلها',
-              ].join(' • '),
-              style: Theme.of(context).textTheme.bodySmall,
+                if (facts.isNotEmpty) facts,
+                'سعر البيع محسوب من سعر ال${input.top}، وتقدر تغيّره.',
+              ].join('\n'),
+              style: context.texts.bodySmall,
             ),
           ),
         ],

@@ -7,6 +7,7 @@ import '../../data/db/database.dart';
 import '../../data/repo/medical_repo.dart';
 import '../theme.dart';
 import 'common.dart';
+import 'date_field.dart';
 
 /// يقرأ المعلومات المعتمدة ويعيد البناء كلما تغيّرت.
 class MedicalIndexBuilder extends StatefulWidget {
@@ -341,26 +342,23 @@ class CompositionFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      DropdownButtonFormField<DrugForm?>(
-        key: ValueKey('form ${form?.name}'),
-        initialValue: form,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'الشكل الدوائي'),
-        items: [
-          const DropdownMenuItem(value: null, child: Text('—')),
-          for (final f in DrugForm.values)
-            DropdownMenuItem(value: f, child: Text(f.label)),
-        ],
-        onChanged: onForm,
+      PickField(
+        label: 'الشكل الدوائي',
+        text: form?.label,
+        onTap: () async {
+          final v = await pickDrugForm(context, form);
+          if (v != null) onForm(v.$1);
+        },
       ),
       for (final i in ingredients)
         ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.science_outlined),
-          title: Text(names[i.substanceId] ?? '…'),
-          subtitle: Text(i.strength ?? 'التركيز غير مكتوب'),
+          contentPadding: const EdgeInsetsDirectional.only(start: 4),
+          title: Text(bidi(names[i.substanceId] ?? '…')),
+          subtitle: Text(
+            i.strength == null ? 'اضغط لكتابة التركيز' : bidi(i.strength!),
+          ),
           onTap: () => _edit(context, i),
           trailing: IconButton(
             tooltip: 'حذف المادة',
@@ -371,18 +369,36 @@ class CompositionFields extends StatelessWidget {
             ], const {}),
           ),
         ),
-      TextButton.icon(
-        onPressed: () => _add(context),
-        icon: const Icon(Icons.add),
-        label: Text(
-          ingredients.isEmpty
-              ? 'إضافة المادة الفعالة وتركيزها'
-              : 'إضافة مادة فعالة أخرى',
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          onPressed: () => _add(context),
+          icon: const Icon(Icons.add),
+          label: Text(
+            ingredients.isEmpty
+                ? 'إضافة المادة الفعالة وتركيزها'
+                : 'إضافة مادة فعالة أخرى',
+          ),
         ),
       ),
     ],
   );
 }
+
+/// شكل الدواء بضغطة. يعيد `(الشكل,)`، أو null إن أُغلقت النافذة.
+Future<(DrugForm?,)?> pickDrugForm(BuildContext context, DrugForm? selected) =>
+    showSheet<(DrugForm?,)>(
+      context,
+      title: 'الشكل الدوائي',
+      builder: (sheet) => ChoiceRow<DrugForm?>(
+        options: {
+          for (final f in DrugForm.values) f: f.label,
+          null: 'غير محدد',
+        },
+        selected: selected,
+        onChanged: (f) => Navigator.pop(sheet, (f,)),
+      ),
+    );
 
 /// يسأل عن تركيز المادة. null = ألغى. الفارغ = تركيز غير معروف.
 Future<Ingredient?> askStrength(

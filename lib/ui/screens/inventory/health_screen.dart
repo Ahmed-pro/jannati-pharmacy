@@ -7,6 +7,7 @@ import '../../../data/db/database.dart';
 import '../../../data/repo/health_service.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/stock_service.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../sales/invoice_detail_screen.dart';
 import 'medicine_detail_screen.dart';
@@ -52,9 +53,9 @@ class _HealthScreenState extends State<HealthScreen> {
           context,
           title: 'تصحيح الأرباح',
           message:
-              'التكلفة تُحسب من سعر الشراء المكتوب في بطاقة كل دواء. '
+              'التكلفة تُحسب من سعر الشراء المكتوب في كل دواء. '
               'أسعار البيع والكميات والفواتير لا تتغير.',
-          confirm: 'صحّح',
+          confirm: 'صحّح الكل',
         ) ||
         !mounted) {
       return;
@@ -64,45 +65,47 @@ class _HealthScreenState extends State<HealthScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     if (ok) {
-      showSuccess(context, 'تم التصحيح');
+      showSuccess(context, 'صُحّحت الأرباح');
       await _load();
     }
   }
 
-  Widget _section(String title, String hint, List<Widget> children) => Card(
-    margin: const EdgeInsets.only(top: 12),
+  /// أول 50 فقط، والباقي عدد.
+  Widget _section<T>(
+    String title,
+    String hint,
+    List<T> all,
+    Widget Function(T) row,
+  ) => Padding(
+    padding: const EdgeInsets.only(top: 20),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          title: Text(
-            title,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-          subtitle: Text(hint),
+        ShelfTitle('$title (${all.length})'),
+        Text(hint, style: context.texts.bodyMedium),
+        Shelf(
+          margin: const EdgeInsets.only(top: 8),
+          children: [
+            for (final x in all.take(50)) row(x),
+            if (all.length > 50)
+              ListTile(title: Text('و${all.length - 50} غيرها')),
+          ],
         ),
-        ...children,
       ],
     ),
   );
 
-  /// أول 50 فقط، والباقي عدد.
-  List<Widget> _some<T>(List<T> all, Widget Function(T) tile) => [
-    for (final x in all.take(50)) tile(x),
-    if (all.length > 50) ListTile(title: Text('و${all.length - 50} غيرها')),
-  ];
-
   Widget _card(Medicine m) {
     final u = HealthService.badUnit(m.saleUnits, Money(m.purchasePrice));
     return ListTile(
-      title: Text(m.tradeName),
+      title: Text(bidi(m.tradeName)),
       subtitle: u == null
           ? null
           : Text(
-              '${u.name.isEmpty ? '' : '${u.name}: '}'
-              'شراء ${m.costOf(u.factor).format()} • بيع ${u.price.format()}',
+              '${u.name.isEmpty ? '' : 'ال${u.name}: '}'
+              'شراء ${m.costOf(u.factor).format()}، بيع ${u.price.format()}',
             ),
-      trailing: const Icon(Icons.edit_outlined),
+      trailing: const Icon(Icons.chevron_right),
       onTap: () => _open(MedicineFormScreen(existing: m)),
     );
   }
@@ -110,11 +113,11 @@ class _HealthScreenState extends State<HealthScreen> {
   Widget _sale(LossLine l) => ListTile(
     title: Text(bidi(l.medicineName)),
     subtitle: Text(
-      '${formatDateTime(l.line.createdAt)}\n'
-      'بيع ${Money(l.line.lineTotal).format()} • تكلفة ${l.cost.format()}'
+      '${dateTimeText(l.line.createdAt)}\n'
+      'بيع ${Money(l.line.lineTotal).format()}، التكلفة ${l.cost.format()}'
       '${l.cardCost == null ? '' : '، والصحيح ${l.cardCost!.format()}'}',
     ),
-    isThreeLine: true,
+    trailing: const Icon(Icons.chevron_right),
     onTap: () => _open(InvoiceDetailScreen(invoiceId: l.line.invoiceId)),
   );
 
@@ -122,89 +125,93 @@ class _HealthScreenState extends State<HealthScreen> {
   Widget build(BuildContext context) {
     final r = _r;
     return Scaffold(
-      appBar: AppBar(title: const Text('فحص الأرباح والمخزون')),
+      appBar: const BoxBar(title: 'فحص الأرباح والكميات'),
+      bottomNavigationBar: r == null || !r.canFix
+          ? null
+          : BottomAction(
+              top: !r.recovered.isPositive
+                  ? null
+                  : Text(
+                      'الربح المسجل يزيد ${r.recovered.format()} بعد التصحيح',
+                      textAlign: TextAlign.center,
+                      style: context.texts.bodyMedium,
+                    ),
+              child: SaveButton(
+                label: 'صحّح الكل',
+                busy: _busy,
+                onPressed: () => _fix(r),
+              ),
+            ),
       body: r == null
           ? const Center(child: CircularProgressIndicator())
           : r.ok
           ? const EmptyState(
-              icon: Icons.check_circle_outline,
-              text: 'كل شيء سليم: لا مبيعات بخسارة ولا كميات بالسالب ولا باركود مكرر',
+              icon: Icons.task_alt,
+              text: 'كل شيء سليم',
+              hint: 'لا مبيعات بخسارة، ولا كميات بالسالب، ولا باركود مكرر.',
             )
           : ListView(
-              padding: const EdgeInsets.all(12),
+              padding: pagePadding(context),
               children: [
-                if (r.canFix) ...[
-                  FilledButton.icon(
-                    onPressed: _busy ? null : () => _fix(r),
-                    icon: const Icon(Icons.auto_fix_high),
-                    label: const Text('صحّح الكل'),
-                  ),
-                  if (r.recovered.isPositive)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'الربح المسجل سيزيد ${r.recovered.format()}',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                ],
                 if (r.cards.isNotEmpty)
                   _section(
-                    'سعر الشراء أكبر من البيع (${r.cards.length})',
-                    'صحّح هذه أولًا: افتح الدواء وعدّل السعر أو الوحدة',
-                    _some(r.cards, _card),
+                    'سعر الشراء أكبر من البيع',
+                    'صحّح هذه أولًا: افتح الدواء وعدّل السعر أو الوحدة.',
+                    r.cards,
+                    _card,
                   ),
                 if (r.negative.isNotEmpty)
                   _section(
-                    'كمية بالسالب (${r.negative.length})',
-                    'افتح الدواء واكتب الموجود على الرف',
-                    _some(r.negative, _card),
+                    'كمية بالسالب',
+                    'افتح الدواء واكتب الموجود على الرف.',
+                    r.negative,
+                    _card,
                   ),
                 if (r.sameBarcode.isNotEmpty)
                   _section(
-                    'نفس الباركود لأكثر من دواء (${r.sameBarcode.length})',
-                    'غالبًا أُضيف الدواء على جهازين. انقل الكمية لواحد منهم '
-                        'وأرشف الثاني، أو صحّح الباركود',
-                    _some(
-                      r.sameBarcode,
-                      (m) => ListTile(
-                        title: Text(m.tradeName),
-                        subtitle: Text('الباركود ${m.barcode}'),
-                        onTap: () =>
-                            _open(MedicineDetailScreen(medicineId: m.id)),
-                      ),
+                    'نفس الباركود لأكثر من دواء',
+                    'غالبًا أُضيف الدواء على جهازين. انقل الكمية لواحد منهما '
+                        'وأخفِ الثاني، أو صحّح الباركود.',
+                    r.sameBarcode,
+                    (m) => ListTile(
+                      title: Text(bidi(m.tradeName)),
+                      subtitle: Text('الباركود ${m.barcode}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          _open(MedicineDetailScreen(medicineId: m.id)),
                     ),
                   ),
                 if (r.batches.isNotEmpty)
                   _section(
-                    'كميات تكلفتها غلط (${r.batches.length})',
-                    'تُصحّح من سعر الشراء في البطاقة',
-                    _some(
-                      r.batches,
-                      (x) => ListTile(
-                        title: Text(x.medicine.tradeName),
-                        subtitle: Text(
-                          '${describeQty(x.batch.qty, x.medicine.saleUnits)} • '
-                          'التكلفة ${x.batch.unitCost.format()}، والصحيح '
-                          '${Money(x.medicine.purchasePrice).format()}',
-                        ),
-                        onTap: () =>
-                            _open(MedicineFormScreen(existing: x.medicine)),
+                    'كميات تكلفتها غلط',
+                    'تُصحّح من سعر الشراء المكتوب في الدواء.',
+                    r.batches,
+                    (x) => ListTile(
+                      title: Text(bidi(x.medicine.tradeName)),
+                      subtitle: Text(
+                        '${describeQty(x.batch.qty, x.medicine.saleUnits)}، '
+                        'التكلفة ${x.batch.unitCost.format()}، والصحيح '
+                        '${Money(x.medicine.purchasePrice).format()}',
                       ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () =>
+                          _open(MedicineFormScreen(existing: x.medicine)),
                     ),
                   ),
                 if (r.fixable.isNotEmpty)
                   _section(
-                    'مبيعات ربحها غلط (${r.fixable.length})',
-                    'تكلفتها المسجلة أكبر من سعر الشراء في البطاقة',
-                    _some(r.fixable.toList(), _sale),
+                    'مبيعات ربحها غلط',
+                    'تكلفتها المسجلة أكبر من سعر الشراء المكتوب في الدواء.',
+                    r.fixable.toList(),
+                    _sale,
                   ),
                 if (r.other.isNotEmpty)
                   _section(
-                    'مبيعات بخسارة (${r.other.length})',
-                    'بيعت بأقل من سعر الشراء. إن كان السعر غلط عدّل البطاقة '
-                        'أو الفاتورة',
-                    _some(r.other.toList(), _sale),
+                    'مبيعات بخسارة',
+                    'بيعت بأقل من سعر الشراء. إن كان السعر غلط عدّل الدواء '
+                        'أو الفاتورة.',
+                    r.other.toList(),
+                    _sale,
                   ),
               ],
             ),

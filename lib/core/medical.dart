@@ -153,8 +153,8 @@ List<Ingredient> decodeIngredients(String? json) {
   ];
 }
 
-class Strength {
-  const Strength(this.amount, this.unit, this.per);
+class Concentration {
+  const Concentration(this.amount, this.unit, this.per);
   final double amount;
   final String unit;
   final double? per;
@@ -181,7 +181,7 @@ String latinDigits(String s) {
 
 /// يقرأ «500mg» أو «250mg/5ml» أو «400mg + 57mg / 5ml» (المقام الأخير للكل).
 /// null = لم يُفهم؛ لا نخمّن تركيزًا.
-List<Strength>? parseStrengths(String text) {
+List<Concentration>? parseStrengths(String text) {
   var s = latinDigits(text).toLowerCase().replaceAll(' ', '');
   double? sharedPer;
   final per = RegExp(r'/(\d+(?:\.\d+)?)?(?:ml|مل)$').firstMatch(s);
@@ -190,7 +190,7 @@ List<Strength>? parseStrengths(String text) {
     sharedPer = double.parse(per[1] ?? '1');
     s = s.substring(0, per.start);
   }
-  final out = <Strength>[];
+  final out = <Concentration>[];
   for (final p in s.split('+')) {
     final m = RegExp(
       r'^(\d+(?:\.\d+)?)([^\d/]+)(?:/(\d+(?:\.\d+)?)?(?:ml|مل))?$',
@@ -201,7 +201,7 @@ List<Strength>? parseStrengths(String text) {
     final amount = double.parse(m[1]!);
     if (amount <= 0 || own == 0 || sharedPer == 0) return null;
     if (unit == '%' && (own ?? sharedPer) != null) return null;
-    out.add(Strength(amount, unit, own ?? sharedPer));
+    out.add(Concentration(amount, unit, own ?? sharedPer));
   }
   return out;
 }
@@ -261,6 +261,7 @@ enum Topic {
   pregnancy2('الحمل: الأشهر 4–6', TopicGroup.people, _suit),
   pregnancy3('الحمل: الأشهر 7–9', TopicGroup.people, _suit),
   lactation('الرضاعة', TopicGroup.people, _suit),
+  infants('الرضّع (أقل من سنتين)', TopicGroup.people, _suit),
   children('الأطفال', TopicGroup.people, _suit),
   adults('البالغون', TopicGroup.people, _suit),
   elderly('كبار السن', TopicGroup.people, _suit),
@@ -321,6 +322,71 @@ enum Topic {
 
   static Topic? of(String? name) =>
       values.where((t) => t.name == name).firstOrNull;
+}
+
+/// من يُسأل عنه عند البيع، ومواضيع ملاءمته. هذه وحدها التي تُكتب وتُعرض، مع
+/// الجرعات والأعراض الجانبية. باقي المواضيع محفوظة ولا تظهر.
+enum Patient {
+  pregnant('الحامل', [Topic.pregnancy1, Topic.pregnancy2, Topic.pregnancy3]),
+  nursing('المرضع', [Topic.lactation]),
+  infant('الرضيع', [Topic.infants], hint: 'أقل من سنتين'),
+  child('الطفل', [Topic.children]),
+  elderly('كبير السن', [Topic.elderly]);
+
+  const Patient(this.label, this.topics, {this.hint});
+  final String label;
+  final List<Topic> topics;
+  final String? hint;
+}
+
+/// قيم الملاءمة بالترتيب الذي تُختار به، باسم قصير.
+const suitLabels = {'ok': 'مناسب', 'caution': 'بحذر', 'avoid': 'غير مناسب'};
+
+/// أعراض جانبية شائعة تُختار بضغطة. غيرها يُكتب.
+const commonSideEffects = [
+  'نعاس',
+  'دوخة',
+  'صداع',
+  'غثيان',
+  'قيء',
+  'إسهال',
+  'إمساك',
+  'ألم معدة',
+  'حرقة معدة',
+  'غازات وانتفاخ',
+  'جفاف الفم',
+  'قلة شهية',
+  'تعب',
+  'أرق',
+  'عصبية',
+  'خفقان',
+  'تعرّق',
+  'طفح جلدي',
+  'حكة',
+  'حساسية للشمس',
+];
+
+/// نص الأعراض كما حُفظ («غثيان، وقيء») ← كل عرض لحاله.
+List<String> splitSideEffects(String? text) => [
+  for (final p in (text ?? '').split(RegExp('[،,\n]')))
+    if (p.trim().isNotEmpty) _sideEffect(p.trim()),
+];
+
+/// واو العطف ليست من الاسم، واسم كُتب بصيغة أخرى يُعرف باسمه في القائمة.
+String _sideEffect(String s) {
+  const same = {
+    'تقيؤ': 'قيء',
+    'دوار': 'دوخة',
+    'فقدان الشهية': 'قلة شهية',
+    'ألم بالمعدة': 'ألم معدة',
+    'ألم في المعدة': 'ألم معدة',
+    'حرقة': 'حرقة معدة',
+    'حموضة': 'حرقة معدة',
+    'خفقان القلب': 'خفقان',
+  };
+  // «وهن» و«وذمة» و«وخز» و«وجع» و«ورم»: الواو من الكلمة نفسها.
+  final bare = s.replaceFirst(RegExp(r'^و(?!هن|ذم|خز|جع|رم)'), '');
+  return commonSideEffects.contains(bare) ? bare : same[bare] ?? bare;
 }
 
 // ───────────────────────── التداخلات ─────────────────────────

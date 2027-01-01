@@ -171,7 +171,7 @@ class PurchasesService {
     Map<String, String> oldExpiry = const {},
   }) {
     if (d.lines.isEmpty) {
-      throw const BusinessException('أضف صنفًا واحدًا على الأقل');
+      throw const BusinessException('أضف دواءً واحدًا على الأقل');
     }
     final invoiceDate = parseExpiry(d.invoiceDate);
     if (invoiceDate == null) {

@@ -80,8 +80,9 @@ class _AttendanceTabState extends State<AttendanceTab> {
       _saving = false;
       if (ok) _picked.clear();
     });
-    if (ok)
+    if (ok) {
       showSuccess(context, 'أُضيف دوام ${afterWord(daysText(days.length))}');
+    }
   }
 
   void _tap(String day, List<Shift> shifts) {

@@ -35,7 +35,7 @@ String _sqliteMessage(String m) {
   if (m.contains('REVERSAL_MISMATCH')) return 'قيد العكس لا يطابق القيد الأصلي';
   if (m.contains('BARCODE_TAKEN') ||
       (m.contains('UNIQUE') && m.contains('barcode'))) {
-    return 'هذا الباركود مستخدم لصنف آخر';
+    return 'هذا الباركود مستخدم لدواء آخر';
   }
   if (m.contains('UNIQUE') && m.contains('voids')) {
     return 'هذه الفاتورة ملغاة مسبقًا';

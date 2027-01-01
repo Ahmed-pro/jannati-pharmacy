@@ -575,7 +575,7 @@ class StockService {
     again: true,
   );
 
-  static const _cardNote = 'تعديل من بطاقة الصنف';
+  static const _cardNote = 'تعديل من صفحة الدواء';
 
   /// يحفظ بطاقة صنف مع كل ما يتبعها في معاملة واحدة: الاسم والأسعار ووحدات
   /// البيع، وتحويل المخزون إن تغيّر التقسيم، وكمية وصلاحية كل تشغيلة.
@@ -643,12 +643,12 @@ class StockService {
       final e = edits[b.batchId];
       if (e != null && e.seenQty != b.qty) {
         throw const BusinessException(
-          'تغيّرت الكمية أثناء التعديل. ارجع وافتح الصنف من جديد',
+          'تغيّرت الكمية أثناء التعديل. ارجع وافتح الدواء من جديد',
         );
       }
       if (b.qty < 0 && e == null) {
         if (!link.converts) continue;
-        throw const BusinessException('سوِّ الرصيد السالب لهذا الصنف أولًا');
+        throw const BusinessException('كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا');
       }
       if (b.qty == 0 && (e == null || e.qty == 0)) {
         if (applyCost &&
@@ -853,7 +853,7 @@ class StockService {
             type: 'adjustment',
             qtyDelta: -b.qty,
             unitCost: b.unitCost,
-            note: 'حذف الصنف',
+            note: 'حذف الدواء',
           );
         }
         final m = await meds.get(medicineId);
@@ -899,8 +899,8 @@ class StockService {
       if (again ? !m.canResplitBox : !m.canSplitBox) {
         throw BusinessException(
           again
-              ? 'هذا الصنف غير مقسّم من علبة'
-              : 'هذا الصنف مقسّم أو لا يُباع بالعلبة',
+              ? 'هذا الدواء غير مقسّم من علبة'
+              : 'هذا الدواء مقسّم أو لا يُباع بالعلبة',
         );
       }
       final from = again ? m.splitBoxUnit!.factor : 1;
@@ -918,7 +918,7 @@ class StockService {
         SaleUnit(name: 'علبة', factor: factor, price: cardBox),
       ];
       if (batches.any((b) => b.qty < 0)) {
-        throw const BusinessException('سوِّ الرصيد السالب لهذا الصنف أولًا');
+        throw const BusinessException('كمية هذا الدواء بالسالب. افتحه واكتب الموجود على الرف أولًا');
       }
       final made = <String>[];
       for (final b in batches.where((b) => b.qty > 0)) {

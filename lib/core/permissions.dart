@@ -5,7 +5,7 @@ import 'session.dart';
 enum Permission {
   sell('البيع'),
   giveDiscount('منح خصم'),
-  manageInventory('إدارة الأصناف والمخزون'),
+  manageInventory('إدارة الأدوية والمخزون'),
   managePurchases('المشتريات والموردون'),
   voidInvoices('إلغاء وتعديل الفواتير وتسجيل فاتورة قديمة'),
   viewPurchasePrice('عرض سعر الشراء'),

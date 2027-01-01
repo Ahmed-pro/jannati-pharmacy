@@ -43,7 +43,7 @@ class ClassificationRow {
   final DrugForm? form;
 
   /// أسماء المواد وتراكيزها. تُنشأ المادة الجديدة عند الحفظ.
-  final List<(String, Strength?)>? parts;
+  final List<(String, Concentration?)>? parts;
 }
 
 class ClassificationPlan {
@@ -161,13 +161,13 @@ class MedicineClassifier {
       final m = byId[cell(7)];
       if (m == null) {
         errors.add(
-          '$where: الصنف غير موجود في البرنامج. لا تغيّر عمود رقم الصنف، '
+          '$where: الدواء غير موجود في البرنامج. لا تغيّر عمود رقم الصنف، '
           'والدواء الجديد يُضاف من النموذج',
         );
         continue;
       }
       if (!seen.add(m.id)) {
-        errors.add('$where: الصنف مكرر في الملف');
+        errors.add('$where: الدواء مكرر في الملف');
         continue;
       }
       // خانتا التصنيف كما خرجتا من البرنامج: لا تغيير، ولو كان الرمز من
@@ -203,7 +203,7 @@ class MedicineClassifier {
           nameKey(cell(1)) == nameKey(_substances(m, names)) &&
           (cell(2).isEmpty || cell(2) == _strengths(m));
       final newParts = parts == null || sameParts ? null : parts;
-      for (final (name, _) in newParts ?? const <(String, Strength?)>[]) {
+      for (final (name, _) in newParts ?? const <(String, Concentration?)>[]) {
         if (MedicalRepo.findIn(known, name) == null) {
           fresh.putIfAbsent(nameKey(name), () => name);
         }
@@ -239,7 +239,7 @@ class MedicineClassifier {
 
   /// (المواد وتراكيزها أو null للخانة الفارغة، رسالة الخطأ). تركيز لا يُفهم
   /// يوقف الملف: لا يُخمّن.
-  static (List<(String, Strength?)>?, String?) _parts(
+  static (List<(String, Concentration?)>?, String?) _parts(
     String substances,
     String strength,
   ) {

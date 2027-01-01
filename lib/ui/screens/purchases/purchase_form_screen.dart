@@ -17,7 +17,7 @@ import '../../widgets/date_field.dart';
 import '../../widgets/live.dart';
 import '../../widgets/medicine_picker.dart';
 import '../../widgets/method_picker.dart';
-import '../suppliers/supplier_form_screen.dart';
+import '../../widgets/supplier_picker.dart';
 
 class _Line {
   const _Line(
@@ -197,41 +197,10 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   }
 
   Future<void> _pickSupplier() async {
-    final id = await showSheet<String>(
-      context,
-      title: 'المورد',
-      builder: (sheet) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Live<List<SupplierSummary>>(
-            watch: AppScope.of(context).suppliers.watchAll,
-            builder: (context, list) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final x in list ?? const <SupplierSummary>[])
-                  SheetOption(
-                    title: x.supplier.name,
-                    icon: x.supplier.id == _supplierId ? Icons.check : null,
-                    onTap: () => Navigator.pop(sheet, x.supplier.id),
-                  ),
-              ],
-            ),
-          ),
-          SheetOption(
-            title: 'مورد جديد',
-            icon: Icons.add,
-            onTap: () => Navigator.of(sheet).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const SupplierFormScreen(),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-    if (id == null) return;
+    final picked = await pickSupplier(context, selected: _supplierId);
+    if (picked == null || !mounted) return;
     setState(() {
-      _supplierId = id;
+      _supplierId = picked.$1;
       _noSupplier = false;
     });
   }

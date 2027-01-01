@@ -172,8 +172,8 @@ Future<String?> askReason(
       _ReasonForm(reasons: reasons, confirm: confirm, danger: danger),
 );
 
-class _ReasonForm extends StatefulWidget {
-  const _ReasonForm({
+class _ReasonForm extends StatelessWidget {
+  _ReasonForm({
     required this.reasons,
     required this.confirm,
     required this.danger,
@@ -181,12 +181,49 @@ class _ReasonForm extends StatefulWidget {
   final List<String> reasons;
   final String confirm;
   final bool danger;
+  final _reason = GlobalKey<ReasonFieldState>();
+
+  void _done(BuildContext context) {
+    final r = _reason.currentState!.read();
+    if (r != null) Navigator.pop(context, r);
+  }
 
   @override
-  State<_ReasonForm> createState() => _ReasonFormState();
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ReasonField(
+        key: _reason,
+        reasons: reasons,
+        onSubmitted: () => _done(context),
+      ),
+      const SizedBox(height: 20),
+      FilledButton(
+        style: danger ? dangerStyle(context) : null,
+        onPressed: () => _done(context),
+        child: Text(confirm),
+      ),
+    ],
+  );
 }
 
-class _ReasonFormState extends State<_ReasonForm> {
+/// زر ممتلئ لما لا يُرجع عنه.
+ButtonStyle dangerStyle(BuildContext context) => FilledButton.styleFrom(
+  backgroundColor: context.colors.error,
+  foregroundColor: context.colors.onError,
+);
+
+/// أسباب جاهزة بكبسولات أولها محدد، و«سبب آخر» للكتابة.
+class ReasonField extends StatefulWidget {
+  const ReasonField({super.key, required this.reasons, this.onSubmitted});
+  final List<String> reasons;
+  final VoidCallback? onSubmitted;
+
+  @override
+  State<ReasonField> createState() => ReasonFieldState();
+}
+
+class ReasonFieldState extends State<ReasonField> {
   static const _other = 'سبب آخر';
   late String _picked = widget.reasons.first;
   final _text = TextEditingController();
@@ -198,13 +235,13 @@ class _ReasonFormState extends State<_ReasonForm> {
     super.dispose();
   }
 
-  void _done() {
+  /// السبب، أو null إن اختير «سبب آخر» ولم يُكتب، ويظهر ذلك تحته.
+  String? read() {
+    if (_picked != _other) return _picked;
     final typed = _text.text.trim();
-    if (_picked == _other && typed.isEmpty) {
-      setState(() => _error = 'اكتب السبب، أو اختر واحدًا من فوق');
-      return;
-    }
-    Navigator.pop(context, _picked == _other ? typed : _picked);
+    if (typed.isNotEmpty) return typed;
+    setState(() => _error = 'اكتب السبب، أو اختر واحدًا من فوق');
+    return null;
   }
 
   @override
@@ -221,21 +258,10 @@ class _ReasonFormState extends State<_ReasonForm> {
         TextField(
           controller: _text,
           autofocus: true,
-          onSubmitted: (_) => _done(),
+          onSubmitted: (_) => widget.onSubmitted?.call(),
           decoration: InputDecoration(labelText: 'السبب', errorText: _error),
         ),
       ],
-      const SizedBox(height: 20),
-      FilledButton(
-        style: widget.danger
-            ? FilledButton.styleFrom(
-                backgroundColor: context.colors.error,
-                foregroundColor: context.colors.onError,
-              )
-            : null,
-        onPressed: _done,
-        child: Text(widget.confirm),
-      ),
     ],
   );
 }

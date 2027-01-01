@@ -551,9 +551,9 @@ class ReportsService {
           ),
         ReportTable(
           main: 4,
-          title: 'ربح الأصناف',
+          title: 'ربح الأدوية',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
+            ReportColumn('الدواء', flex: 4),
             ReportColumn('الكمية', numeric: true),
             ReportColumn('المبيعات ₪', numeric: true, flex: 3),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),
@@ -572,8 +572,8 @@ class ReportsService {
       notes: [
         'التكلفة هي سعر شراء التشغيلة التي صُرفت فعلًا لكل فاتورة.',
         if (!discounts.isZero)
-          'ربح كل صنف قبل خصومات الفواتير، والخصومات في سطر وحدها.',
-        'الدواء المنتهي يُخصم من الربح يوم تسجيله «تلف» من شاشة الصنف.',
+          'ربح كل دواء قبل خصومات الفواتير، والخصومات في سطر وحدها.',
+        'الدواء المنتهي يُخصم من الربح يوم تسجيله «تلف» من صفحة الدواء.',
         'السلف ودفعات الرواتب حركات نقدية وليست مصروفًا إضافيًا؛ '
             'المصروف هو الراتب المستحق.',
       ],
@@ -652,8 +652,8 @@ class ReportsService {
       subtitle: 'حتى $today',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${meds.length}'),
-        ReportLine('أصناف تحت الحد الأدنى', '$low'),
+        ReportLine('عدد الأدوية', '${meds.length}'),
+        ReportLine('أدوية كميتها قليلة', '$low'),
         ReportLine('تكلفة المخزون الصالح', okCost.format(), emphasis: true),
         ReportLine('قيمته بسعر البيع', saleValue.format()),
         ReportLine('تكلفة المخزون المنتهي', expCost.format()),
@@ -661,9 +661,9 @@ class ReportsService {
       tables: [
         ReportTable(
           main: 2,
-          title: 'الأصناف',
+          title: 'الأدوية',
           columns: const [
-            ReportColumn('الصنف', flex: 5),
+            ReportColumn('الدواء', flex: 5),
             ReportColumn('الباركود', flex: 4),
             ReportColumn('صالح', numeric: true, flex: 3),
             ReportColumn('منتهي', numeric: true),
@@ -687,7 +687,7 @@ class ReportsService {
             amountCell(saleValue),
             '',
           ],
-          emptyText: 'لا توجد أصناف.',
+          emptyText: 'لا أدوية.',
         ),
       ],
       notes: const [
@@ -811,16 +811,16 @@ class ReportsService {
       subtitle: first ? 'أول كمية مسجلة' : 'نهاية يوم ${p.toDate}',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${table.length}'),
-        ReportLine('أصناف نقصت', '$less'),
-        ReportLine('أصناف خلصت', '$gone'),
+        ReportLine('عدد الأدوية', '${table.length}'),
+        ReportLine('أدوية نقصت', '$less'),
+        ReportLine('أدوية نفدت', '$gone'),
       ],
       tables: [
         ReportTable(
           main: 3,
-          title: 'الأصناف',
+          title: 'الأدوية',
           columns: [
-            const ReportColumn('الصنف', flex: 5),
+            const ReportColumn('الدواء', flex: 5),
             ReportColumn(
               first ? 'أول كمية' : 'الكمية وقتها',
               numeric: true,
@@ -831,16 +831,16 @@ class ReportsService {
             if (first) const ReportColumn('التاريخ', flex: 3),
           ],
           rows: table,
-          emptyText: 'لا توجد أصناف.',
+          emptyText: 'لا أدوية.',
         ),
       ],
       notes: [
         first
-            ? 'أول كمية: ما أُدخل للصنف في أول يوم، قبل البيع. '
+            ? 'أول كمية: ما أُدخل للدواء في أول يوم، قبل البيع. '
                   'ما دخل بفاتورة شراء فقط تظهر أول كمية اشتُريت منه.'
             : 'الكمية في نهاية اليوم، بعد بيع ذلك اليوم.',
         'تشمل المنتهي ما دام في المخزون.',
-        'صنف تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
+        'دواء تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
       ],
     );
   }
@@ -881,7 +881,7 @@ class ReportsService {
           main: 2,
           title: 'التشغيلات (الأقرب انتهاءً أولًا)',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
+            ReportColumn('الدواء', flex: 4),
             ReportColumn('التشغيلة', flex: 3),
             ReportColumn('الانتهاء', flex: 3),
             ReportColumn('أيام متبقية', numeric: true),
@@ -922,7 +922,7 @@ class ReportsService {
           main: 2,
           title: 'التشغيلات المنتهية في المخزون',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
+            ReportColumn('الدواء', flex: 4),
             ReportColumn('التشغيلة', flex: 3),
             ReportColumn('انتهت في', flex: 3),
             ReportColumn('الكمية', numeric: true),
@@ -934,7 +934,7 @@ class ReportsService {
         ),
       ],
       notes: const [
-        'البيع يمنعها تلقائيًا. لإخراجها من المخزون سجّل «تلف» من شاشة الصنف.',
+        'البيع يمنعها تلقائيًا. لإخراجها من المخزون سجّل «تلف» من صفحة الدواء.',
       ],
     );
   }

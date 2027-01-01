@@ -320,13 +320,13 @@ class MedicineImporter {
           ? named
           : byBarcode[barcode];
       if (coded != null && named != null && coded.id != named.id) {
-        rowErrors.add('الباركود لصنف آخر موجود');
+        rowErrors.add('الباركود لدواء آخر موجود');
       }
       final old = coded ?? named ?? archivedCode[barcode] ?? archivedName[key];
       final restored = old != null && old.archived;
       if (restored && byBarcode[old.barcode] != null) {
         rowErrors.add(
-          'الصنف مؤرشف وباركوده مستعمل الآن لـ'
+          'الدواء مخفي وباركوده مستعمل الآن لـ'
           '«${byBarcode[old.barcode]!.tradeName}». غيّر باركود أحدهما أولًا',
         );
       }
@@ -376,7 +376,7 @@ class MedicineImporter {
           rowErrors.add(
             'العلبة في الملف ${units.factor} ${old.unit} وفي البرنامج '
             '${box.factor}. صحّح الملف، أو غيّرها من زر '
-            '«تعديل الصنف»',
+            '«تعديل الدواء»',
           );
         }
         if (match != null) {
@@ -385,8 +385,8 @@ class MedicineImporter {
           // صنف قديم بلا وحدة: تُسجل له وحدة الملف كما هي.
         } else {
           rowErrors.add(
-            'الصنف موجود ووحدته «${old.unit ?? 'غير محددة'}»، '
-            'أضف له وحدة «${units.unit}» من شاشة تعديل الصنف أولًا',
+            'الدواء موجود ووحدته «${old.unit ?? 'غير محددة'}»، '
+            'أضف له وحدة «${units.unit}» من «تعديل الدواء» أولًا',
           );
         }
       }
@@ -442,7 +442,7 @@ class MedicineImporter {
         ),
       );
     }
-    if (rows.isEmpty && errors.isEmpty) errors.add('لا توجد أصناف في الملف');
+    if (rows.isEmpty && errors.isEmpty) errors.add('لا أدوية في الملف');
     return ImportPlan(rows: rows, errors: errors, fileHash: hash);
   }
 

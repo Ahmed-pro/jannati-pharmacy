@@ -68,9 +68,12 @@ String expiryText(String ymd) {
 const unknownBatchNo = 'بدون رقم';
 const _unknownBatches = {unknownBatchNo, 'رصيد', 'افتتاحي'};
 
+/// رقم كتبه المستخدم، لا ما وُضع مكانه.
+bool knownBatchNo(String batchNo) => !_unknownBatches.contains(batchNo);
+
 /// تشغيلة B2، صلاحية 12/2027
 String batchText(String batchNo, String expiry) => joinText([
-  if (!_unknownBatches.contains(batchNo)) 'تشغيلة $batchNo',
+  if (knownBatchNo(batchNo)) 'تشغيلة $batchNo',
   'صلاحية ${expiryText(expiry)}',
 ]);
 

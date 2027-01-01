@@ -299,7 +299,7 @@ class SalesService {
       final key = (l.medicineId, l.saleUnit, l.factor, l.priceKey);
       final prev = merged[key];
       if (prev != null && prev.unitPrice != l.unitPrice) {
-        throw const BusinessException('نفس الصنف مكرر بسعرين مختلفين');
+        throw const BusinessException('نفس الدواء مكرر بسعرين مختلفين');
       }
       merged[key] = SaleLineRequest(
         medicineId: l.medicineId,

@@ -222,7 +222,7 @@ class MedicinesRepo {
     if (exceptId != null) q.where((t) => t.id.equals(exceptId).not());
     final other = (await (q..limit(1)).get()).firstOrNull;
     if (other != null) {
-      throw BusinessException('الباركود مستخدم للصنف: ${other.tradeName}');
+      throw BusinessException('هذا الباركود لدواء آخر: ${other.tradeName}');
     }
   }
 
@@ -679,6 +679,7 @@ class MedicinesRepo {
         .customSelect(
           '''
       SELECT
+        (SELECT COUNT(*) FROM medicines WHERE archived = 0) AS medicines,
         (SELECT COUNT(*) FROM (
            SELECT m.id FROM medicines m LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
             WHERE m.archived = 0 AND m.min_stock > 0
@@ -697,6 +698,7 @@ class MedicinesRepo {
         .watchSingle()
         .map(
           (r) => AlertCounts(
+            medicines: r.read<int>('medicines'),
             lowStock: r.read<int>('low'),
             nearExpiry: r.read<int>('near'),
             expired: r.read<int>('expired'),
@@ -771,11 +773,15 @@ class MedicinesRepo {
 
 class AlertCounts {
   const AlertCounts({
+    this.medicines = 0,
     this.lowStock = 0,
     this.nearExpiry = 0,
     this.expired = 0,
     this.negative = 0,
   });
+
+  /// كل الأدوية الظاهرة في القائمة.
+  final int medicines;
   final int lowStock;
   final int nearExpiry;
   final int expired;
@@ -786,12 +792,12 @@ class AlertCounts {
 }
 
 const movementTypeLabels = {
-  'opening': 'رصيد افتتاحي',
+  'opening': 'الكمية الأولى',
   'purchase': 'شراء',
   'sale': 'بيع',
   'sale_return': 'مرتجع بيع',
   'purchase_return': 'مرتجع شراء',
   'damage': 'تلف',
-  'adjustment': 'تسوية جرد',
-  'reversal': 'عكس حركة',
+  'adjustment': 'تعديل الكمية',
+  'reversal': 'إلغاء حركة',
 };
