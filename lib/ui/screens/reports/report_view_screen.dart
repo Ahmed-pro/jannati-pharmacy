@@ -20,6 +20,7 @@ import '../../theme.dart';
 import '../../widgets/brand.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/demo_stop.dart';
 import '../../widgets/live.dart';
 import '../../widgets/method_picker.dart';
 import '../../widgets/period_picker.dart';
@@ -218,7 +219,15 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
             actions: [
               if (r != null)
                 TextButton(
-                  onPressed: _busy ? null : () => _export(r),
+                  onPressed: _busy
+                      ? null
+                      : () {
+                          if (widget.kind.listsStock &&
+                              stoppedInDemo(context, 'مشاركة قائمة الأدوية')) {
+                            return;
+                          }
+                          _export(r);
+                        },
                   child: const Text('مشاركة'),
                 ),
               const SizedBox(width: 4),

@@ -2,7 +2,8 @@ import '../../auth/auth_service.dart';
 import '../../auth/local_auth_gateway.dart';
 import '../../core/demo_build.dart';
 import '../db/database.dart';
-import 'demo_data.dart';
+import 'demo_data.dart' show databaseHasBusinessData;
+import 'trial_data.dart';
 
 const _seededKey = 'demo_seeded';
 
@@ -23,7 +24,7 @@ Future<void> prepareDemo(
   }
   if (!await databaseHasBusinessData(db)) {
     final user = await auth.signIn(demoLogin, demoPassword);
-    await loadDemoData(db, await auth.sessionFor(user));
+    await loadTrialData(db, await auth.sessionFor(user));
     await auth.signOut();
   }
   await db.setSetting(_seededKey, '1');

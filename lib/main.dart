@@ -78,7 +78,7 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     if (s == null || _backingUp) return;
     _backingUp = true;
     try {
-      await s.backups!.autoBackupIfDue(s.db);
+      await s.backups?.autoBackupIfDue(s.db);
     } catch (_) {
       // تُعاد المحاولة بعد ساعة أو عند الرجوع للتطبيق.
     } finally {
@@ -115,11 +115,33 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     if (s == null) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+        home: _Loading(),
       );
     }
     return PharmaApp(key: ObjectKey(s), services: s);
   }
+}
+
+/// أول فتح للنسخة التجريبية يجهّز بياناتها، وقد يأخذ ثواني على جوال بطيء.
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(),
+          if (isDemoBuild)
+            Padding(
+              padding: EdgeInsets.only(top: 20),
+              child: Text('لحظات ويجهز البرنامج'),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 Future<AppServices> _buildServices({
@@ -130,10 +152,10 @@ Future<AppServices> _buildServices({
   final db = AppDatabase(openDatabaseFile(file));
   await Sounds.instance.init(db);
   final support = await getApplicationSupportDirectory();
-  final backups = BackupService(
-    backupsDir: Directory(p.join(support.path, 'backups')),
-    allowImport: !isDemoBuild,
-  );
+  // النسخة التجريبية بلا نسخ احتياطي، فلا تُنقل بياناتها إلى تجربة جديدة.
+  final backups = isDemoBuild
+      ? null
+      : BackupService(backupsDir: Directory(p.join(support.path, 'backups')));
 
   final gateway = LocalAuthGateway(db);
   await gateway.init();

@@ -66,6 +66,10 @@ enum ReportKind {
   final bool needsPeriod;
   final bool needsCustomer;
   final bool needsSupplier;
+
+  /// قائمة أدوية الصيدلية بكمياتها.
+  bool get listsStock =>
+      const {inventory, stockAt, nearExpiry, expired}.contains(this);
 }
 
 /// يبني التقارير من قاعدة البيانات المحلية. لا يكتب شيئًا.

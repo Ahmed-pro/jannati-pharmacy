@@ -12,6 +12,7 @@ import '../../../data/reports/reports_service.dart';
 import '../../theme.dart';
 import '../../widgets/category_picker.dart';
 import '../../widgets/common.dart';
+import '../../widgets/demo_stop.dart';
 import '../../widgets/live.dart';
 import '../../widgets/medical_widgets.dart';
 import '../../widgets/search_scaffold.dart';
@@ -114,7 +115,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
         actions: [
           PopupMenuButton<Widget>(
             tooltip: 'المزيد',
-            onSelected: _push,
+            onSelected: (page) {
+              if (page is ImportMedicinesScreen &&
+                  stoppedInDemo(context, 'استيراد من Excel')) {
+                return;
+              }
+              _push(page);
+            },
             itemBuilder: (_) => [
               if (can(ctx, Permission.viewReports))
                 const PopupMenuItem(

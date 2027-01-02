@@ -11,6 +11,7 @@ import '../../data/repo/price_tiers.dart';
 import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
+import '../widgets/demo_stop.dart';
 import '../widgets/live.dart';
 import 'activation_screen.dart';
 import 'backup_screen.dart';
@@ -168,7 +169,15 @@ class SettingsScreen extends StatelessWidget {
           Shelf(
             title: 'البيانات والأجهزة',
             children: [
-              if (s.backups != null && can(ctx, Permission.backupData))
+              if (s.isDemo)
+                ListTile(
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('النسخ الاحتياطي'),
+                  subtitle: const Text('موقوف في النسخة التجريبية'),
+                  trailing: const Icon(Icons.lock_outline),
+                  onTap: () => stoppedInDemo(context, 'النسخ الاحتياطي'),
+                )
+              else if (s.backups != null && can(ctx, Permission.backupData))
                 link(
                   Icons.backup_outlined,
                   'النسخ الاحتياطي',

@@ -198,8 +198,7 @@ class _BackupScreenState extends State<BackupScreen> {
         ),
       );
     }
-    // النسخة التجريبية: تصدير فقط.
-    final canUse = !s.isDemo && can(ctx, Permission.restoreData);
+    final canUse = can(ctx, Permission.restoreData);
     return Scaffold(
       appBar: const BoxBar(title: 'النسخ الاحتياطي'),
       body: FutureBuilder<List<File>>(

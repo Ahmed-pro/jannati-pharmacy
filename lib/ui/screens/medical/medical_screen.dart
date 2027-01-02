@@ -14,6 +14,7 @@ import '../../../data/import/xlsx.dart';
 import '../../../data/repo/medicine_sheet.dart';
 import '../../theme.dart';
 import '../../widgets/common.dart';
+import '../../widgets/demo_stop.dart';
 import '../../widgets/live.dart';
 import '../../widgets/search_scaffold.dart';
 import 'interactions_screen.dart';
@@ -60,10 +61,9 @@ class _MedicalScreenState extends State<MedicalScreen> {
         await _push(const InteractionsScreen());
       case _More.substances:
         await _push(const SubstancesScreen());
-      case _More.export:
-        await _export();
-      case _More.import:
-        await _import();
+      case _More.export || _More.import:
+        if (stoppedInDemo(context, v.label)) return;
+        await (v == _More.export ? _export() : _import());
     }
   }
 

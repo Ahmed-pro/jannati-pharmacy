@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/demo_build.dart';
-import '../theme.dart';
+import '../widgets/demo_stop.dart';
 import '../widgets/design.dart';
 import '../widgets/entry_page.dart';
 
@@ -23,16 +23,8 @@ class DemoEndedScreen extends StatelessWidget {
             'أعجبك البرنامج؟ تواصل معنا لتحصل على نسخة كاملة باسم صيدليتك '
             'وشعارها.',
           ),
-          if (contact.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            // فوق كل الشاشات، فلا طبقة لتحديد النص هنا.
-            Text(
-              contact,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.right,
-              style: context.texts.headlineMedium,
-            ),
-          ],
+          // فوق كل الشاشات، فلا طبقة لتحديد النص هنا.
+          DemoContact(contact: contact),
         ],
       ),
       const SizedBox(height: 8),
