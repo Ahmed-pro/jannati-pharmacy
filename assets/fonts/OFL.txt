@@ -9,6 +9,9 @@ Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 Noto Kufi Arabic
 Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
 
+Aref Ruqaa (JanatiBrand.ttf، حروف «تطبيق جنتي» فقط)
+Copyright 2015-2020 The Aref Ruqaa Project Authors (https://github.com/alif-type/aref-ruqaa), with Reserved Font Name EURM10.
+
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

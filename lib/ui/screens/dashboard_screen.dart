@@ -50,18 +50,13 @@ class DashboardScreen extends StatelessWidget {
           maxScaleFactor: 1.2,
           child: Row(
             children: [
-              const BrandLogo(size: 48),
+              const BrandMark(size: 48),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      brandName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.titleLarge?.copyWith(fontSize: 20),
-                    ),
+                    const BrandName(size: 27),
                     Text(
                       '${user.displayName.isEmpty ? user.email : user.displayName}، '
                       '${user.roleLabel}',

@@ -62,7 +62,7 @@ class _ReportViewScreenState extends State<ReportViewScreen> {
   Future<Uint8List> _pdf(Report r) async {
     final s = AppScope.of(context);
     final settings = await PrintSettings.load(s.db);
-    final logo = await rootBundle.load(brandEmblemAsset);
+    final logo = await rootBundle.load(pharmacyLogoAsset);
     return reportToPdf(
       r,
       await PdfFonts.load(),

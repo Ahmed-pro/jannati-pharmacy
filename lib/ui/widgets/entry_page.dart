@@ -5,7 +5,7 @@ import '../theme.dart';
 import 'brand.dart';
 import 'design.dart';
 
-/// صفحات ما قبل الدخول: وجه العلبة وعليه الشعار واسم الصيدلية، وتحته المطلوب
+/// صفحات ما قبل الدخول: وجه العلبة وعليه أيقونة البرنامج واسمه، وتحته المطلوب
 /// على رف واحد.
 class EntryPage extends StatelessWidget {
   const EntryPage({
@@ -17,7 +17,7 @@ class EntryPage extends StatelessWidget {
     this.logo = 120,
   });
 
-  /// ما تطلبه الصفحة، تحت اسم الصيدلية.
+  /// ما تطلبه الصفحة، تحت اسم البرنامج.
   final String? title;
   final String? message;
 
@@ -50,16 +50,9 @@ class EntryPage extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(side, 28, side, 22),
                   child: Column(
                     children: [
-                      BrandLogo(size: logo, full: true),
+                      BrandMark(size: logo),
                       const SizedBox(height: 14),
-                      Text(
-                        brandName,
-                        textAlign: TextAlign.center,
-                        style: t.headlineSmall?.copyWith(
-                          fontSize: 26,
-                          color: c.primary,
-                        ),
-                      ),
+                      const BrandName(size: 36),
                       if (title != null)
                         Text(
                           title!,

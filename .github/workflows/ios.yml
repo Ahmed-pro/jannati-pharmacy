@@ -40,7 +40,7 @@ jobs:
             echo "::add-mask::$CONTACT"
             echo "::add-mask::$(printf 'DEMO_CONTACT=%s' "$CONTACT" | base64)"
           fi
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName صيدليتي' ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName جنتي تجريبي' ios/Runner/Info.plist
           sed -i '' 's/ps\.pharmaflow\.pharmaflow/ps.pharmaflow.demo/' ios/Runner.xcodeproj/project.pbxproj
           flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols --dart-define=DEMO=true --dart-define="DEMO_CONTACT=$CONTACT"
       - name: Package IPA
