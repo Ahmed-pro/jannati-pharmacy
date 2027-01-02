@@ -102,7 +102,6 @@ class _OwnerSetupScreenState extends State<_OwnerSetupScreen> {
 
   @override
   Widget build(BuildContext context) => EntryPage(
-    logo: 104,
     title: 'إعداد أول مرة',
     message: 'أنشئ حساب المالك. بياناتك تُحفظ على هذا الجهاز.',
     children: [

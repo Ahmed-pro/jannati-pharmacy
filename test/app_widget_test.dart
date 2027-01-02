@@ -50,7 +50,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    expect(find.text('تطبيق جنتي'), findsOneWidget);
+    expect(find.bySemanticsLabel('تطبيق جنتي'), findsOneWidget);
     final dir = Directionality.of(
       tester.element(find.text('تسجيل الدخول').last),
     );

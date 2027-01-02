@@ -5,7 +5,7 @@ import '../theme.dart';
 import 'brand.dart';
 import 'design.dart';
 
-/// صفحات ما قبل الدخول: وجه العلبة وعليه أيقونة البرنامج واسمه، وتحته المطلوب
+/// صفحات ما قبل الدخول: وجه العلبة وعليه شعار البرنامج واسمه، وتحته المطلوب
 /// على رف واحد.
 class EntryPage extends StatelessWidget {
   const EntryPage({
@@ -14,7 +14,6 @@ class EntryPage extends StatelessWidget {
     this.message,
     this.bar,
     required this.children,
-    this.logo = 120,
   });
 
   /// ما تطلبه الصفحة، تحت اسم البرنامج.
@@ -24,7 +23,6 @@ class EntryPage extends StatelessWidget {
   /// شريط علوي بزر رجوع، إن فُتحت من داخل البرنامج.
   final String? bar;
   final List<Widget> children;
-  final double logo;
 
   @override
   Widget build(BuildContext context) {
@@ -50,9 +48,8 @@ class EntryPage extends StatelessWidget {
                   padding: EdgeInsets.fromLTRB(side, 28, side, 22),
                   child: Column(
                     children: [
-                      BrandMark(size: logo),
-                      const SizedBox(height: 14),
-                      const BrandName(size: 36),
+                      const BrandName.cover(),
+                      const SizedBox(height: 16),
                       if (title != null)
                         Text(
                           title!,

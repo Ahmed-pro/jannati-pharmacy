@@ -260,7 +260,7 @@ void main() {
         r,
         fonts,
         pharmacyName: 'صيدلية جنتي',
-        logo: File('assets/brand/jannati_emblem.png').readAsBytesSync(),
+        logo: File('assets/brand/janaty_logo.png').readAsBytesSync(),
       );
       expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
       File('${out.path}/${kind.name}.pdf').writeAsBytesSync(pdf);

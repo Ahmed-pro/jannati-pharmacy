@@ -12,43 +12,52 @@ const defaultPharmacyName = isDemoBuild ? 'صيدليتي' : 'صيدلية جن�
 /// رقم النسخة الظاهر تحت اسم المبرمج، كما في pubspec.yaml (يطابقه اختبار).
 const appVersion = '2.2.1';
 
-/// شعار الصيدلية، على التقارير المطبوعة.
-const pharmacyLogoAsset = 'assets/brand/jannati_emblem.png';
+/// الشعار كاملًا بألوانه، على التقارير المطبوعة.
+const brandLogoAsset = 'assets/brand/janaty_logo.png';
 
-/// أيقونة البرنامج: كلمة «جنتي» ونقاطها كبسولات. مصدرها design/janati_icon.svg.
-class BrandMark extends StatelessWidget {
-  const BrandMark({super.key, required this.size});
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(size * 0.24),
-    child: Image.asset(
-      'assets/brand/janati_mark.png',
-      width: size,
-      height: size,
-      filterQuality: FilterQuality.medium,
-      excludeFromSemantics: true,
-    ),
-  );
-}
-
-/// [brandName] بخط أيقونته. ملف الخط فيه حروف هذا الاسم وحدها.
+/// «تطبيق جنتي»: كلمة «تطبيق» بخط قريب من الشعار، ثم الشعار نفسه.
+/// للوضع الليلي نسخة منه بألوان أفتح. كل صوره من tool/brand_assets.py.
 class BrandName extends StatelessWidget {
-  const BrandName({super.key, required this.size});
-  final double size;
+  /// سطر واحد، لرأس الرئيسية.
+  const BrandName.line({super.key}) : _cover = false;
+
+  /// الشعار كاملًا مع JANATY، لصفحات ما قبل الدخول.
+  const BrandName.cover({super.key}) : _cover = true;
+
+  final bool _cover;
 
   @override
-  Widget build(BuildContext context) => Text(
-    brandName,
-    maxLines: 1,
-    style: TextStyle(
-      fontFamily: 'Janati',
-      fontSize: size,
-      height: 1.3,
-      color: context.colors.primary,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final width = _cover ? 236.0 : 102.0;
+    final children = [
+      Text(
+        'تطبيق',
+        // جزء من الشعار، فلا يكبر وحده.
+        textScaler: TextScaler.noScaling,
+        style: TextStyle(
+          fontFamily: 'Janaty',
+          fontSize: _cover ? 27 : 25,
+          height: 1.2,
+          color: dark ? const Color(0xFF7CC4EE) : brandNavy,
+        ),
+      ),
+      SizedBox.square(dimension: _cover ? 3 : 7),
+      Image.asset(
+        'assets/brand/janaty_${_cover ? 'logo' : 'word'}${dark ? '_dark' : ''}.png',
+        width: width,
+        height: width * 564 / 1657,
+        filterQuality: FilterQuality.medium,
+      ),
+    ];
+    return Semantics(
+      label: brandName,
+      excludeSemantics: true,
+      child: _cover
+          ? Column(mainAxisSize: MainAxisSize.min, children: children)
+          : Row(mainAxisSize: MainAxisSize.min, children: children),
+    );
+  }
 }
 
 /// توقيع المطوّر بخط صغير.

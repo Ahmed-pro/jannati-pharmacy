@@ -62,7 +62,6 @@ class TrialGate extends StatelessWidget {
             ],
           );
     return EntryPage(
-      logo: 104,
       title: ended ? 'انتهت الفترة التجريبية' : 'نسخة تجريبية',
       message: ended
           ? 'أعجبك البرنامج؟ تواصل معنا لتحصل على نسخة كاملة باسم صيدليتك '

@@ -48,24 +48,16 @@ class DashboardScreen extends StatelessWidget {
         toolbarHeight: 72,
         title: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.2,
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const BrandMark(size: 48),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const BrandName(size: 27),
-                    Text(
-                      '${user.displayName.isEmpty ? user.email : user.displayName}، '
-                      '${user.roleLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.texts.bodySmall,
-                    ),
-                  ],
-                ),
+              const BrandName.line(),
+              Text(
+                '${user.displayName.isEmpty ? user.email : user.displayName}، '
+                '${user.roleLabel}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.texts.bodySmall,
               ),
             ],
           ),

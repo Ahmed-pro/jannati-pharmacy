@@ -93,7 +93,7 @@ Future<Uint8List> reportToPdf(
                 ],
               ),
             ),
-            if (logo != null) pw.Image(pw.MemoryImage(logo), height: 60),
+            if (logo != null) pw.Image(pw.MemoryImage(logo), height: 46),
           ],
         ),
         pw.SizedBox(height: 12),

@@ -20,7 +20,6 @@ class ActivationScreen extends StatelessWidget {
     final inside = Navigator.of(context).canPop();
     return EntryPage(
       bar: inside ? 'تفعيل التطبيق' : null,
-      logo: 104,
       message: licenseStatusText(service),
       children: [
         ActivationForm(

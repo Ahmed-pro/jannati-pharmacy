@@ -104,10 +104,10 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoKufiArabic-Bold.ttf
           weight: 700
-    # اسم البرنامج فقط: حروف «تطبيق جنتي» من خط الأيقونة.
-    - family: Janati
+    # كلمة «تطبيق» قبل الشعار: حروفها وحدها، من خط Zain.
+    - family: Janaty
       fonts:
-        - asset: assets/fonts/JanatiBrand.ttf
+        - asset: assets/fonts/JanatyBrand.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
