@@ -1,11 +1,21 @@
 name: iOS build (unsigned IPA)
 on:
   workflow_dispatch:
+    inputs:
+      demo:
+        description: النسخة التجريبية بدل الرسمية
+        type: boolean
+        default: false
+      contact:
+        description: رقم التواصل في النسخة التجريبية
+        default: ''
   push:
     branches: [main]
 jobs:
   ios:
     runs-on: macos-26
+    env:
+      IPA: ${{ inputs.demo && 'pharmacy-demo-ios' || 'jannati-pharmacy-ios' }}
     steps:
       - uses: actions/checkout@v4
       - uses: maxim-lobanov/setup-xcode@v1
@@ -17,13 +27,28 @@ jobs:
           flutter-version: 3.50.3
           cache: true
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign --dart-define-from-file=firebase/config.json
+      - name: Build
+        if: ${{ !inputs.demo }}
+        run: flutter build ios --release --no-codesign --dart-define-from-file=firebase/config.json
+      # تطبيق مستقل يُثبّت بجانب الرسمي، كما في android/app/build.gradle.kts.
+      # المستودع عام: الرقم يُقرأ من بيانات التشغيل ويُخفى من السجل.
+      - name: Build demo
+        if: ${{ inputs.demo }}
+        run: |
+          CONTACT=$(jq -r '.inputs.contact // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$CONTACT" ]; then
+            echo "::add-mask::$CONTACT"
+            echo "::add-mask::$(printf 'DEMO_CONTACT=%s' "$CONTACT" | base64)"
+          fi
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName صيدليتي' ios/Runner/Info.plist
+          sed -i '' 's/ps\.pharmaflow\.pharmaflow/ps.pharmaflow.demo/' ios/Runner.xcodeproj/project.pbxproj
+          flutter build ios --release --no-codesign --obfuscate --split-debug-info=build/symbols --dart-define=DEMO=true --dart-define="DEMO_CONTACT=$CONTACT"
       - name: Package IPA
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -qr jannati-pharmacy-ios.ipa Payload
+          zip -qr "$IPA.ipa" Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: jannati-pharmacy-ios
-          path: jannati-pharmacy-ios.ipa
+          name: ${{ env.IPA }}
+          path: ${{ env.IPA }}.ipa

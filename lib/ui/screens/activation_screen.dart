@@ -10,17 +10,53 @@ import '../widgets/brand.dart';
 import '../widgets/common.dart';
 import '../widgets/entry_page.dart';
 
-/// رقم الجهاز وخانة كود التفعيل. تظهر قبل أي شيء في تثبيت جديد، ومن
-/// الإعدادات والتنبيه لصيدلية تعمل.
-class ActivationScreen extends StatefulWidget {
+/// تظهر قبل أي شيء في تثبيت جديد، ومن الإعدادات والتنبيه لصيدلية تعمل.
+class ActivationScreen extends StatelessWidget {
   const ActivationScreen({super.key, required this.service});
   final LicenseService service;
 
   @override
-  State<ActivationScreen> createState() => _ActivationScreenState();
+  Widget build(BuildContext context) {
+    final inside = Navigator.of(context).canPop();
+    return EntryPage(
+      bar: inside ? 'تفعيل التطبيق' : null,
+      logo: 104,
+      message: licenseStatusText(service),
+      children: [
+        ActivationForm(
+          service: service,
+          request: 'طلب تفعيل $brandName',
+          send: 'إرسال الرقم للمطوّر',
+          onDone: () {
+            if (inside) Navigator.of(context).pop();
+          },
+        ),
+      ],
+    );
+  }
 }
 
-class _ActivationScreenState extends State<ActivationScreen> {
+/// رقم الجهاز وزر إرساله، وخانة الكود.
+class ActivationForm extends StatefulWidget {
+  const ActivationForm({
+    super.key,
+    required this.service,
+    required this.request,
+    required this.send,
+    required this.onDone,
+  });
+  final LicenseService service;
+
+  /// أول سطر في رسالة إرسال رقم الجهاز.
+  final String request;
+  final String send;
+  final VoidCallback onDone;
+
+  @override
+  State<ActivationForm> createState() => _ActivationFormState();
+}
+
+class _ActivationFormState extends State<ActivationForm> {
   final _code = TextEditingController();
   String? _error;
   bool _busy = false;
@@ -45,7 +81,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
       final l = await widget.service.activate(_code.text);
       if (!mounted) return;
       showSuccess(context, 'تم التفعيل: ${l.name}');
-      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      widget.onDone();
     } on LicenseException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -55,12 +91,10 @@ class _ActivationScreenState extends State<ActivationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.service;
     final t = context.texts;
-    return EntryPage(
-      bar: Navigator.of(context).canPop() ? 'تفعيل التطبيق' : null,
-      logo: 104,
-      message: licenseStatusText(s),
+    final device = widget.service.deviceCode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Shelf(
           margin: EdgeInsets.zero,
@@ -68,22 +102,21 @@ class _ActivationScreenState extends State<ActivationScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Text('رقم هذا الجهاز', style: t.bodySmall),
-            SelectableText(
-              s.deviceCode,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.right,
-              style: t.headlineMedium,
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: SelectableText(
+                device,
+                textDirection: TextDirection.ltr,
+                style: t.headlineMedium,
+              ),
             ),
             const SizedBox(height: 10),
             OutlinedButton(
               onPressed: () => SharePlus.instance.share(
-                ShareParams(
-                  text:
-                      'طلب تفعيل $brandName\n'
-                      'رقم الجهاز: ${s.deviceCode}',
-                ),
+                ShareParams(text: '${widget.request}\nرقم الجهاز: $device'),
               ),
-              child: const Text('إرسال الرقم للمطوّر'),
+              child: Text(widget.send),
             ),
           ],
         ),
@@ -146,7 +179,7 @@ class LicenseBanner extends StatelessWidget {
   const LicenseBanner({super.key, required this.service, this.demo = false});
   final LicenseService service;
 
-  /// نسخة العرض: الأيام الباقية فقط، بلا كود تفعيل.
+  /// النسخة التجريبية: الأيام الباقية فقط، بلا فتح شاشة التفعيل.
   final bool demo;
 
   @override
@@ -158,7 +191,8 @@ class LicenseBanner extends StatelessWidget {
           service.state == LicenseState.active &&
           left != null &&
           left <= LicenseService.warnDays;
-      if (service.state == LicenseState.active && !soon) {
+      if (service.state == LicenseState.active &&
+          (demo ? left == null : !soon)) {
         return const SizedBox.shrink();
       }
       final stop = service.isReadOnly;

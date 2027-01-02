@@ -24,6 +24,7 @@ import 'data/db/database.dart';
 import 'data/demo/demo_account.dart';
 import 'license/license.dart';
 import 'license/license_service.dart';
+import 'license/network_time.dart';
 import 'license/revocation.dart';
 import 'sync/firestore_remote_store.dart';
 import 'sync/sync_engine.dart';
@@ -160,14 +161,23 @@ Future<AppServices> _buildServices({
   final gateway = LocalAuthGateway(db);
   await gateway.init();
   final license = LicenseService(
-    file: File(p.join(support.path, 'license.json')),
+    // ملف آخر للتجريبية: من كانت عنده نسخة بلا كود لا يكمل مهلتها.
+    file: File(
+      p.join(support.path, isDemoBuild ? 'trial.json' : 'license.json'),
+    ),
     deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
+    trueTime: isDemoBuild ? networkTime : null,
   );
   final auth = AuthService(db, gateway);
-  if (isDemoBuild) await prepareDemo(db, gateway, auth);
-  // في نسخة العرض: مهلة 14 يومًا من أول فتح، لأن الحساب صار موجودًا.
-  await license.load(existingInstall: await gateway.hasAccounts());
+  await license.load(
+    existingInstall: !isDemoBuild && await gateway.hasAccounts(),
+  );
+  // بعد الكود لا قبله، فتنتهي مبيعات الشهر الوهمية يوم بدأت التجربة.
+  if (isDemoBuild && license.state == LicenseState.active) {
+    await prepareDemo(db, gateway, auth);
+  }
   license.watch();
+  unawaited(license.syncClock());
   await auth.restoreSession();
 
   final cloud = isDemoBuild ? null : await _buildCloud(db, gateway, auth);

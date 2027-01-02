@@ -1,11 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pharmaflow/license/license.dart';
 import 'package:pharmaflow/license/license_service.dart';
 import 'package:pharmaflow/license/revocation.dart';
+
+import 'license_codes.dart';
 
 class _FakeRevocation implements RevocationSource {
   _FakeRevocation(this.answer);
@@ -20,25 +20,17 @@ class _FakeRevocation implements RevocationSource {
 }
 
 void main() {
-  const device = 'K7QXM-4D2PA';
   late Directory dir;
-  late SimpleKeyPair keys;
-  late String pub;
+  late TestCodes codes;
   final now = DateTime(2027, 1, 10, 12);
 
-  String b64(List<int> b) => base64Url.encode(b).replaceAll('=', '');
-  Future<String> issue() async {
-    final head =
-        'JN1.${b64(utf8.encode(jsonEncode({'d': device, 'n': 'الشفاء', 'e': '2027-12-31'})))}';
-    final sig = await Ed25519().sign(utf8.encode(head), keyPair: keys);
-    return '$head.${b64(sig.bytes)}';
-  }
+  Future<String> issue() => codes.issue(until: '2027-12-31');
 
   Future<LicenseService> open() async {
     final s = LicenseService(
       file: File('${dir.path}/license.json'),
-      deviceCode: device,
-      publicKey: pub,
+      deviceCode: testDevice,
+      publicKey: codes.publicKey,
       now: () => now,
     );
     await s.load(existingInstall: false);
@@ -47,8 +39,7 @@ void main() {
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('pf-rev');
-    keys = await Ed25519().newKeyPair();
-    pub = b64((await keys.extractPublicKey()).bytes);
+    codes = await TestCodes.create();
   });
   tearDown(() => dir.delete(recursive: true));
 

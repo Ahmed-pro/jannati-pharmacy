@@ -30,6 +30,7 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
     required this.file,
     required this.deviceCode,
     this.publicKey = licensePublicKey,
+    this.trueTime,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -40,6 +41,9 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
   final File file;
   final String deviceCode;
   final String publicKey;
+
+  /// الوقت من الإنترنت، أو null بلا شبكة. للنسخة التجريبية فقط.
+  final Future<DateTime?> Function()? trueTime;
   final DateTime Function() _now;
 
   LicenseState _state = LicenseState.none;
@@ -56,7 +60,9 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
   String? _code;
   Timer? _timer;
   bool _revoked = false;
+  bool _wasBehind = false;
   RevocationSource? _revocation;
+  Future<void> _saving = Future.value();
 
   /// معرّف ثابت من نظام الجهاز. [fallback] إن لم يوفره النظام.
   static Future<String> hardwareId(Future<String> Function() fallback) async {
@@ -106,18 +112,18 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
   /// متابعة الانتهاء والتطبيق مفتوح.
   void watch() {
     WidgetsBinding.instance.addObserver(this);
-    _timer = Timer.periodic(const Duration(hours: 1), (_) {
-      refresh();
-      checkRevocation();
-    });
+    _timer = Timer.periodic(const Duration(hours: 1), (_) => check());
+  }
+
+  void check() {
+    refresh();
+    checkRevocation();
+    syncClock();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      refresh();
-      checkRevocation();
-    }
+    if (state == AppLifecycleState.resumed) check();
   }
 
   @override
@@ -127,12 +133,22 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// ساعة الجهاز متأخرة أكثر من يوم عن آخر وقت معروف.
+  bool get clockBehind =>
+      _now().millisecondsSinceEpoch <
+      _lastSeen - const Duration(days: 1).inMilliseconds;
+
   /// الوقت الحالي، ولا يرجع للخلف إن أُعيدت ساعة الجهاز (يوم سماح).
-  int get _effectiveNow {
-    final n = _now().millisecondsSinceEpoch;
-    return n < _lastSeen - const Duration(days: 1).inMilliseconds
-        ? _lastSeen
-        : n;
+  int get _effectiveNow =>
+      clockBehind ? _lastSeen : _now().millisecondsSinceEpoch;
+
+  /// وقت الإنترنت هو المرجع متى توفر: ساعة أُرجعت قبل الانتهاء وتُركت لا
+  /// توقف العد، وساعة صُحّحت بعد أن سبقت الوقت لا تُنهي المدة.
+  Future<void> syncClock() async {
+    final t = await trueTime?.call();
+    if (t == null) return;
+    _lastSeen = t.millisecondsSinceEpoch;
+    await refresh();
   }
 
   /// الأيام الباقية للاشتراك أو المهلة، أو null لترخيص دائم.
@@ -171,13 +187,16 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
       next = LicenseState.none;
     }
     if (_revoked && next != LicenseState.none) next = LicenseState.readOnly;
-    final changed = next != _state;
+    final behind = clockBehind;
+    final changed = next != _state || behind != _wasBehind;
     _state = next;
+    _wasBehind = behind;
     if (next != LicenseState.none) await _save();
     if (changed) notifyListeners();
   }
 
-  Future<void> _save() async {
+  /// حفظ بعد حفظ، فلا يتداخل اثنان على الملف نفسه.
+  Future<void> _save() => _saving = _saving.onError((_, _) {}).then((_) async {
     final tmp = File('${file.path}.tmp');
     await tmp.writeAsString(
       jsonEncode({
@@ -189,7 +208,7 @@ class LicenseService extends ChangeNotifier with WidgetsBindingObserver {
       flush: true,
     );
     await tmp.rename(file.path);
-  }
+  });
 
   /// يسأل السيرفر إن كان هذا الجهاز موقوفًا. بلا شبكة، أو بلا قواعد منشورة،
   /// لا يتغير شيء: التطبيق لا يتوقف بسبب الشبكة.

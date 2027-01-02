@@ -5,10 +5,10 @@ import 'core/session.dart';
 import 'core/permissions.dart';
 import 'license/license_service.dart';
 import 'ui/screens/activation_screen.dart';
-import 'ui/screens/demo_ended_screen.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/screens/local_setup_screen.dart';
 import 'ui/screens/login_screen.dart';
+import 'ui/screens/trial_gate.dart';
 import 'ui/theme.dart';
 import 'ui/widgets/brand.dart';
 
@@ -96,9 +96,14 @@ class _SessionHostState extends State<_SessionHost> {
     return ListenableBuilder(
       listenable: Listenable.merge([auth.current, license]),
       builder: (context, _) {
-        // نسخة العرض تُقفل كاملة، حتى فوق شاشة مفتوحة.
-        if (widget.services.isDemo && (license?.isReadOnly ?? false)) {
-          return const DemoEndedScreen();
+        // التجريبية تُقفل كاملة، حتى فوق شاشة مفتوحة.
+        if (widget.services.isDemo &&
+            license != null &&
+            (license.clockBehind || license.state != LicenseState.active)) {
+          return TrialGate(
+            service: license,
+            onActivated: () => widget.services.restart?.call(),
+          );
         }
         final user = auth.current.value;
         return SessionScope(

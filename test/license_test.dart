@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
@@ -15,27 +14,26 @@ import 'package:pharmaflow/license/license_service.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'license_codes.dart';
 
 void main() {
-  const device = 'K7QXM-4D2PA';
+  const device = testDevice;
   late Directory dir;
-  late SimpleKeyPair keys;
-  late String pub;
+  late TestCodes codes;
   var now = DateTime(2027, 1, 10, 12);
 
-  String b64(List<int> b) => base64Url.encode(b).replaceAll('=', '');
-  Future<String> issue({String d = device, String? e}) async {
-    final head =
-        'JN1.${b64(utf8.encode(jsonEncode({'d': d, 'n': 'الشفاء', 'e': ?e})))}';
-    final sig = await Ed25519().sign(utf8.encode(head), keyPair: keys);
-    return '$head.${b64(sig.bytes)}';
-  }
+  Future<String> issue({String d = device, String? e}) =>
+      codes.issue(device: d, until: e);
 
-  Future<LicenseService> open({bool existing = false}) async {
+  Future<LicenseService> open({
+    bool existing = false,
+    Future<DateTime?> Function()? trueTime,
+  }) async {
     final s = LicenseService(
       file: File('${dir.path}/license.json'),
       deviceCode: device,
-      publicKey: pub,
+      publicKey: codes.publicKey,
+      trueTime: trueTime,
       now: () => now,
     );
     await s.load(existingInstall: existing);
@@ -44,8 +42,7 @@ void main() {
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('pf-lic');
-    keys = await Ed25519().newKeyPair();
-    pub = b64((await keys.extractPublicKey()).bytes);
+    codes = await TestCodes.create();
     now = DateTime(2027, 1, 10, 12);
   });
   tearDown(() => dir.delete(recursive: true));
@@ -79,7 +76,7 @@ void main() {
     final other = await issue(d: 'AAAAA-BBBBB');
     final good = await issue(e: '2027-02-01');
     final p = good.split('.');
-    final forged = b64(
+    final forged = TestCodes.encode(
       utf8.encode(jsonEncode({'d': device, 'n': 'x', 'e': '2099-01-01'})),
     );
     for (final bad in [
@@ -108,6 +105,49 @@ void main() {
     expect(again.isReadOnly, isTrue);
     await again.activate(await issue(e: '2028-01-01'));
     expect(again.state, LicenseState.active);
+  });
+
+  test(
+    'ساعة أُرجعت قبل الانتهاء وتُركت: تُكشف، ووقت الإنترنت يُنهي المدة',
+    () async {
+      DateTime? internet;
+      final s = await open(trueTime: () async => internet);
+      await s.activate(await issue(e: '2027-01-17'));
+      var notified = 0;
+      s.addListener(() => notified++);
+
+      now = DateTime(2026, 1, 10);
+      await s.refresh();
+      expect(s.clockBehind, isTrue);
+      expect(notified, 1);
+      // بلا شبكة: لا تنتهي المدة، لكن الساعة الخاطئة معروفة.
+      await s.syncClock();
+      expect(s.state, LicenseState.active);
+      internet = DateTime(2027, 1, 20);
+      await s.syncClock();
+      expect(s.isReadOnly, isTrue);
+
+      // ومن صحّح ساعته لا يُحسب عليه شيء.
+      now = DateTime(2027, 1, 20, 1);
+      await s.refresh();
+      expect(s.clockBehind, isFalse);
+      expect(s.isReadOnly, isTrue);
+    },
+  );
+
+  test('ساعة سبقت الوقت ثم صُحّحت: وقت الإنترنت يعيد المدة', () async {
+    final s = await open(trueTime: () async => DateTime(2027, 1, 11));
+    await s.activate(await issue(e: '2027-01-17'));
+    now = DateTime(2027, 3, 1);
+    await s.refresh();
+    expect(s.isReadOnly, isTrue);
+    now = DateTime(2027, 1, 11);
+    await s.refresh();
+    expect(s.clockBehind, isTrue);
+    await s.syncClock();
+    expect(s.clockBehind, isFalse);
+    expect(s.state, LicenseState.active);
+    expect(s.daysLeft, 6);
   });
 
   test('صيدلية تعمل من قبل: مهلة 14 يومًا ثم قراءة فقط', () async {

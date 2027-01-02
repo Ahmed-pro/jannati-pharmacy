@@ -32,11 +32,14 @@ class DemoContact extends StatelessWidget {
       ? const SizedBox.shrink()
       : Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: Text(
-            contact,
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.right,
-            style: context.texts.headlineMedium,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerRight,
+            child: Text(
+              contact,
+              textDirection: TextDirection.ltr,
+              style: context.texts.headlineMedium,
+            ),
           ),
         );
 }
