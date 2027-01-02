@@ -2,22 +2,60 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/plural.dart';
 import '../../license/license.dart';
 import '../../license/license_service.dart';
+import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
+import '../widgets/entry_page.dart';
 
-/// رقم الجهاز وخانة كود التفعيل. تظهر قبل أي شيء في تثبيت جديد، ومن
-/// الإعدادات والتنبيه لصيدلية تعمل.
-class ActivationScreen extends StatefulWidget {
+/// تظهر قبل أي شيء في تثبيت جديد، ومن الإعدادات والتنبيه لصيدلية تعمل.
+class ActivationScreen extends StatelessWidget {
   const ActivationScreen({super.key, required this.service});
   final LicenseService service;
 
   @override
-  State<ActivationScreen> createState() => _ActivationScreenState();
+  Widget build(BuildContext context) {
+    final inside = Navigator.of(context).canPop();
+    return EntryPage(
+      bar: inside ? 'تفعيل التطبيق' : null,
+      message: licenseStatusText(service),
+      children: [
+        ActivationForm(
+          service: service,
+          request: 'طلب تفعيل $brandName',
+          send: 'إرسال الرقم للمطوّر',
+          onDone: () {
+            if (inside) Navigator.of(context).pop();
+          },
+        ),
+      ],
+    );
+  }
 }
 
-class _ActivationScreenState extends State<ActivationScreen> {
+/// رقم الجهاز وزر إرساله، وخانة الكود.
+class ActivationForm extends StatefulWidget {
+  const ActivationForm({
+    super.key,
+    required this.service,
+    required this.request,
+    required this.send,
+    required this.onDone,
+  });
+  final LicenseService service;
+
+  /// أول سطر في رسالة إرسال رقم الجهاز.
+  final String request;
+  final String send;
+  final VoidCallback onDone;
+
+  @override
+  State<ActivationForm> createState() => _ActivationFormState();
+}
+
+class _ActivationFormState extends State<ActivationForm> {
   final _code = TextEditingController();
   String? _error;
   bool _busy = false;
@@ -42,7 +80,7 @@ class _ActivationScreenState extends State<ActivationScreen> {
       final l = await widget.service.activate(_code.text);
       if (!mounted) return;
       showSuccess(context, 'تم التفعيل: ${l.name}');
-      if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+      widget.onDone();
     } on LicenseException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -52,106 +90,82 @@ class _ActivationScreenState extends State<ActivationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.service;
-    final t = Theme.of(context);
-    return Scaffold(
-      appBar: Navigator.of(context).canPop()
-          ? AppBar(title: const Text('تفعيل التطبيق'))
-          : null,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const BrandHeader(size: 120),
-                  const SizedBox(height: 16),
-                  Text(
-                    licenseStatusText(s),
-                    textAlign: TextAlign.center,
-                    style: t.textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 16),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        children: [
-                          const Text('رقم هذا الجهاز'),
-                          SelectableText(
-                            s.deviceCode,
-                            textDirection: TextDirection.ltr,
-                            style: t.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 2,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: () => SharePlus.instance.share(
-                              ShareParams(
-                                text:
-                                    'طلب تفعيل $brandName\n'
-                                    'رقم الجهاز: ${s.deviceCode}',
-                              ),
-                            ),
-                            icon: const Icon(Icons.share_outlined),
-                            label: const Text('إرسال الرقم للمطوّر'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _code,
-                    minLines: 2,
-                    maxLines: 5,
-                    textDirection: TextDirection.ltr,
-                    decoration: InputDecoration(
-                      labelText: 'كود التفعيل',
-                      errorText: _error,
-                      errorMaxLines: 3,
-                      suffixIcon: IconButton(
-                        tooltip: 'لصق',
-                        icon: const Icon(Icons.content_paste),
-                        onPressed: _paste,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _activate,
-                    icon: const Icon(Icons.lock_open),
-                    label: const Text('تفعيل'),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'التفعيل والعمل لا يحتاجان إنترنت.',
-                    textAlign: TextAlign.center,
-                    style: t.textTheme.bodySmall,
-                  ),
-                  const DeveloperCredit(),
-                ],
+    final t = context.texts;
+    final device = widget.service.deviceCode;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Shelf(
+          margin: EdgeInsets.zero,
+          divided: false,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('رقم هذا الجهاز', style: t.bodySmall),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: SelectableText(
+                device,
+                textDirection: TextDirection.ltr,
+                style: t.headlineMedium,
               ),
             ),
-          ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () => SharePlus.instance.share(
+                ShareParams(text: '${widget.request}\nرقم الجهاز: $device'),
+              ),
+              child: Text(widget.send),
+            ),
+          ],
         ),
-      ),
+        Shelf(
+          divided: false,
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              controller: _code,
+              minLines: 2,
+              maxLines: 5,
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              decoration: InputDecoration(
+                labelText: 'كود التفعيل',
+                errorText: _error,
+                errorMaxLines: 3,
+                suffixIcon: IconButton(
+                  tooltip: 'لصق',
+                  icon: const Icon(Icons.content_paste),
+                  onPressed: _paste,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            SaveButton(label: 'تفعيل', busy: _busy, onPressed: _activate),
+            const SizedBox(height: 10),
+            Text(
+              'التفعيل والعمل لا يحتاجان إنترنت.',
+              textAlign: TextAlign.center,
+              style: t.bodySmall,
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
 
 String licenseStatusText(LicenseService s) => switch (s.state) {
   LicenseState.none => 'أدخل كود التفعيل الخاص بصيدليتك',
-  LicenseState.grace => 'باقي ${s.daysLeft} يوم لإدخال كود التفعيل',
+  LicenseState.grace =>
+    s.daysLeft == 0
+        ? 'اليوم آخر يوم لإدخال كود التفعيل'
+        : 'باقي ${daysText(s.daysLeft ?? 0)} لإدخال كود التفعيل',
   LicenseState.active =>
     s.license!.expiry == null
         ? 'مفعّل لـ ${s.license!.name}'
-        : 'مفعّل لـ ${s.license!.name} حتى ${s.license!.expiry}',
+        : 'مفعّل لـ ${s.license!.name} حتى ${dateText(s.license!.expiry!)}',
   LicenseState.readOnly =>
     s.revoked
         ? 'الجهاز موقوف من المطوّر. بياناتك محفوظة وتقدر تشوفها'
@@ -164,7 +178,7 @@ class LicenseBanner extends StatelessWidget {
   const LicenseBanner({super.key, required this.service, this.demo = false});
   final LicenseService service;
 
-  /// نسخة العرض: الأيام الباقية فقط، بلا كود تفعيل.
+  /// النسخة التجريبية: الأيام الباقية فقط، بلا فتح شاشة التفعيل.
   final bool demo;
 
   @override
@@ -176,26 +190,22 @@ class LicenseBanner extends StatelessWidget {
           service.state == LicenseState.active &&
           left != null &&
           left <= LicenseService.warnDays;
-      if (service.state == LicenseState.active && !soon) {
+      if (service.state == LicenseState.active &&
+          (demo ? left == null : !soon)) {
         return const SizedBox.shrink();
       }
-      final c = Theme.of(context).colorScheme;
       final stop = service.isReadOnly;
+      final t = tintColors(
+        context,
+        stop
+            ? Tint.bad
+            : demo
+            ? Tint.info
+            : Tint.warn,
+      );
       return Material(
-        color: stop ? c.errorContainer : c.secondaryContainer,
-        child: ListTile(
-          dense: true,
-          leading: Icon(stop ? Icons.lock_outline : Icons.key_outlined),
-          title: Text(
-            demo
-                ? left == 0
-                      ? 'نسخة تجريبية: اليوم آخر يوم'
-                      : 'نسخة تجريبية: الأيام الباقية $left'
-                : soon
-                ? 'ينتهي الاشتراك بعد $left يوم'
-                : licenseStatusText(service),
-          ),
-          trailing: demo ? null : const Icon(Icons.chevron_left),
+        color: t.soft,
+        child: InkWell(
           onTap: demo
               ? null
               : () => Navigator.of(context).push(
@@ -203,6 +213,37 @@ class LicenseBanner extends StatelessWidget {
                     builder: (_) => ActivationScreen(service: service),
                   ),
                 ),
+          child: Padding(
+            padding: pagePadding(context, top: 10, bottom: 10),
+            child: Row(
+              children: [
+                Icon(
+                  stop ? Icons.lock_outline : Icons.key_outlined,
+                  size: 20,
+                  color: t.onSoft,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    demo
+                        ? left == 0
+                              ? 'نسخة تجريبية: اليوم آخر يوم'
+                              : 'نسخة تجريبية: الأيام الباقية $left'
+                        : soon
+                        ? left == 0
+                              ? 'ينتهي الاشتراك اليوم'
+                              : 'ينتهي الاشتراك بعد ${afterWord(daysText(left))}'
+                        : licenseStatusText(service),
+                    style: context.texts.bodyMedium?.copyWith(
+                      color: t.onSoft,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (!demo) Icon(Icons.chevron_right, color: t.onSoft),
+              ],
+            ),
+          ),
         ),
       );
     },

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../core/format.dart';
 import '../core/money.dart';
 import '../core/payment_methods.dart';
 import '../data/db/database.dart';
@@ -184,7 +185,7 @@ Future<Uint8List> receiptToPdf(
               ),
             ),
           pair('فاتورة رقم', d.invoiceNo, style: bold),
-          pair('التاريخ', dateTimeOf(d.createdAt)),
+          pair('التاريخ', dateTimeText(d.createdAt)),
           if (d.cashierName != null) pair('الموظف', d.cashierName!),
           if (d.customerName != null) pair('الزبون', d.customerName!),
           divider(),

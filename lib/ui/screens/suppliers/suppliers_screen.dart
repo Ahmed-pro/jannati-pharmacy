@@ -1,12 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app_services.dart';
-import '../../../core/permissions.dart';
+import '../../../core/money.dart';
+import '../../../core/plural.dart';
 import '../../../data/repo/suppliers_repo.dart';
 import '../../widgets/common.dart';
+import '../../widgets/live.dart';
+import '../../widgets/search_scaffold.dart';
+import '../customers/customers_screen.dart' show PartyBalance;
 import 'supplier_detail_screen.dart';
 import 'supplier_form_screen.dart';
 
+/// الموردون وما لكل واحد.
 class SuppliersScreen extends StatefulWidget {
   const SuppliersScreen({super.key});
 
@@ -15,100 +20,109 @@ class SuppliersScreen extends StatefulWidget {
 }
 
 class _SuppliersScreenState extends State<SuppliersScreen> {
-  final _search = TextEditingController();
+  bool _hidden = false;
 
-  @override
-  void dispose() {
-    _search.dispose();
-    super.dispose();
-  }
+  void _add() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const SupplierFormScreen()));
+
+  void _open(SupplierSummary x) => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => SupplierDetailScreen(supplierId: x.supplier.id),
+    ),
+  );
+
+  Widget _row(SupplierSummary x) => ListTile(
+    title: Text(bidi(x.supplier.name)),
+    subtitle: x.supplier.phone == null
+        ? null
+        : Text(
+            x.supplier.phone!,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.right,
+          ),
+    trailing: x.balance.isZero
+        ? null
+        : PartyBalance(x.balance, owes: 'المستحق له', owed: 'لك عنده'),
+    onTap: () => _open(x),
+  );
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    final ctx = SessionScope.of(context);
-    return Scaffold(
-      floatingActionButton: can(ctx, Permission.managePurchases)
-          ? FloatingActionButton.extended(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SupplierFormScreen()),
-              ),
-              icon: const Icon(Icons.add),
-              label: const Text('مورد جديد'),
-            )
-          : null,
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                hintText: 'ابحث باسم المورد أو الهاتف',
-                prefixIcon: Icon(Icons.search),
-              ),
-            ),
+    return Live<List<SupplierSummary>>(
+      watch: () => s.suppliers.watchAll(includeArchived: true),
+      builder: (context, everyone) {
+        final owed = [
+          for (final x in everyone ?? const <SupplierSummary>[])
+            if (x.balance.isPositive) x.balance,
+        ];
+        return SearchScaffold(
+          title: 'الموردون',
+          strength: Strength(
+            everyone == null
+                ? '—'
+                : owed.fold(const Money.zero(), (a, b) => a + b).format(),
+            label: owed.isEmpty
+                ? 'لا مستحقات عليك'
+                : 'عليك إلى ${afterWord(suppliersText(owed.length))}',
           ),
-          Expanded(
-            child: StreamBuilder<List<SupplierSummary>>(
-              stream: s.suppliers.watchAll(query: _search.text),
-              builder: (context, snap) {
-                final list = snap.data;
-                if (list == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (list.isEmpty) {
-                  return const EmptyState(
-                    icon: Icons.store_outlined,
-                    text: 'لا يوجد موردون',
-                  );
-                }
-                return ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 88),
-                  itemCount: list.length,
-                  separatorBuilder: (_, _) => const Divider(height: 1),
-                  itemBuilder: (_, i) {
-                    final x = list[i];
-                    return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.store)),
-                      title: Text(x.supplier.name),
-                      subtitle: x.supplier.phone == null
-                          ? null
-                          : Text(
-                              x.supplier.phone!,
-                              textDirection: TextDirection.ltr,
-                            ),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          const Text('المستحق', style: TextStyle(fontSize: 12)),
-                          Text(
-                            x.balance.format(),
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: x.balance.isPositive
-                                  ? Theme.of(context).colorScheme.error
-                                  : null,
-                            ),
-                          ),
-                        ],
-                      ),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) =>
-                              SupplierDetailScreen(supplierId: x.supplier.id),
-                        ),
-                      ),
-                    );
-                  },
+          hint: 'ابحث باسم المورد أو الهاتف',
+          floatingActionButton: everyone == null || everyone.isEmpty
+              ? null
+              : FloatingActionButton.extended(
+                  onPressed: _add,
+                  icon: const Icon(Icons.add),
+                  label: const Text('مورد جديد'),
+                ),
+          builder: (context, query) => Live<List<SupplierSummary>>(
+            on: query,
+            watch: () =>
+                s.suppliers.watchAll(query: query, includeArchived: true),
+            builder: (context, all) {
+              if (all == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (all.isEmpty) {
+                return EmptyState(
+                  icon: query.isEmpty ? Icons.store_outlined : Icons.search_off,
+                  text: query.isEmpty
+                      ? 'لا موردين بعد'
+                      : 'لا مورد بهذا الاسم أو الرقم',
+                  hint: query.isEmpty
+                      ? 'أضف من تشتري منه لتسجل فواتيره وما عليك له'
+                      : null,
+                  action: 'مورد جديد',
+                  onAction: _add,
                 );
-              },
-            ),
+              }
+              return ListView(
+                padding: pagePadding(context, top: 12, bottom: 96),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                children: [
+                  Shelf(
+                    margin: EdgeInsets.zero,
+                    children: [
+                      for (final x in all)
+                        if (!x.supplier.archived) _row(x),
+                    ],
+                  ),
+                  HiddenRows(
+                    label: 'الموردون المخفيون',
+                    open: _hidden,
+                    onToggle: () => setState(() => _hidden = !_hidden),
+                    children: [
+                      for (final x in all)
+                        if (x.supplier.archived) _row(x),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

@@ -154,7 +154,7 @@ class ReceiptPrinter {
       method: 'cash',
       lines: [
         ReceiptLine('Test Item', 2, Money(1250), Money(2500)),
-        ReceiptLine('صنف تجريبي', 1, Money(990), Money(990)),
+        ReceiptLine('دواء تجريبي', 1, Money(990), Money(990)),
       ],
       subtotal: Money(3490),
       discount: Money.zero(),

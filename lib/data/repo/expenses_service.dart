@@ -33,7 +33,8 @@ class ExpenseView {
 }
 
 /// المصروفات: كل مصروف سجل ثابت + دفعة مرتبطة به في نفس المعاملة.
-/// التصحيح بقيد عكسي (مصروف عاكس + دفعة عاكسة)، والأصل يبقى.
+/// الحذف بقيد عكسي (مصروف عاكس + دفعة عاكسة)، والتعديل حذف وبديل له في
+/// معاملة واحدة. الأصل يبقى محفوظًا ولا يُحسب في أي يوم.
 class ExpensesService {
   ExpensesService(this.db, {this.clock = const Clock()})
     : audit = AuditLogger(db, clock: clock);
@@ -97,6 +98,55 @@ class ExpensesService {
     required String date,
     required String method,
     String? description,
+  }) => _record(
+    ctx,
+    id: id,
+    categoryId: categoryId,
+    amount: amount,
+    date: date,
+    method: method,
+    description: description,
+    at: clock.nowMs(),
+  );
+
+  /// تعديل مصروف مسجل. يبقى في مكانه ووقته، ويتغيّر ما عُدّل فقط.
+  Future<String> edit(
+    SessionContext ctx,
+    String expenseId, {
+    required String id,
+    required String categoryId,
+    required Money amount,
+    required String date,
+    required String method,
+    String? description,
+  }) => db.transaction(() async {
+    if (await _find(id) != null) return id;
+    final old = await _find(expenseId);
+    await reverse(ctx, expenseId, 'تعديل');
+    return _record(
+      ctx,
+      id: id,
+      categoryId: categoryId,
+      amount: amount,
+      date: date,
+      method: method,
+      description: description,
+      at: old!.createdAt,
+    );
+  });
+
+  Future<Expense?> _find(String id) =>
+      (db.select(db.expenses)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  Future<String> _record(
+    SessionContext ctx, {
+    required String id,
+    required String categoryId,
+    required Money amount,
+    required String date,
+    required String method,
+    required String? description,
+    required int at,
   }) async {
     requirePermission(ctx, Permission.manageExpenses);
     if (!amount.isPositive) throw const BusinessException('أدخل مبلغًا صحيحًا');
@@ -109,22 +159,18 @@ class ExpensesService {
       throw const BusinessException('لا يمكن تسجيل مصروف بتاريخ مستقبلي');
     }
     return db.transaction(() async {
-      final dup = await (db.select(
-        db.expenses,
-      )..where((t) => t.id.equals(id))).getSingleOrNull();
-      if (dup != null) return id;
+      if (await _find(id) != null) return id;
       final cat = await (db.select(
         db.expenseCategories,
       )..where((t) => t.id.equals(categoryId))).getSingleOrNull();
       if (cat == null) throw const BusinessException('اختر تصنيف المصروف');
       if (method == 'cash') await ensureCashAvailable(db, amount);
-      final now = clock.nowMs();
       await db
           .into(db.expenses)
           .insert(
             ExpensesCompanion.insert(
               id: id,
-              createdAt: now,
+              createdAt: at,
               createdBy: ctx.userId,
               deviceId: ctx.deviceId,
               categoryId: categoryId,
@@ -138,7 +184,7 @@ class ExpensesService {
           .insert(
             PaymentsCompanion.insert(
               id: newId(),
-              createdAt: now,
+              createdAt: at,
               createdBy: ctx.userId,
               deviceId: ctx.deviceId,
               direction: 'out',
@@ -148,7 +194,7 @@ class ExpensesService {
               purpose: 'expense',
               sourceTable: const Value('expenses'),
               sourceId: Value(id),
-              confirmedAt: Value(method == 'cash' ? null : now),
+              confirmedAt: Value(method == 'cash' ? null : at),
               note: Value(cat.name),
             ),
           );
@@ -163,18 +209,16 @@ class ExpensesService {
     });
   }
 
-  /// عكس مصروف خاطئ: مصروف عاكس بنفس المبلغ والتاريخ + عكس دفعته.
+  /// حذف مصروف خاطئ: مصروف عاكس بنفس المبلغ والتاريخ + عكس دفعته.
   Future<void> reverse(
     SessionContext ctx,
     String expenseId,
     String reason,
   ) async {
     requirePermission(ctx, Permission.reversePayments);
-    final why = requireText(reason, 'سبب العكس');
+    final why = requireText(reason, 'سبب الحذف');
     await db.transaction(() async {
-      final e = await (db.select(
-        db.expenses,
-      )..where((t) => t.id.equals(expenseId))).getSingleOrNull();
+      final e = await _find(expenseId);
       if (e == null || e.reversesId != null) {
         throw const BusinessException('المصروف غير موجود');
       }
@@ -182,7 +226,7 @@ class ExpensesService {
         db.expenses,
       )..where((t) => t.reversesId.equals(expenseId))).getSingleOrNull();
       if (done != null) {
-        throw const BusinessException('هذا المصروف معكوس مسبقًا');
+        throw const BusinessException('هذا المصروف محذوف مسبقًا');
       }
       final now = clock.nowMs();
       final rid = newId();
@@ -197,7 +241,7 @@ class ExpensesService {
               categoryId: e.categoryId,
               amount: e.amount,
               expenseDate: e.expenseDate,
-              description: Value('عكس: $why'),
+              description: Value('حذف: $why'),
               reversesId: Value(e.id),
             ),
           );

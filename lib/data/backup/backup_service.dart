@@ -63,20 +63,10 @@ class BackupException extends BusinessException {
 /// - الاستعادة لا تلمس القاعدة الحالية قبل نجاح كل الفحوص، وتحفظ نسخة
 ///   من القاعدة الحالية قبل الاستبدال، والاستبدال بخطوة واحدة (rename).
 class BackupService {
-  BackupService({required this.backupsDir, this.allowImport = true});
+  BackupService({required this.backupsDir});
 
   /// مجلد النسخ داخل مساحة التطبيق.
   final Directory backupsDir;
-
-  /// false في النسخة التجريبية: تُصدّر النسخ ولا تُستعاد ولا تُدمج، فلا تُنقل
-  /// بيانات من تجربة إلى تجربة جديدة.
-  final bool allowImport;
-
-  void _checkImport() {
-    if (!allowImport) {
-      throw const BackupException('الاستعادة غير متاحة في النسخة التجريبية');
-    }
-  }
 
   static String _stamp(DateTime d) {
     String two(int x) => x.toString().padLeft(2, '0');
@@ -316,7 +306,6 @@ class BackupService {
     required AppDatabase liveDb,
     required SessionContext ctx,
   }) async {
-    _checkImport();
     final staged = File(
       p.join(Directory.systemTemp.path, 'merge-${newId()}.sqlite'),
     );
@@ -362,7 +351,6 @@ class BackupService {
     required AppDatabase liveDb,
     required File liveFile,
   }) async {
-    _checkImport();
     final staged = File(
       p.join(liveFile.parent.path, 'restore-${newId()}.sqlite'),
     );

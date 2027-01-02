@@ -31,14 +31,50 @@ enum DrugRoute {
       values.where((r) => r.name == name).firstOrNull;
 }
 
+/// ما يُعد بالواحدة وصيغ عدده بعد «خذ»: حبة واحدة، حبتين، 3 حبات، نصف حبة.
+class Counted {
+  const Counted(this.one, this.two, this.few);
+  final String one;
+  final String two;
+  final String few;
+
+  static const tablet = Counted('حبة', 'حبتين', 'حبات');
+  static const drop = Counted('نقطة', 'نقطتين', 'نقاط');
+  static const puff = Counted('بخة', 'بختين', 'بخات');
+
+  String text(double n) => switch (n) {
+    0.5 => 'نصف $one',
+    1 => '$one ${one.endsWith('ة') ? 'واحدة' : 'واحد'}',
+    1.5 => '$one ونصف',
+    2 => two,
+    >= 3 && <= 10 when n == n.roundToDouble() => '${plainNumber(n)} $few',
+    _ => '${plainNumber(n)} $one',
+  };
+
+  /// «حبة أو حبتين»، «3 إلى 5 حبات».
+  String range(double a, double b) => a == b
+      ? text(b)
+      : a == 1 && b == 2
+      ? '$one أو $two'
+      : '${plainNumber(a)} إلى ${text(b)}';
+}
+
 enum DrugForm {
-  tablet('حبوب', DrugRoute.oral, one: 'حبة'),
-  capsule('كبسول', DrugRoute.oral, one: 'كبسولة'),
-  effervescent('فوار', DrugRoute.oral, one: 'حبة فوارة'),
+  tablet('حبوب', DrugRoute.oral, piece: Counted.tablet),
+  capsule(
+    'كبسول',
+    DrugRoute.oral,
+    piece: Counted('كبسولة', 'كبسولتين', 'كبسولات'),
+  ),
+  effervescent(
+    'فوار',
+    DrugRoute.oral,
+    piece: Counted('حبة فوارة', 'حبتين فوارتين', 'حبات فوارة'),
+  ),
   syrup('شراب', DrugRoute.oral),
   suspension('معلّق', DrugRoute.oral),
   oralDrops('نقط بالفم', DrugRoute.oral),
-  sachet('أكياس', DrugRoute.oral, one: 'كيس'),
+  sachet('أكياس', DrugRoute.oral, piece: Counted('كيس', 'كيسين', 'أكياس')),
   injection('حقن', DrugRoute.injection),
   cream('كريم', DrugRoute.skin),
   ointment('مرهم', DrugRoute.skin),
@@ -51,18 +87,22 @@ enum DrugForm {
   nasalSpray('بخاخ أو قطرة أنف', DrugRoute.nose),
   inhaler('بخاخ استنشاق', DrugRoute.inhaled),
   nebules('محلول تبخيرة', DrugRoute.inhaled),
-  suppository('تحاميل', DrugRoute.rectal, one: 'تحميلة'),
+  suppository(
+    'تحاميل',
+    DrugRoute.rectal,
+    piece: Counted('تحميلة', 'تحميلتين', 'تحاميل'),
+  ),
   vaginal('تحاميل أو كريم مهبلي', DrugRoute.vaginal),
   mouthwash('غسول أو جل للفم', DrugRoute.mouth),
   other('شكل آخر', null);
 
-  const DrugForm(this.label, this.route, {this.one});
+  const DrugForm(this.label, this.route, {this.piece});
   final String label;
   final DrugRoute? route;
 
-  /// اسم القطعة الواحدة لما يُعد بالحبة: الجرعة تُقارن بحبة كاملة ولا تُحوّل
-  /// إلى مل. null = ليس بالحبة.
-  final String? one;
+  /// القطعة الواحدة لما يُعد بالحبة: الجرعة تُقارن بحبة كاملة ولا تُحوّل إلى
+  /// مل. null = ليس بالحبة.
+  final Counted? piece;
 
   static DrugForm? of(String? name) =>
       values.where((f) => f.name == name).firstOrNull;
@@ -153,8 +193,8 @@ List<Ingredient> decodeIngredients(String? json) {
   ];
 }
 
-class Strength {
-  const Strength(this.amount, this.unit, this.per);
+class Concentration {
+  const Concentration(this.amount, this.unit, this.per);
   final double amount;
   final String unit;
   final double? per;
@@ -181,7 +221,7 @@ String latinDigits(String s) {
 
 /// يقرأ «500mg» أو «250mg/5ml» أو «400mg + 57mg / 5ml» (المقام الأخير للكل).
 /// null = لم يُفهم؛ لا نخمّن تركيزًا.
-List<Strength>? parseStrengths(String text) {
+List<Concentration>? parseStrengths(String text) {
   var s = latinDigits(text).toLowerCase().replaceAll(' ', '');
   double? sharedPer;
   final per = RegExp(r'/(\d+(?:\.\d+)?)?(?:ml|مل)$').firstMatch(s);
@@ -190,7 +230,7 @@ List<Strength>? parseStrengths(String text) {
     sharedPer = double.parse(per[1] ?? '1');
     s = s.substring(0, per.start);
   }
-  final out = <Strength>[];
+  final out = <Concentration>[];
   for (final p in s.split('+')) {
     final m = RegExp(
       r'^(\d+(?:\.\d+)?)([^\d/]+)(?:/(\d+(?:\.\d+)?)?(?:ml|مل))?$',
@@ -201,7 +241,7 @@ List<Strength>? parseStrengths(String text) {
     final amount = double.parse(m[1]!);
     if (amount <= 0 || own == 0 || sharedPer == 0) return null;
     if (unit == '%' && (own ?? sharedPer) != null) return null;
-    out.add(Strength(amount, unit, own ?? sharedPer));
+    out.add(Concentration(amount, unit, own ?? sharedPer));
   }
   return out;
 }
@@ -223,18 +263,6 @@ String nameKey(String s) => s
 
 // ───────────────────────── المواضيع ─────────────────────────
 
-enum TopicGroup {
-  people('لمن يناسب'),
-  conditions('أمراض مزمنة'),
-  use('طريقة الاستعمال'),
-  content('المكونات'),
-  safety('الأمان'),
-  text('معلومات');
-
-  const TopicGroup(this.label);
-  final String label;
-}
-
 /// كيف تُلوّن القيمة.
 enum Tone { good, warn, bad, neutral }
 
@@ -251,69 +279,24 @@ const _suit = [
   TopicValue('caution', 'بحذر أو بإشراف طبيب', Tone.warn),
   TopicValue('ok', 'مناسب', Tone.good),
 ];
-const _yesNoBad = [
-  TopicValue('yes', 'نعم', Tone.warn),
-  TopicValue('no', 'لا', Tone.good),
-];
 
+/// المواضيع التي يعرضها البرنامج. ما كُتب قبل 2.2 عن غيرها (الكبد، الكلى،
+/// الطعام...) يبقى محفوظًا ولا يُقرأ.
 enum Topic {
-  pregnancy1('الحمل: الأشهر 1–3', TopicGroup.people, _suit),
-  pregnancy2('الحمل: الأشهر 4–6', TopicGroup.people, _suit),
-  pregnancy3('الحمل: الأشهر 7–9', TopicGroup.people, _suit),
-  lactation('الرضاعة', TopicGroup.people, _suit),
-  children('الأطفال', TopicGroup.people, _suit),
-  adults('البالغون', TopicGroup.people, _suit),
-  elderly('كبار السن', TopicGroup.people, _suit),
-  liver('مرضى الكبد', TopicGroup.conditions, _suit),
-  kidney('مرضى الكلى', TopicGroup.conditions, _suit),
-  heart('مرضى القلب', TopicGroup.conditions, _suit),
-  diabetes('مرضى السكري', TopicGroup.conditions, _suit),
-  hypertension('مرضى الضغط', TopicGroup.conditions, _suit),
-  asthma('مرضى الربو', TopicGroup.conditions, _suit),
-  drowsiness('يسبب النعاس', TopicGroup.use, [
-    TopicValue('yes', 'نعم', Tone.warn),
-    TopicValue('maybe', 'ممكن', Tone.warn),
-    TopicValue('no', 'لا', Tone.good),
-  ]),
-  food('الطعام', TopicGroup.use, [
-    TopicValue('empty', 'على معدة فارغة', Tone.neutral),
-    TopicValue('before', 'قبل الطعام', Tone.neutral),
-    TopicValue('with', 'مع الطعام', Tone.neutral),
-    TopicValue('after', 'بعد الطعام', Tone.neutral),
-    TopicValue('any', 'مع الطعام أو بدونه', Tone.neutral),
-  ], ranked: false),
-  prescription('يحتاج وصفة طبية', TopicGroup.use, _yesNoBad, product: true),
-  fridge('يحتاج تبريد', TopicGroup.use, _yesNoBad, product: true),
-  sugar('يحتوي على سكر', TopicGroup.content, _yesNoBad, product: true),
-  lactose('يحتوي على لاكتوز', TopicGroup.content, _yesNoBad, product: true),
-  sodium('يحتوي على صوديوم', TopicGroup.content, _yesNoBad, product: true),
-  highRisk('دواء عالي الخطورة', TopicGroup.safety, [
-    TopicValue('yes', 'نعم', Tone.bad),
-    TopicValue('no', 'لا', Tone.good),
-  ]),
-  lookAlike('تشابه بالاسم أو العبوة', TopicGroup.safety, null, product: true),
-  contraindications('موانع الاستعمال', TopicGroup.text, null),
-  sideEffects('الأعراض الجانبية', TopicGroup.text, null),
-  allergy('الحساسية', TopicGroup.text, null);
+  pregnancy1('الحمل: الأشهر 1–3', _suit),
+  pregnancy2('الحمل: الأشهر 4–6', _suit),
+  pregnancy3('الحمل: الأشهر 7–9', _suit),
+  lactation('الرضاعة', _suit),
+  infants('الرضّع (أقل من سنتين)', _suit),
+  children('الأطفال', _suit),
+  elderly('كبار السن', _suit),
+  sideEffects('الأعراض الجانبية', null);
 
-  const Topic(
-    this.label,
-    this.group,
-    this.values_, {
-    this.product = false,
-    this.ranked = true,
-  });
+  const Topic(this.label, this.values_);
   final String label;
-  final TopicGroup group;
 
   /// القيم من الأشد إلى الأخف، أو null لموضوع نصه حر.
   final List<TopicValue>? values_;
-
-  /// يختلف بين الشركات لنفس المادة، فيُكتب على الدواء نفسه لا على المادة.
-  final bool product;
-
-  /// قيمة دواء فيه أكثر من مادة هي الأشد بينها.
-  final bool ranked;
 
   bool get isText => values_ == null;
   TopicValue? value(String? code) =>
@@ -321,6 +304,75 @@ enum Topic {
 
   static Topic? of(String? name) =>
       values.where((t) => t.name == name).firstOrNull;
+}
+
+/// من يُسأل عنه عند البيع، ومواضيع ملاءمته.
+enum Patient {
+  pregnant('الحامل', [Topic.pregnancy1, Topic.pregnancy2, Topic.pregnancy3]),
+  nursing('المرضع', [Topic.lactation]),
+  infant('الرضيع', [Topic.infants], hint: 'أقل من سنتين'),
+  child('الطفل', [Topic.children], hint: 'من سنتين إلى 12 سنة'),
+  elderly('كبير السن', [Topic.elderly], hint: '65 سنة فأكثر');
+
+  const Patient(this.label, this.topics, {this.hint});
+  final String label;
+  final List<Topic> topics;
+  final String? hint;
+}
+
+/// قيم الملاءمة بالترتيب الذي تُختار به، باسم قصير.
+const suitLabels = {'ok': 'مناسب', 'caution': 'بحذر', 'avoid': 'غير مناسب'};
+
+/// أعراض جانبية شائعة تُختار بضغطة. غيرها يُكتب.
+const commonSideEffects = [
+  'نعاس',
+  'دوخة',
+  'صداع',
+  'غثيان',
+  'قيء',
+  'إسهال',
+  'إمساك',
+  'ألم معدة',
+  'حرقة معدة',
+  'غازات وانتفاخ',
+  'جفاف الفم',
+  'قلة شهية',
+  'تعب',
+  'أرق',
+  'عصبية',
+  'خفقان',
+  'تعرّق',
+  'طفح جلدي',
+  'حكة',
+  'حساسية للشمس',
+];
+
+/// نص الأعراض كما حُفظ («غثيان، وقيء») ← كل عرض لحاله.
+List<String> splitSideEffects(String? text) => [
+  for (final p in (text ?? '').split(RegExp('[،,\n]')))
+    if (p.trim().isNotEmpty) _sideEffect(p.trim()),
+];
+
+/// واو العطف ليست من الاسم، واسم كُتب بصيغة أخرى يُعرف باسمه في القائمة.
+String _sideEffect(String s) {
+  const same = {
+    'تقيؤ': 'قيء',
+    'دوار': 'دوخة',
+    'فقدان الشهية': 'قلة شهية',
+    'ألم بالمعدة': 'ألم معدة',
+    'ألم في المعدة': 'ألم معدة',
+    'حرقة': 'حرقة معدة',
+    'حموضة': 'حرقة معدة',
+    'خفقان القلب': 'خفقان',
+    'طفح': 'طفح جلدي',
+    'غازات': 'غازات وانتفاخ',
+    'انتفاخ': 'غازات وانتفاخ',
+    'قلة نوم': 'أرق',
+    'إرهاق': 'تعب',
+  };
+  // «وهن» و«وذمة» و«وخز» و«وجع» و«ورم»: الواو من الكلمة نفسها.
+  final bare = s.replaceFirst(RegExp(r'^و(?!هن|ذم|خز|جع|رم)'), '');
+  return commonSideEffects.contains(bare) ? bare : same[bare] ?? bare;
 }
 
 // ───────────────────────── التداخلات ─────────────────────────

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../core/format.dart';
 import '../data/reports/report.dart';
 import 'pdf_fonts.dart';
 import 'receipt.dart' show textDirectionFor;
@@ -28,9 +29,8 @@ Future<Uint8List> reportToPdf(
     title: '${report.title} - ${report.subtitle}',
     creator: 'PharmaFlow',
   );
-  final generated =
-      '${report.generatedAt.year}-${_two(report.generatedAt.month)}-${_two(report.generatedAt.day)} '
-      '${_two(report.generatedAt.hour)}:${_two(report.generatedAt.minute)}';
+  final generated = dateTimeText(report.generatedAt.millisecondsSinceEpoch);
+  final subtitle = friendlyDates(report.subtitle);
 
   doc.addPage(
     pw.MultiPage(
@@ -48,7 +48,7 @@ Future<Uint8List> reportToPdf(
           : pw.Container(
               padding: const pw.EdgeInsets.only(bottom: 6),
               child: pw.Text(
-                '${report.title} • ${report.subtitle}',
+                '${report.title}، $subtitle',
                 style: const pw.TextStyle(color: _muted, fontSize: 8),
               ),
             ),
@@ -56,7 +56,7 @@ Future<Uint8List> reportToPdf(
         alignment: pw.Alignment.center,
         padding: const pw.EdgeInsets.only(top: 6),
         child: pw.Text(
-          'صفحة ${ctx.pageNumber} من ${ctx.pagesCount}  •  أُنشئ في $generated',
+          'صفحة ${ctx.pageNumber} من ${ctx.pagesCount}، أُنشئ في $generated',
           style: const pw.TextStyle(color: _muted, fontSize: 8),
         ),
       ),
@@ -87,13 +87,13 @@ Future<Uint8List> reportToPdf(
                   ),
                   pw.SizedBox(height: 2),
                   pw.Text(
-                    report.subtitle,
+                    subtitle,
                     style: const pw.TextStyle(fontSize: 11, color: _muted),
                   ),
                 ],
               ),
             ),
-            if (logo != null) pw.Image(pw.MemoryImage(logo), height: 60),
+            if (logo != null) pw.Image(pw.MemoryImage(logo), height: 46),
           ],
         ),
         pw.SizedBox(height: 12),
@@ -115,8 +115,6 @@ Future<Uint8List> reportToPdf(
   );
   return doc.save();
 }
-
-String _two(int n) => n.toString().padLeft(2, '0');
 
 pw.Widget _summary(List<ReportLine> lines) {
   return pw.Container(
@@ -166,7 +164,7 @@ List<pw.Widget> _table(ReportTable t) {
       pw.Padding(
         padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 3),
         child: pw.Text(
-          text,
+          friendlyDates(text),
           textAlign: c.numeric ? pw.TextAlign.center : pw.TextAlign.right,
           // إشارة الناقص تبقى قبل الرقم.
           textDirection: text.startsWith('-')

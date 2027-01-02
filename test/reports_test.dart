@@ -216,14 +216,14 @@ void main() {
   test('الفترات: يوم وشهر ومخصص', () {
     final d = ReportPeriod.day('2026-03-15');
     expect(d.isSingleDay, isTrue);
-    expect(d.label, '2026-03-15');
+    expect(d.label, 'الأحد 15/3/2026');
     final mo = ReportPeriod.month('2026-02-10');
     expect(mo.fromDate, '2026-02-01');
     expect(mo.toDate, '2026-02-28');
-    expect(mo.label, 'شهر 2026-02');
+    expect(mo.label, 'شباط 2026');
     final c = ReportPeriod.days('2026-01-01', '2026-03-31');
     expect(c.dayCount, 90);
-    expect(c.label, 'من 2026-01-01 إلى 2026-03-31');
+    expect(c.label, 'من 1/1/2026 إلى 31/3/2026');
   });
 
   test('كل التقارير تُبنى من البيانات التجريبية وتُصدّر PDF عربي', () async {
@@ -260,7 +260,7 @@ void main() {
         r,
         fonts,
         pharmacyName: 'صيدلية جنتي',
-        logo: File('assets/brand/jannati_emblem.png').readAsBytesSync(),
+        logo: File('assets/brand/janaty_logo.png').readAsBytesSync(),
       );
       expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
       File('${out.path}/${kind.name}.pdf').writeAsBytesSync(pdf);

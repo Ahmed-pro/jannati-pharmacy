@@ -23,20 +23,38 @@ extension MedicineComposition on Medicine {
 
 /// خاصية دواء بعد جمع معلومات مواده.
 class TopicAnswer {
-  const TopicAnswer(this.topic, this.records, this.missing, this.value);
+  const TopicAnswer(
+    this.topic,
+    this.records,
+    this.missing,
+    this.value, {
+    this.byDose = false,
+  });
   final Topic topic;
 
-  /// المعلومات المعتمدة التي جاءت منها.
+  /// المعلومات التي جاءت منها.
   final List<MedicalRecord> records;
 
-  /// مواد في الدواء بلا معلومة معتمدة عن هذا الموضوع.
+  /// مواد في الدواء بلا معلومة عن هذا الموضوع.
   final List<String> missing;
 
   /// القيمة المعروضة، أو null = غير معروف. «مناسب» لا تُعطى إلا إن عُرفت لكل
   /// مواد الدواء.
   final TopicValue? value;
 
-  bool get known => topic.isText ? records.isNotEmpty : value != null;
+  /// لا قيمة له وحده، لكن له جرعات مكتوبة: يُقال «حسب الجرعة».
+  final bool byDose;
+
+  bool get known =>
+      byDose || (topic.isText ? records.isNotEmpty : value != null);
+}
+
+/// جرعة تنطبق على دواء، والمعلومة التي جاءت منها. عمر [rule] قد يكون أضيق من
+/// المكتوب في المعلومة إن كان للدواء جرعته الخاصة لبعض الأعمار.
+class DoseLine {
+  const DoseLine(this.record, this.rule);
+  final MedicalRecord record;
+  final DoseRule rule;
 }
 
 class InteractionHit {
@@ -133,7 +151,6 @@ class MedicalIndex {
         if (r.kind == 'fact' && r.topic == t.name) r,
     ];
     if (own.isNotEmpty) return TopicAnswer(t, own, const [], _worst(t, own));
-    if (t.product) return TopicAnswer(t, const [], const [], null);
     final records = <MedicalRecord>[];
     final missing = <String>[];
     final ingredients = m.ingredientList;
@@ -147,7 +164,39 @@ class MedicalIndex {
     if (missing.isNotEmpty && value != null && value.tone == Tone.good) {
       value = null;
     }
-    return TopicAnswer(t, records, missing, value);
+    return records.isEmpty
+        ? _fromDoses(m, t) ?? TopicAnswer(t, const [], missing, null)
+        : TopicAnswer(t, records, missing, value);
+  }
+
+  /// الرضيع والطفل بلا معلومة خاصة: قواعد الجرعات تقول «ممنوع» أو «بإشراف
+  /// طبيب» لكل هذا العمر، أو فيها جرعة لبعضه.
+  TopicAnswer? _fromDoses(Medicine m, Topic t) {
+    final (from, to) = switch (t) {
+      Topic.infants => (0.0, AgeUnit.year.days * 2),
+      Topic.children => (AgeUnit.year.days * 2, AgeUnit.year.days * 12),
+      _ => (0.0, 0.0),
+    };
+    if (to == 0) return null;
+    final lines = [
+      for (final l in doses(m).lines)
+        if (l.rule.touchesAge(from, to)) l,
+    ];
+    if (lines.isEmpty) return null;
+    for (final (verdict, code) in const [
+      (DoseVerdict.forbidden, 'avoid'),
+      (DoseVerdict.doctor, 'caution'),
+    ]) {
+      for (final DoseLine(:record, :rule) in lines) {
+        if (rule.verdict == verdict &&
+            !rule.needsWeight &&
+            rule.indication == null &&
+            rule.coversAge(from, to)) {
+          return TopicAnswer(t, [record], const [], t.value(code));
+        }
+      }
+    }
+    return TopicAnswer(t, const [], const [], null, byDose: true);
   }
 
   static TopicValue? _worst(Topic t, List<MedicalRecord> records) {
@@ -155,10 +204,17 @@ class MedicalIndex {
     final values = [for (final r in records) t.value(r.value)];
     // قيمة من إصدار أحدث: لا نحكم بدونها.
     if (values.contains(null)) return null;
-    if (!t.ranked) {
-      return values.toSet().length == 1 ? values.first : null;
-    }
     return t.values_!.firstWhere(values.contains);
+  }
+
+  /// ما يجمع الدواء مع غيره: مادته الوحيدة وطريقة استعماله، وما يُكتب عليها
+  /// يظهر على كل أدويتها. null = ما يخصه يُكتب عليه وحده.
+  String? shareKey(Medicine m) {
+    final i = m.ingredientList;
+    final route = m.drugForm?.route;
+    return i.length != 1 || route == null
+        ? null
+        : '${_canon(i.single.substanceId)}|${route.name}';
   }
 
   /// الدواء يطابق كل الخصائص المطلوبة. غير المعروف لا يطابق.
@@ -232,32 +288,6 @@ class MedicalIndex {
             ),
           );
         }
-      }
-    }
-    for (final m in meds) {
-      for (final (t, text) in const [
-        (Topic.highRisk, 'دواء عالي الخطورة'),
-        (Topic.prescription, 'يحتاج وصفة طبية'),
-      ]) {
-        final a = topic(m, t);
-        if (a.value?.code == 'yes') {
-          out.add(
-            CartAlert(
-              '$text: ${m.tradeName}',
-              a.records.map((r) => r.detail).nonNulls.join('\n'),
-              a.value!.tone,
-            ),
-          );
-        }
-      }
-      for (final r in topic(m, Topic.lookAlike).records) {
-        out.add(
-          CartAlert(
-            'تأكد من الاسم والعلبة: ${m.tradeName}',
-            r.detail,
-            Tone.warn,
-          ),
-        );
       }
     }
     int rank(CartAlert a) =>
@@ -335,51 +365,84 @@ class MedicalIndex {
     return row.last <= limit;
   }
 
-  // ───────────────────────── جرعات الأطفال ─────────────────────────
+  // ───────────────────────── الجرعات ─────────────────────────
 
-  /// قواعد هذا الدواء: المكتوبة عليه نفسه، وإلا قواعد مادته لنفس طريقة
-  /// الاستعمال. دواء بأكثر من مادة لا يأخذ قاعدة مادة واحدة منه.
-  ({List<MedicalRecord> records, String? why}) doseRecords(Medicine m) {
-    final own = [
-      for (final r in _of('medicine', m.id))
-        if (r.kind == 'dose') r,
-    ];
-    if (own.isNotEmpty) return (records: own, why: null);
+  /// جرعات هذا الدواء: المكتوبة عليه نفسه، ومعها جرعات مادته لنفس طريقة
+  /// الاستعمال للأعمار التي لم تُكتب عليه. دواء بأكثر من مادة لا يأخذ جرعة مادة
+  /// واحدة منه. [why] لماذا لا توجد جرعات.
+  ({List<DoseLine> lines, String? why}) doses(Medicine m) {
     final ingredients = m.ingredientList;
-    if (ingredients.isEmpty) {
-      return (
-        records: const [],
-        why: 'المادة الفعالة لهذا الدواء غير مكتوبة في بطاقته.',
-      );
-    }
-    if (ingredients.length > 1) {
-      return (
-        records: const [],
-        why:
-            'فيه أكثر من مادة فعالة، فجرعته تُكتب عليه هو من نشرته ولم '
-            'تُكتب بعد.',
-      );
-    }
     final route = m.drugForm?.route;
-    if (route == null) {
-      return (records: const [], why: 'شكل الدواء غير مكتوب في بطاقته.');
-    }
-    final found = [
-      for (final r in _of('substance', ingredients.single.substanceId))
+    final own = ownDoses(m);
+    final mine = [for (final r in own) r.doseRule];
+    final lines = [
+      for (final r in own) DoseLine(r, r.doseRule),
+      for (final r in sharedDoses(m))
+        for (final x in leftOf(r.doseRule, mine)) DoseLine(r, x),
+    ]..sort((a, b) => byAge(a.rule, b.rule));
+    return (
+      lines: lines,
+      why: lines.isNotEmpty
+          ? null
+          : ingredients.isEmpty
+          ? 'المادة الفعالة لهذا الدواء غير مكتوبة في بطاقته.'
+          : ingredients.length > 1
+          ? 'فيه أكثر من مادة فعالة، فجرعته تُكتب عليه هو من نشرته ولم '
+                'تُكتب بعد.'
+          : route == null
+          ? 'شكل الدواء غير مكتوب في بطاقته.'
+          : 'لا توجد جرعة موثقة ومعتمدة لهذا الدواء.',
+    );
+  }
+
+  List<MedicalRecord> ownDoses(Medicine m) => [
+    for (final r in _of('medicine', m.id))
+      if (r.kind == 'dose') r,
+  ];
+
+  /// جرعات مادته الوحيدة لنفس طريقة الاستعمال.
+  List<MedicalRecord> sharedDoses(Medicine m) {
+    final made = m.ingredientList;
+    final route = m.drugForm?.route;
+    if (made.length != 1 || route == null) return const [];
+    return [
+      for (final r in _of('substance', made.single.substanceId))
         if (r.kind == 'dose' && r.route == route.name) r,
     ];
-    return (
-      records: found,
-      why: found.isEmpty
-          ? 'لا توجد جرعة أطفال موثقة ومعتمدة لهذا الدواء.'
-          : null,
-    );
+  }
+
+  /// ما يبقى من جرعة المادة بعد جرعات الدواء الخاصة [own]: يحل الخاص محلها
+  /// لنفس العمر والحالة. إلا أن جرعة بالعمر وحده لا تلغي جرعة حسب الوزن: الوزن
+  /// هو المعتمد.
+  static List<DoseRule> leftOf(DoseRule shared, List<DoseRule> own) {
+    var left = [shared];
+    for (final o in own) {
+      final same =
+          o.indication == null ||
+          nameKey(o.indication!) == nameKey(shared.indication ?? '');
+      if (!same || (!o.needsWeight && shared.needsWeight)) continue;
+      left = [for (final x in left) ...x.outsideAge(o.ageFrom, o.ageTo)];
+    }
+    return left;
+  }
+
+  /// من الأصغر عمرًا ثم الأخف وزنًا.
+  static int byAge(DoseRule a, DoseRule b) {
+    for (final (x, y) in [
+      (a.ageFrom?.days, b.ageFrom?.days),
+      (a.weightFrom, b.weightFrom),
+      (a.ageTo?.days ?? double.infinity, b.ageTo?.days ?? double.infinity),
+    ]) {
+      final c = (x ?? 0).compareTo(y ?? 0);
+      if (c != 0) return c;
+    }
+    return 0;
   }
 
   DoseAnswer childDoseOf(Medicine m, Age age, double? weightKg) {
     final i = m.ingredientList;
     return childDose(
-      [for (final r in doseRecords(m).records) r.doseRule],
+      [for (final l in doses(m).lines) l.rule],
       age: age,
       weightKg: weightKg,
       ingredient: i.length == 1 ? i.single : null,

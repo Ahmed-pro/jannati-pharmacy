@@ -1,87 +1,40 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/demo_build.dart';
-import '../theme.dart';
 
-/// اسم الصيدلية الظاهر في التطبيق.
-const brandName = isDemoBuild ? 'صيدليتي' : 'صيدلية جنتي';
+/// اسم البرنامج، في شاشاته وتحت أيقونته.
+const brandName = 'تطبيق جنتي';
+
+/// اسم الصيدلية على الفاتورة والتقارير، حتى يُكتب غيره في الإعدادات.
+const defaultPharmacyName = isDemoBuild ? 'صيدليتي' : 'صيدلية جنتي';
 
 /// رقم النسخة الظاهر تحت اسم المبرمج، كما في pubspec.yaml (يطابقه اختبار).
-const appVersion = '2.1.1';
+const appVersion = '2.2.1';
 
-/// رمز الشعار بلا كتابة، للأحجام الصغيرة والتقارير.
-const brandEmblemAsset = 'assets/brand/jannati_emblem.png';
+/// الشعار كاملًا بألوانه، على التقارير المطبوعة.
+const brandLogoAsset = 'assets/brand/janaty_logo.png';
 
-/// الشعار الكامل مع اسم Janati Pharmacy.
-const brandLogoAsset = 'assets/brand/jannati_logo.png';
-
-/// شعار «جنتي» على بطاقة بيضاء، ليبقى بألوانه الأصلية في الوضعين
-/// الفاتح والليلي وفوق التدرج الأزرق.
+/// شعار «جنتي» صغيرًا، وللوضع الليلي نسخة بألوان أفتح. صوره من
+/// tool/brand_assets.py.
 class BrandLogo extends StatelessWidget {
-  const BrandLogo({super.key, this.size = 96, this.full = false});
-  final double size;
+  /// الكلمة وحدها، لرأس الرئيسية.
+  const BrandLogo.word({super.key, required this.width}) : _file = 'word';
 
-  /// الشعار الكامل مع الاسم، أو الرمز فقط.
-  final bool full;
+  /// الشعار كاملًا مع JANATY، لصفحات ما قبل الدخول.
+  const BrandLogo.full({super.key, required this.width}) : _file = 'logo';
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * 0.06),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(size * (full ? 0.16 : 0.26)),
-        boxShadow: [
-          BoxShadow(
-            color: brandNavy.withValues(alpha: 0.16),
-            blurRadius: size * 0.12,
-            offset: Offset(0, size * 0.04),
-          ),
-        ],
-      ),
-      child: Image.asset(
-        // نسخة العرض بلا اسم صيدلية حقيقية.
-        full && !isDemoBuild ? brandLogoAsset : brandEmblemAsset,
-        filterQuality: FilterQuality.medium,
-        semanticLabel: 'شعار $brandName',
-      ),
-    );
-  }
-}
-
-/// الشعار الكامل مع اسم الصيدلية تحته.
-class BrandHeader extends StatelessWidget {
-  const BrandHeader({super.key, this.size = 168, this.subtitle});
-  final double size;
-  final String? subtitle;
+  final double width;
+  final String _file;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        BrandLogo(size: size, full: true),
-        const SizedBox(height: 16),
-        Text(
-          brandName,
-          textAlign: TextAlign.center,
-          style: t.textTheme.headlineSmall?.copyWith(
-            fontWeight: FontWeight.bold,
-            color: t.colorScheme.primary,
-          ),
-        ),
-        if (subtitle != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            subtitle!,
-            textAlign: TextAlign.center,
-            style: t.textTheme.titleMedium,
-          ),
-        ],
-      ],
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Image.asset(
+      'assets/brand/janaty_$_file${dark ? '_dark' : ''}.png',
+      width: width,
+      height: width * 564 / 1657,
+      filterQuality: FilterQuality.medium,
+      semanticLabel: brandName,
     );
   }
 }

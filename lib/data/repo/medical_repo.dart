@@ -133,35 +133,8 @@ class MedicalRepo {
 
   // ───────────────────────── المعلومات ─────────────────────────
 
-  Selectable<MedicalRecord> _records(MedicalSubject s) =>
-      db.select(db.medicalInfo)
-        ..where(
-          (t) =>
-              t.archived.equals(false) &
-              (t.subjectId.equals(s.id) & t.subjectType.equals(s.type) |
-                  t.otherId.equals(s.id)),
-        )
-        ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
-
-  Stream<List<MedicalRecord>> watchSubject(MedicalSubject s) =>
-      _records(s).watch();
-
   Future<List<MedicalRecord>> all() =>
       (db.select(db.medicalInfo)..where((t) => t.archived.equals(false))).get();
-
-  Stream<List<MedicalRecord>> watchPending() =>
-      (db.select(db.medicalInfo)
-            ..where(
-              (t) =>
-                  t.archived.equals(false) &
-                  (t.approvedRev.isNull() |
-                      t.approvedRev.equalsExp(t.rev).not()),
-            )
-            ..orderBy([
-              (t) => OrderingTerm.asc(t.subjectId),
-              (t) => OrderingTerm.asc(t.createdAt),
-            ]))
-          .watch();
 
   void _requireEdit(SessionContext ctx) {
     // من يدير الأصناف يكتب مادتها الفعالة؛ المعلومات نفسها لها صلاحيتها.
@@ -183,11 +156,6 @@ class MedicalRepo {
       requireText(i.detail, topic.label);
     } else if (topic.value(i.value) == null) {
       throw BusinessException('اختر قيمة «${topic.label}»');
-    }
-    if (topic.product && !subject.isMedicine) {
-      throw BusinessException(
-        '«${topic.label}» يختلف بين الشركات، فيُكتب على الدواء نفسه',
-      );
     }
     return _save(
       ctx,
@@ -432,19 +400,6 @@ class MedicalRepo {
           details: {'pharmacist': name, 'rev': r.rev + 1},
         );
       }
-    });
-  }
-
-  /// يسحب الاعتماد فتختفي المعلومة عن الموظفين وتبقى مسودة.
-  Future<void> withdraw(SessionContext ctx, MedicalRecord r) async {
-    requirePermission(ctx, Permission.approveMedical);
-    await db.transaction(() async {
-      await _write(
-        ctx,
-        r,
-        const MedicalInfoCompanion(approvedRev: Value(null)),
-      );
-      await _log(ctx, 'medical_withdraw', r.id);
     });
   }
 

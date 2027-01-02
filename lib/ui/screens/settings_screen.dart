@@ -1,17 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../theme.dart';
-
 import '../../app_services.dart';
 import '../../auth/auth_service.dart';
+import '../../core/permissions.dart';
 import '../../core/sfx.dart';
 import '../../data/db/database.dart';
 import '../../data/demo/demo_data.dart';
-import '../../core/permissions.dart';
 import '../../data/integrity.dart';
 import '../../data/repo/price_tiers.dart';
+import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
+import '../widgets/demo_stop.dart';
+import '../widgets/live.dart';
 import 'activation_screen.dart';
 import 'backup_screen.dart';
 import 'cloud_link_screen.dart';
@@ -19,41 +20,28 @@ import 'printer_settings_screen.dart';
 import 'sync_queue_screen.dart';
 import 'users_screen.dart';
 
+/// إعدادات الصيدلية وهذا الجهاز.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.user});
 
   final AppUser user;
 
-  Future<void> _confirmSignOut(BuildContext context) async {
+  Future<void> _signOut(BuildContext context) async {
     final s = AppScope.of(context);
     final pending = (await s.watchSyncCounts().first).pending;
     if (!context.mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تسجيل الخروج'),
-        content: Text(
-          s.isLocal
-              ? 'بياناتك محفوظة على هذا الجهاز، وتدخل مرة أخرى بكلمة المرور.'
-              : pending > 0
-              ? 'يوجد $pending عملية لم تُرفع بعد. ستبقى محفوظة على هذا الجهاز '
-                    'وتُرفع عند الدخول مجددًا. تسجيل الدخول مرة أخرى يحتاج إنترنت.'
-              : 'تسجيل الدخول مرة أخرى يحتاج إنترنت. هل تريد المتابعة؟',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('خروج'),
-          ),
-        ],
-      ),
+    final ok = await confirmDialog(
+      context,
+      title: 'تسجيل الخروج',
+      message: s.isLocal
+          ? 'بياناتك محفوظة على هذا الجهاز، وتدخل مرة أخرى بكلمة المرور.'
+          : pending > 0
+          ? 'عمليات لم تُرفع بعد: $pending. تبقى محفوظة على هذا الجهاز وتُرفع '
+                'عند الدخول من جديد. الدخول مرة أخرى يحتاج إنترنت.'
+          : 'الدخول مرة أخرى يحتاج إنترنت.',
+      confirm: 'خروج',
     );
-    if (ok == true) await s.auth.signOut();
+    if (ok) await s.auth.signOut();
   }
 
   Future<void> _loadDemo(BuildContext context) async {
@@ -63,15 +51,14 @@ class SettingsScreen extends StatelessWidget {
       context,
       title: 'تحميل بيانات تجريبية',
       message:
-          'هذه بيانات للتجربة فقط، وتُسجَّل كأنها عمليات حقيقية '
-          '(مشتريات ومبيعات ودفعات). لحذفها لاحقًا استعمل «مسح كل البيانات» '
-          'من هذه الصفحة. هل تريد المتابعة؟',
+          'مشتريات ومبيعات ودفعات للتجربة، تُسجَّل كأنها حقيقية. لحذفها لاحقًا '
+          'استعمل «مسح كل البيانات» من هذه الصفحة.',
       confirm: 'تحميل',
     );
     if (!ok || !context.mounted) return;
     final done = await runGuarded(context, () => loadDemoData(s.db, ctx));
     if (done && context.mounted) {
-      showSuccess(context, 'تم تحميل البيانات التجريبية');
+      showSuccess(context, 'حُمّلت البيانات التجريبية');
     }
   }
 
@@ -102,9 +89,7 @@ class SettingsScreen extends StatelessWidget {
     );
     if (typed == null || !context.mounted) return;
     if (typed.trim() != _clearWord) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لم تُكتب الكلمة صحيحة، ولم يُمسح شيء')),
-      );
+      showNote(context, 'لم تُكتب الكلمة صحيحة، ولم يُمسح شيء');
       return;
     }
     final done = await runGuarded(
@@ -117,245 +102,193 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Column(
+    final ctx = SessionScope.of(context);
+    final owner = user.role == 'owner';
+    final alone = s.isLocal && s.syncRunner == null;
+    Widget link(IconData icon, String title, Widget page, {String? subtitle}) =>
+        ListTile(
+          leading: Icon(icon),
+          title: Text(title),
+          subtitle: subtitle == null ? null : Text(subtitle),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () =>
+              Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => page)),
+        );
+    return Scaffold(
+      appBar: const BoxBar(title: 'الإعدادات'),
+      body: ListView(
+        padding: pagePadding(context, top: 14),
+        children: [
+          Shelf(
+            margin: EdgeInsets.zero,
             children: [
               ListTile(
                 leading: const Icon(Icons.person_outline),
-                title: Text(user.displayName.isEmpty ? '—' : user.displayName),
-                subtitle: Text(user.email, textDirection: TextDirection.ltr),
-                trailing: Chip(label: Text(user.roleLabel)),
-              ),
-              FutureBuilder<String>(
-                future: s.db.deviceId(),
-                builder: (context, snap) => ListTile(
-                  leading: const Icon(Icons.phone_android),
-                  title: const Text('معرّف هذا الجهاز'),
-                  subtitle: SelectableText(
-                    snap.data ?? '…',
-                    textDirection: TextDirection.ltr,
-                  ),
+                title: Text(
+                  user.displayName.isEmpty ? user.email : user.displayName,
                 ),
+                subtitle: user.displayName.isEmpty
+                    ? null
+                    : Text(bidi(user.email)),
+                trailing: Tag(user.roleLabel, tint: Tint.info),
               ),
             ],
           ),
-        ),
-        if (s.license case final l? when !s.isDemo) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListenableBuilder(
-              listenable: l,
-              builder: (context, _) => ListTile(
-                leading: const Icon(Icons.key_outlined),
-                title: const Text('تفعيل التطبيق'),
-                subtitle: Text(licenseStatusText(l)),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ActivationScreen(service: l),
+          Shelf(
+            title: 'الصيدلية',
+            children: [
+              if (s.isLocal && owner)
+                link(
+                  Icons.manage_accounts_outlined,
+                  'المستخدمون والصلاحيات',
+                  const UsersScreen(),
+                  subtitle: 'من يدخل البرنامج، وما يُسمح له به',
+                ),
+              if (can(ctx, Permission.printerSettings))
+                link(
+                  Icons.print_outlined,
+                  'الطباعة وبيانات الفاتورة',
+                  const PrinterSettingsScreen(),
+                  subtitle: 'اسم الصيدلية وهاتفها، والطابعة',
+                ),
+              if (can(ctx, Permission.manageInventory))
+                const _PricePolicyTile(),
+              if (s.license case final l? when !s.isDemo)
+                ListenableBuilder(
+                  listenable: l,
+                  builder: (context, _) => link(
+                    Icons.key_outlined,
+                    'تفعيل التطبيق',
+                    ActivationScreen(service: l),
+                    subtitle: licenseStatusText(l),
                   ),
                 ),
-              ),
-            ),
+            ],
           ),
-        ],
-        if (s.isLocal && user.role == 'owner') ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.manage_accounts_outlined),
-              title: const Text('المستخدمون والصلاحيات'),
-              subtitle: const Text('إضافة موظفين وتحديد ما يسمح لكل واحد'),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute(builder: (_) => const UsersScreen())),
-            ),
-          ),
-        ],
-        if (s.cloud case final cloud? when user.role == 'owner') ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.devices_outlined),
-              title: const Text('ربط الأجهزة'),
-              subtitle: Text(
-                !cloud.isLinked
-                    ? 'ليرى كل جهاز بيع ومخزون الأجهزة الأخرى'
-                    : cloud.needsSignIn
-                    ? 'انتهى الربط. افتحها لتعيد الربط'
-                    : 'هذا الجهاز مربوط',
-              ),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => const CloudLinkScreen(),
+          Shelf(
+            title: 'البيانات والأجهزة',
+            children: [
+              if (s.isDemo)
+                ListTile(
+                  leading: const Icon(Icons.backup_outlined),
+                  title: const Text('النسخ الاحتياطي'),
+                  subtitle: const Text('موقوف في النسخة التجريبية'),
+                  trailing: const Icon(Icons.lock_outline),
+                  onTap: () => stoppedInDemo(context, 'النسخ الاحتياطي'),
+                )
+              else if (s.backups != null && can(ctx, Permission.backupData))
+                link(
+                  Icons.backup_outlined,
+                  'النسخ الاحتياطي',
+                  const BackupScreen(),
+                  subtitle: 'إرسال نسخة خارج الجوال، أو الرجوع لنسخة',
                 ),
+              if (s.cloud case final cloud? when owner)
+                link(
+                  Icons.devices_outlined,
+                  'ربط الأجهزة',
+                  const CloudLinkScreen(),
+                  subtitle: !cloud.isLinked
+                      ? 'ليرى كل جهاز بيع وكميات الأجهزة الأخرى'
+                      : cloud.needsSignIn
+                      ? 'انتهى الربط. افتحها لتعيده'
+                      : 'هذا الجهاز مربوط',
+                ),
+              if (s.syncRunner != null)
+                link(Icons.sync, 'حالة المزامنة', const SyncQueueScreen()),
+              ListTile(
+                leading: const Icon(Icons.health_and_safety_outlined),
+                title: const Text('فحص سلامة البيانات'),
+                subtitle: const Text('يقرأ فقط، ولا يغيّر شيئًا'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => _runIntegrityCheck(context),
               ),
-            ),
+            ],
           ),
-        ],
-        if (!s.isDemo) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.sync),
-              title: const Text('حالة المزامنة وسجل الأخطاء'),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SyncQueueScreen()),
-              ),
-            ),
+          const Shelf(
+            title: 'الشكل والصوت',
+            children: [_ThemeTile(), _SoundsTile()],
           ),
-        ],
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.health_and_safety_outlined),
-            title: const Text('فحص سلامة البيانات'),
-            subtitle: const Text('الملف، الروابط، الفواتير ودفعاتها'),
-            trailing: const Icon(Icons.chevron_left),
-            onTap: () => _runIntegrityCheck(context),
-          ),
-        ),
-        if (can(SessionScope.of(context), Permission.manageInventory)) ...[
-          const SizedBox(height: 12),
-          Card(child: _PricePolicyTile(db: s.db)),
-        ],
-        const SizedBox(height: 12),
-        const Card(child: ThemeModeTile()),
-        const SizedBox(height: 12),
-        Card(child: _SoundsTile(db: s.db)),
-        const SizedBox(height: 12),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.print_outlined),
-            title: const Text('الطباعة وبيانات الفاتورة'),
-            subtitle: const Text('اسم الصيدلية، الطابعة الحرارية أو Wi-Fi'),
-            trailing: const Icon(Icons.chevron_left),
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const PrinterSettingsScreen()),
-            ),
-          ),
-        ),
-        if (s.backups != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Card(
-              child: ListTile(
-                leading: const Icon(Icons.backup_outlined),
-                title: const Text('النسخ الاحتياطي والاستعادة'),
-                trailing: const Icon(Icons.chevron_left),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const BackupScreen())),
-              ),
-            ),
-          ),
-        if (s.isLocal && s.syncRunner == null && user.role == 'owner')
-          StreamBuilder<bool>(
-            stream: watchHasBusinessData(s.db),
-            builder: (context, snap) {
-              if (snap.data != false) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.science_outlined),
-                    title: const Text('تحميل بيانات تجريبية'),
-                    subtitle: const Text(
-                      '20 دواء بأسماء إنجليزية، موردون، زبائن، مشتريات ومبيعات',
+          if (alone && owner)
+            Live<bool>(
+              watch: () => watchHasBusinessData(s.db),
+              builder: (context, hasData) => hasData != false
+                  ? const SizedBox.shrink()
+                  : Shelf(
+                      children: [
+                        ListTile(
+                          leading: const Icon(Icons.science_outlined),
+                          title: const Text('تحميل بيانات تجريبية'),
+                          subtitle: const Text(
+                            '20 دواء وفواتير وزبائن، لتجرب البرنامج',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => _loadDemo(context),
+                        ),
+                      ],
                     ),
-                    trailing: const Icon(Icons.chevron_left),
-                    onTap: () => _loadDemo(context),
-                  ),
-                ),
-              );
-            },
+            ),
+          const SizedBox(height: 18),
+          OutlinedButton(
+            onPressed: () => _signOut(context),
+            child: const Text('تسجيل الخروج'),
           ),
-        // المربوط لا يُمسح: بياناته ترجع من السحابة. يُفصل أولًا.
-        if (s.isLocal &&
-            s.syncRunner == null &&
-            user.role == 'owner' &&
-            s.backups != null &&
-            s.dbFile != null) ...[
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: Icon(
-                Icons.delete_sweep_outlined,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: const Text('مسح كل البيانات'),
-              subtitle: const Text(
-                'لحذف البيانات التجريبية والبدء من جديد. الحسابات والتفعيل تبقى',
-              ),
-              trailing: const Icon(Icons.chevron_left),
-              onTap: () => _clearData(context),
+          // المربوط لا يُمسح: بياناته ترجع من السحابة. يُفصل أولًا.
+          if (alone && owner && s.backups != null && s.dbFile != null)
+            DangerButton(
+              'مسح كل البيانات',
+              onPressed: () => _clearData(context),
+            ),
+          const SizedBox(height: 8),
+          const DeveloperCredit(),
+          FutureBuilder<String>(
+            future: s.db.deviceId(),
+            builder: (context, snap) => SelectableText(
+              'معرّف هذا الجهاز: ${snap.data ?? '…'}',
+              textAlign: TextAlign.center,
+              style: context.texts.bodySmall,
             ),
           ),
         ],
-        const SizedBox(height: 24),
-        OutlinedButton.icon(
-          onPressed: () => _confirmSignOut(context),
-          icon: const Icon(Icons.logout),
-          label: const Text('تسجيل الخروج'),
-        ),
-        const SizedBox(height: 8),
-        const DeveloperCredit(),
-      ],
+      ),
     );
   }
 }
 
 Future<void> _runIntegrityCheck(BuildContext context) async {
-  final db = AppScope.of(context).db;
+  final s = AppScope.of(context);
   IntegrityReport? r;
   final ok = await runGuarded(
     context,
-    () async => r = await checkIntegrity(db),
+    () async => r = await checkIntegrity(s.db),
   );
   if (!ok || !context.mounted) return;
   final rep = r!;
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      icon: Icon(
-        rep.ok ? Icons.verified_outlined : Icons.report_problem_outlined,
-        color: rep.ok
-            ? context.appColors.success
-            : Theme.of(ctx).colorScheme.error,
-      ),
-      title: Text(rep.ok ? 'البيانات سليمة' : 'وُجدت مشاكل'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final p in rep.problems) Text('• $p'),
-          if (rep.ok)
-            const Text('الملف سليم، والفواتير تطابق بنودها ودفعاتها.'),
-          const SizedBox(height: 8),
-          if (AppScope.of(context).syncRunner != null)
-            Text('عمليات بانتظار المزامنة: ${rep.pendingSync}'),
-          Text('تعارضات بانتظار المراجعة: ${rep.openConflicts}'),
-          if (rep.negativeBatches > 0)
-            Text(
-              'تشغيلات رصيدها سالب (بيع من جهازين دون إنترنت): '
-              '${rep.negativeBatches}. سجّل تسوية جرد من شاشة الصنف.',
-            ),
-          if (!rep.ok) ...[
-            const SizedBox(height: 8),
-            const Text(
-              'لا تحذف شيئًا. خذ نسخة احتياطية وتواصل مع الدعم الفني.',
-            ),
-          ],
+  await showSheet<void>(
+    context,
+    title: rep.ok ? 'البيانات سليمة' : 'وُجدت مشاكل في البيانات',
+    subtitle: rep.ok
+        ? 'الملف سليم، والفواتير تطابق بنودها ودفعاتها.'
+        : 'لا تحذف شيئًا. أرسل نسخة احتياطية وتواصل مع المطوّر.',
+    builder: (sheet) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final p in rep.problems)
+          Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(p)),
+        if (s.syncRunner != null) ...[
+          InfoRow('بانتظار الرفع', '${rep.pendingSync}'),
+          InfoRow('تعديلات على جهازين تحتاج مراجعة', '${rep.openConflicts}'),
         ],
-      ),
-      actions: [
+        if (rep.negativeBatches > 0)
+          InfoRow(
+            'كميات سالبة',
+            '${rep.negativeBatches}',
+            hint: 'تُصحح من الأدوية، المزيد، فحص الأرباح والكميات',
+          ),
+        const SizedBox(height: 14),
         FilledButton(
-          onPressed: () => Navigator.pop(ctx),
+          onPressed: () => Navigator.pop(sheet),
           child: const Text('حسنًا'),
         ),
       ],
@@ -363,9 +296,36 @@ Future<void> _runIntegrityCheck(BuildContext context) async {
   );
 }
 
+class _ThemeTile extends StatelessWidget {
+  const _ThemeTile();
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: ThemeController.instance,
+    builder: (context, mode, _) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('شكل البرنامج', style: context.texts.bodyLarge),
+          const SizedBox(height: 6),
+          ChoiceRow<ThemeMode>(
+            options: const {
+              ThemeMode.system: 'مثل الجوال',
+              ThemeMode.light: 'فاتح',
+              ThemeMode.dark: 'ليلي',
+            },
+            selected: mode,
+            onChanged: ThemeController.instance.set,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _SoundsTile extends StatefulWidget {
-  const _SoundsTile({required this.db});
-  final AppDatabase db;
+  const _SoundsTile();
 
   @override
   State<_SoundsTile> createState() => _SoundsTileState();
@@ -374,12 +334,11 @@ class _SoundsTile extends StatefulWidget {
 class _SoundsTileState extends State<_SoundsTile> {
   @override
   Widget build(BuildContext context) => SwitchListTile(
-    secondary: const Icon(Icons.volume_up_outlined),
     title: const Text('الأصوات'),
-    subtitle: const Text('بيب المسح، نغمة البيع، الحفظ والأخطاء'),
+    subtitle: const Text('عند المسح والبيع والحفظ والخطأ'),
     value: Sounds.instance.enabled,
     onChanged: (v) async {
-      await Sounds.instance.setEnabled(widget.db, v);
+      await Sounds.instance.setEnabled(AppScope.of(context).db, v);
       if (mounted) setState(() {});
     },
   );
@@ -387,8 +346,7 @@ class _SoundsTileState extends State<_SoundsTile> {
 
 /// بأي سعر يُباع دواء موجود منه كمية قديمة وكمية بسعر جديد.
 class _PricePolicyTile extends StatefulWidget {
-  const _PricePolicyTile({required this.db});
-  final AppDatabase db;
+  const _PricePolicyTile();
 
   @override
   State<_PricePolicyTile> createState() => _PricePolicyTileState();
@@ -398,35 +356,34 @@ class _PricePolicyTileState extends State<_PricePolicyTile> {
   PricePolicy? _policy;
 
   @override
-  void initState() {
-    super.initState();
-    PricePolicy.load(widget.db).then((p) {
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_policy != null) return;
+    PricePolicy.load(AppScope.of(context).db).then((p) {
       if (mounted) setState(() => _policy = p);
     });
   }
 
   Future<void> _choose() async {
-    final p = await showDialog<PricePolicy>(
-      context: context,
-      builder: (dctx) => SimpleDialog(
-        title: const Text('دواء له أكثر من سعر: بأي سعر أبيع؟'),
+    final db = AppScope.of(context).db;
+    final p = await showSheet<PricePolicy>(
+      context,
+      title: 'دواء له أكثر من سعر',
+      subtitle: 'بأي سعر تبيع إذا بقيت كمية قديمة ووصلت كمية بسعر جديد؟',
+      builder: (sheet) => Column(
         children: [
           for (final p in PricePolicy.values)
-            ListTile(
-              leading: Icon(
-                p == _policy
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked,
-              ),
-              title: Text(p.label),
-              subtitle: Text(p.description),
-              onTap: () => Navigator.pop(dctx, p),
+            SheetOption(
+              title: p.label,
+              subtitle: p.description,
+              selected: p == _policy,
+              onTap: () => Navigator.pop(sheet, p),
             ),
         ],
       ),
     );
     if (p == null) return;
-    await p.save(widget.db);
+    await p.save(db);
     if (mounted) setState(() => _policy = p);
   }
 
@@ -435,7 +392,7 @@ class _PricePolicyTileState extends State<_PricePolicyTile> {
     leading: const Icon(Icons.price_change_outlined),
     title: const Text('دواء له أكثر من سعر'),
     subtitle: Text(_policy?.label ?? '…'),
-    trailing: const Icon(Icons.chevron_left),
+    trailing: const Icon(Icons.chevron_right),
     onTap: _policy == null ? null : _choose,
   );
 }

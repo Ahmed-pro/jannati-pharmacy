@@ -39,7 +39,7 @@ void main() {
       await e.medicine('أ', barcode: '111');
       expect(
         () => e.medicine('ب', barcode: '111'),
-        bizError('مستخدم للصنف: أ'),
+        bizError('هذا الباركود لدواء آخر: أ'),
       );
     });
 
@@ -102,7 +102,7 @@ void main() {
       expect(
         () =>
             e.stock.recordCount(e.ctx, batchId: b, countedQty: 15, reason: 'x'),
-        bizError('مطابقة'),
+        bizError('المسجلة نفسها'),
       );
     });
 
@@ -184,6 +184,44 @@ void main() {
       paidAmount: Money.parse(paid),
       paidMethod: method,
     );
+
+    test('كشف المورد: التعديل لا يكرر الفاتورة، والدفعة الخطأ تُحذف', () async {
+      final (s, m1, m2) = await setup();
+      final first = await e.purchases.post(e.ctx, draft(s, m1, m2, paid: '30'));
+      await e.purchases.edit(
+        e.ctx,
+        first,
+        draft(s, m1, m2, paid: '20', id: newId()),
+      );
+      var st = await e.suppliers.statement(s);
+      expect(st.map((x) => x.kind), ['purchase', 'payment']);
+      expect(st.last.balance, Money.parse('39.90'));
+      final pid = newId();
+      for (var i = 0; i < 2; i++) {
+        await e.suppliers.recordPayment(
+          e.ctx,
+          id: pid,
+          supplierId: s,
+          amount: Money.parse('15'),
+          method: 'cash',
+        );
+      }
+      expect(await e.suppliers.balance(s), Money.parse('24.90'));
+      await expectLater(
+        () => e.suppliers.reversePayment(e.cashier, pid, 'خطأ'),
+        throwsA(isA<BusinessException>()),
+      );
+      await e.suppliers.reversePayment(e.ctx, pid, 'مبلغ خاطئ');
+      expect(await e.suppliers.balance(s), Money.parse('39.90'));
+      expect(await e.cashBalance(), Money.parse('80'));
+      st = await e.suppliers.statement(s);
+      expect(st.map((x) => (x.kind, x.removed)), [
+        ('purchase', false),
+        ('payment', false),
+        ('payment', true),
+      ]);
+      expect(st.last.balance, Money.parse('39.90'));
+    });
 
     test('ترحيل فاتورة شراء: تشغيلات + حركات + دفعة + دين المورد', () async {
       final (s, m1, m2) = await setup();

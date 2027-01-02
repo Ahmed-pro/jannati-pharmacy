@@ -5,6 +5,7 @@ import '../../core/errors.dart';
 import '../../core/permissions.dart';
 import '../../printing/print_settings.dart';
 import '../../printing/printer_service.dart';
+import '../theme.dart';
 import '../widgets/common.dart';
 
 /// بيانات رأس الفاتورة وإعداد الطابعة لهذا الجهاز.
@@ -24,6 +25,7 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   final _host = TextEditingController();
   final _port = TextEditingController();
   bool _busy = false;
+  bool _changed = false;
 
   @override
   void didChangeDependencies() {
@@ -60,6 +62,11 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
     port: int.tryParse(_port.text.trim()) ?? -1,
   );
 
+  void _set(PrintSettings s) => setState(() {
+    _s = s;
+    _changed = true;
+  });
+
   Future<void> _save() async {
     setState(() => _busy = true);
     final ok = await runGuarded(
@@ -67,8 +74,9 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       () => _current.save(AppScope.of(context).db),
     );
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (ok) showSuccess(context, 'تم حفظ إعدادات الطباعة');
+    if (!ok) return setState(() => _busy = false);
+    showSuccess(context, 'حُفظت إعدادات الطباعة');
+    Navigator.of(context).pop();
   }
 
   Future<void> _test() async {
@@ -83,42 +91,43 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
   }
 
   Future<void> _pickBluetooth() async {
-    final picked = await showModalBottomSheet<(String, String)>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => FutureBuilder(
+    final picked = await showSheet<(String, String)>(
+      context,
+      title: 'اختر الطابعة',
+      subtitle: 'الطابعات المربوطة بهذا الجوال',
+      builder: (sheet) => FutureBuilder(
         future: BluetoothTransport.paired(),
-        builder: (ctx, snap) {
+        builder: (sheet, snap) {
           if (snap.hasError) {
             return EmptyState(
               icon: Icons.bluetooth_disabled,
               text: userMessage(snap.error!),
             );
           }
-          if (!snap.hasData) {
+          final list = snap.data;
+          if (list == null) {
             return const SizedBox(
               height: 160,
               child: Center(child: CircularProgressIndicator()),
             );
           }
-          final list = snap.data!;
           if (list.isEmpty) {
             return const EmptyState(
               icon: Icons.bluetooth_searching,
-              text:
-                  'لا توجد طابعات مقترنة. اقرن الطابعة أولًا من إعدادات '
-                  'Bluetooth في الجهاز (الرمز غالبًا 0000 أو 1234).',
+              text: 'لا توجد طابعة مربوطة بالجوال',
+              hint:
+                  'شغّل الطابعة، واربطها من إعدادات Bluetooth في الجوال. '
+                  'الرمز غالبًا 0000 أو 1234.',
             );
           }
-          return ListView(
-            shrinkWrap: true,
+          return Column(
             children: [
               for (final d in list)
-                ListTile(
-                  leading: const Icon(Icons.print),
-                  title: Text(d.name),
-                  subtitle: Text(d.macAdress, textDirection: TextDirection.ltr),
-                  onTap: () => Navigator.pop(ctx, (d.macAdress, d.name)),
+                SheetOption(
+                  title: d.name,
+                  subtitle: bidi(d.macAdress),
+                  selected: d.macAdress == _s?.btAddress,
+                  onTap: () => Navigator.pop(sheet, (d.macAdress, d.name)),
                 ),
             ],
           );
@@ -126,174 +135,155 @@ class _PrinterSettingsScreenState extends State<PrinterSettingsScreen> {
       ),
     );
     if (picked != null) {
-      setState(
-        () => _s = _s!.copyWith(btAddress: picked.$1, btName: picked.$2),
-      );
+      _set(_s!.copyWith(btAddress: picked.$1, btName: picked.$2));
     }
   }
 
+  Widget _field(
+    TextEditingController c,
+    String label, {
+    TextInputType? type,
+    String? hint,
+    bool ltr = false,
+    int lines = 1,
+  }) => TextField(
+    controller: c,
+    // نص صريح، فلا يفتح Enter سطرًا في خانة تلتف على أكثر من سطر.
+    keyboardType: type ?? TextInputType.text,
+    minLines: 1,
+    maxLines: lines,
+    textDirection: ltr ? TextDirection.ltr : null,
+    textAlign: ltr ? TextAlign.right : TextAlign.start,
+    decoration: InputDecoration(labelText: label, hintText: hint),
+    onChanged: (_) => setState(() => _changed = true),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final ctx = SessionScope.of(context);
     final s = _s;
-    if (!can(ctx, Permission.printerSettings)) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('الطباعة')),
-        body: const EmptyState(
+    if (!can(SessionScope.of(context), Permission.printerSettings)) {
+      return const Scaffold(
+        appBar: BoxBar(title: 'الطباعة وبيانات الفاتورة'),
+        body: EmptyState(
           icon: Icons.lock_outline,
-          text: 'إعدادات الطباعة للمالك والصيدلي.',
+          text: 'إعدادات الطباعة ليست من صلاحياتك',
+          hint: 'اطلبها من مالك الصيدلية.',
         ),
       );
     }
-    return Scaffold(
-      appBar: AppBar(title: const Text('الطباعة وبيانات الفاتورة')),
-      body: s == null
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  'رأس الفاتورة',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _name,
-                  decoration: const InputDecoration(labelText: 'اسم الصيدلية'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _phone,
-                  keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(labelText: 'الهاتف'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _address,
-                  decoration: const InputDecoration(labelText: 'العنوان'),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _footer,
-                  decoration: const InputDecoration(
-                    labelText: 'سطر أسفل الفاتورة',
+    return LeaveGuard(
+      dirty: _changed && !_busy,
+      child: Scaffold(
+        appBar: const BoxBar(title: 'الطباعة وبيانات الفاتورة'),
+        bottomNavigationBar: BottomAction(
+          child: SaveButton(busy: _busy, onPressed: _changed ? _save : null),
+        ),
+        body: s == null
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                padding: pagePadding(context, top: 14),
+                children: [
+                  Shelf(
+                    title: 'أعلى الفاتورة',
+                    margin: EdgeInsets.zero,
+                    divided: false,
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      _field(_name, 'اسم الصيدلية'),
+                      const SizedBox(height: 12),
+                      _field(_phone, 'الهاتف', type: TextInputType.phone),
+                      const SizedBox(height: 12),
+                      _field(_address, 'العنوان'),
+                      const SizedBox(height: 12),
+                      _field(_footer, 'سطر أسفل الفاتورة', lines: 3),
+                    ],
                   ),
-                ),
-                const Divider(height: 32),
-                Text('الطابعة', style: Theme.of(context).textTheme.titleMedium),
-                RadioGroup<PrinterKind>(
-                  groupValue: s.kind,
-                  onChanged: (k) => setState(() => _s = s.copyWith(kind: k)),
-                  child: Column(
+                  Shelf(
+                    title: 'الطابعة',
+                    divided: false,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                     children: [
                       for (final k in PrinterKind.values)
-                        RadioListTile<PrinterKind>(
-                          value: k,
-                          title: Text(k.label),
-                          subtitle: Text(k.hint),
+                        SheetOption(
+                          title: k.label,
+                          subtitle: k.hint,
+                          selected: k == s.kind,
+                          onTap: () => _set(s.copyWith(kind: k)),
                         ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    const Text('عرض الورق:'),
-                    const SizedBox(width: 12),
-                    SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 58, label: Text('58 ملم')),
-                        ButtonSegment(value: 80, label: Text('80 ملم')),
+                      if (s.kind == PrinterKind.bluetooth) ...[
+                        const SizedBox(height: 4),
+                        OutlinedButton(
+                          onPressed: _busy ? null : _pickBluetooth,
+                          child: Text(
+                            s.btAddress.isEmpty
+                                ? 'اختيار الطابعة'
+                                : 'الطابعة: ${s.btName.isEmpty ? s.btAddress : s.btName}',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
                       ],
-                      selected: {s.paperMm},
-                      onSelectionChanged: (v) =>
-                          setState(() => _s = s.copyWith(paperMm: v.first)),
-                    ),
-                  ],
-                ),
-                if (s.kind == PrinterKind.bluetooth) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.bluetooth),
-                      title: Text(
-                        s.btAddress.isEmpty
-                            ? 'لم تُختر طابعة بعد'
-                            : (s.btName.isEmpty ? s.btAddress : s.btName),
-                      ),
-                      subtitle: s.btAddress.isEmpty
-                          ? null
-                          : Text(s.btAddress, textDirection: TextDirection.ltr),
-                      trailing: TextButton(
-                        onPressed: _busy ? null : _pickBluetooth,
-                        child: const Text('اختيار'),
-                      ),
-                    ),
+                      if (s.kind == PrinterKind.network) ...[
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 2,
+                              child: _field(
+                                _host,
+                                'عنوان IP',
+                                type: TextInputType.url,
+                                hint: '192.168.1.50',
+                                ltr: true,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _field(
+                                _port,
+                                'المنفذ',
+                                type: TextInputType.number,
+                                ltr: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (s.kind != PrinterKind.system) ...[
+                        const FieldLabel('عرض الورق', top: 8),
+                        ChoiceRow<int>(
+                          options: const {58: '58 ملم', 80: '80 ملم'},
+                          selected: s.paperMm,
+                          onChanged: (v) => _set(s.copyWith(paperMm: v)),
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-                if (s.kind == PrinterKind.network) ...[
-                  const SizedBox(height: 12),
-                  Row(
+                  Shelf(
                     children: [
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: _host,
-                          textDirection: TextDirection.ltr,
-                          keyboardType: TextInputType.url,
-                          decoration: const InputDecoration(
-                            labelText: 'عنوان IP',
-                            hintText: '192.168.1.50',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _port,
-                          textDirection: TextDirection.ltr,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'المنفذ',
-                          ),
-                        ),
+                      SwitchListTile(
+                        value: s.autoPrint,
+                        onChanged: (v) => _set(s.copyWith(autoPrint: v)),
+                        title: const Text('طباعة الفاتورة بعد كل بيع'),
+                        subtitle: const Text('بدون ضغط زر الطباعة'),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 18),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _test,
+                    child: const Text('طباعة فاتورة تجريبية'),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'إعدادات الطابعة لهذا الجهاز وحده، فقد يكون لكل جهاز '
+                    'طابعة مختلفة.',
+                    textAlign: TextAlign.center,
+                    style: context.texts.bodySmall,
+                  ),
                 ],
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  value: s.autoPrint,
-                  onChanged: (v) =>
-                      setState(() => _s = s.copyWith(autoPrint: v)),
-                  title: const Text('طباعة الفاتورة تلقائيًا بعد كل بيع'),
-                ),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                  ),
-                  onPressed: _busy ? null : _save,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('حفظ'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                  ),
-                  onPressed: _busy ? null : _test,
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text('طباعة فاتورة تجريبية'),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'الإعدادات خاصة بهذا الجهاز. الفاتورة تُطبع كصورة، '
-                  'فتظهر العربية صحيحة على أي طابعة حرارية تدعم ESC/POS.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
+              ),
+      ),
     );
   }
 }

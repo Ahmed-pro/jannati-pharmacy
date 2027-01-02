@@ -1,8 +1,10 @@
 import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../core/ids.dart';
+import '../../core/medical.dart';
 import '../../core/money.dart';
 import '../../core/session.dart';
+import '../../core/units.dart';
 import '../db/database.dart';
 import '../repo/cashbox_service.dart';
 import '../repo/customers_repo.dart';
@@ -14,72 +16,233 @@ import '../repo/sales_service.dart';
 import '../repo/stock_service.dart';
 import '../repo/suppliers_repo.dart';
 
-/// بيانات تجريبية للنسخة المحلية فقط، تُنشأ عبر نفس الخدمات الحقيقية
-/// (فواتير شراء، حركات مخزون، مبيعات، دفعات) فتبقى كل الحسابات متسقة.
-/// تُرفض إذا كانت القاعدة تحتوي بيانات، كي لا تختلط ببيانات حقيقية.
-class _Med {
-  const _Med(
+/// دواء وهمي. [sale] و[cost] للوحدة الأساسية: العلبة، أو الحبة إن كان له [packs].
+class DemoMed {
+  const DemoMed(
     this.name,
     this.sci,
     this.sale,
-    this.cost, {
+    this.cost,
+    this.category,
+    this.form, {
     this.min = 10,
     this.discount = true,
+    this.unit = 'علبة',
+    this.packs = const [],
   });
   final String name;
-  final String sci;
+  final String? sci;
   final String sale;
   final String cost;
+  final String category;
+  final DrugForm form;
   final int min;
   final bool discount;
+  final String unit;
+
+  /// وحدات أكبر: الاسم، كم وحدة أساسية فيها، سعرها.
+  final List<(String, int, String)> packs;
+
+  /// وحدات البيع من الأصغر.
+  List<SaleUnit> get units => [
+    SaleUnit(name: unit, factor: 1, price: Money.parse(sale)),
+    for (final (name, factor, price) in packs)
+      SaleUnit(name: name, factor: factor, price: Money.parse(price)),
+  ];
+
+  MedicineInput input(
+    int index,
+    String supplierId, {
+    List<Ingredient> ingredients = const [],
+  }) => MedicineInput(
+    tradeName: name,
+    scientificName: sci,
+    barcode: _barcode(index),
+    unit: unit,
+    packs: units.sublist(1),
+    supplierId: supplierId,
+    purchasePrice: Money.parse(cost),
+    salePrice: Money.parse(sale),
+    minStock: min,
+    allowDiscount: discount,
+    category: category,
+    form: form,
+    ingredients: ingredients,
+  );
 }
 
-const _meds = [
-  _Med('Panadol 500mg 24 Tabs', 'Paracetamol', '12.00', '8.50'),
-  _Med('Panadol Extra 24 Tabs', 'Paracetamol + Caffeine', '15.00', '10.50'),
-  _Med(
+const demoMeds = [
+  DemoMed(
+    'Panadol 500mg 24 Tabs',
+    'Paracetamol',
+    '12.00',
+    '8.50',
+    'analgesic/simple',
+    DrugForm.tablet,
+  ),
+  DemoMed(
+    'Panadol Extra 24 Tabs',
+    'Paracetamol + Caffeine',
+    '15.00',
+    '10.50',
+    'analgesic/simple',
+    DrugForm.tablet,
+  ),
+  DemoMed(
     'Augmentin 1g 14 Tabs',
     'Amoxicillin + Clavulanic acid',
     '45.00',
     '32.00',
+    'antiinfective/antibiotic',
+    DrugForm.tablet,
     min: 5,
   ),
-  _Med('Amoxil 500mg 20 Caps', 'Amoxicillin', '22.00', '15.00'),
-  _Med('Brufen 400mg 30 Tabs', 'Ibuprofen', '14.00', '9.00'),
-  _Med('Voltaren 50mg 20 Tabs', 'Diclofenac sodium', '18.00', '12.00'),
-  _Med(
+  DemoMed(
+    'Amoxil 500mg 20 Caps',
+    'Amoxicillin',
+    '22.00',
+    '15.00',
+    'antiinfective/antibiotic',
+    DrugForm.capsule,
+  ),
+  DemoMed(
+    'Brufen 400mg 30 Tabs',
+    'Ibuprofen',
+    '14.00',
+    '9.00',
+    'analgesic/nsaid',
+    DrugForm.tablet,
+  ),
+  DemoMed(
+    'Voltaren 50mg 20 Tabs',
+    'Diclofenac sodium',
+    '18.00',
+    '12.00',
+    'analgesic/nsaid',
+    DrugForm.tablet,
+  ),
+  DemoMed(
     'Nexium 40mg 14 Tabs',
     'Esomeprazole',
     '55.00',
     '40.00',
+    'digestive/acid',
+    DrugForm.tablet,
     min: 5,
     discount: false,
   ),
-  _Med('Omeprazole 20mg 14 Caps', 'Omeprazole', '20.00', '12.00'),
-  _Med('Zyrtec 10mg 10 Tabs', 'Cetirizine', '25.00', '17.00'),
-  _Med('Claritine 10mg 10 Tabs', 'Loratadine', '24.00', '16.00'),
-  _Med('Ventolin Inhaler 100mcg', 'Salbutamol', '30.00', '21.00', min: 5),
-  _Med('Glucophage 850mg 30 Tabs', 'Metformin', '16.00', '10.00'),
-  _Med('Concor 5mg 30 Tabs', 'Bisoprolol', '28.00', '19.00', discount: false),
-  _Med(
+  DemoMed(
+    'Omeprazole 20mg 14 Caps',
+    'Omeprazole',
+    '20.00',
+    '12.00',
+    'digestive/acid',
+    DrugForm.capsule,
+  ),
+  DemoMed(
+    'Zyrtec 10mg 10 Tabs',
+    'Cetirizine',
+    '25.00',
+    '17.00',
+    'respiratory/allergy',
+    DrugForm.tablet,
+  ),
+  DemoMed(
+    'Claritine 10mg 10 Tabs',
+    'Loratadine',
+    '24.00',
+    '16.00',
+    'respiratory/allergy',
+    DrugForm.tablet,
+  ),
+  DemoMed(
+    'Ventolin Inhaler 100mcg',
+    'Salbutamol',
+    '30.00',
+    '21.00',
+    'respiratory/asthma',
+    DrugForm.inhaler,
+    min: 5,
+    unit: 'بخاخ',
+  ),
+  DemoMed(
+    'Glucophage 850mg 30 Tabs',
+    'Metformin',
+    '16.00',
+    '10.00',
+    'cardiometabolic/diabetes_oral',
+    DrugForm.tablet,
+  ),
+  DemoMed(
+    'Concor 5mg 30 Tabs',
+    'Bisoprolol',
+    '28.00',
+    '19.00',
+    'cardiometabolic/pressure',
+    DrugForm.tablet,
+    discount: false,
+  ),
+  DemoMed(
     'Lipitor 20mg 30 Tabs',
     'Atorvastatin',
     '60.00',
     '44.00',
+    'cardiometabolic/cholesterol',
+    DrugForm.tablet,
     min: 5,
     discount: false,
   ),
-  _Med(
+  DemoMed(
     'Aspirin Protect 100mg 30 Tabs',
     'Acetylsalicylic acid',
     '13.00',
     '8.00',
+    'bone_blood_immune/clotting',
+    DrugForm.tablet,
   ),
-  _Med('Vitamin C 1000mg Effervescent', 'Ascorbic acid', '20.00', '12.00'),
-  _Med('Otrivin Nasal Spray 0.1%', 'Xylometazoline', '19.00', '13.00'),
-  _Med('Strepsils Honey & Lemon 24', 'Amylmetacresol', '17.00', '11.00'),
-  _Med('Fucidin Cream 15g', 'Fusidic acid', '26.00', '18.00'),
-  _Med('Zinnat 500mg 10 Tabs', 'Cefuroxime', '48.00', '35.00', min: 5),
+  DemoMed(
+    'Vitamin C 1000mg Effervescent',
+    'Ascorbic acid',
+    '20.00',
+    '12.00',
+    'supplement/vitamin',
+    DrugForm.effervescent,
+  ),
+  DemoMed(
+    'Otrivin Nasal Spray 0.1%',
+    'Xylometazoline',
+    '19.00',
+    '13.00',
+    'skin_eye_ent/nose',
+    DrugForm.nasalSpray,
+    unit: 'بخاخ أنف',
+  ),
+  DemoMed(
+    'Strepsils Honey & Lemon 24',
+    'Amylmetacresol',
+    '17.00',
+    '11.00',
+    'skin_eye_ent/mouth',
+    DrugForm.other,
+  ),
+  DemoMed(
+    'Fucidin Cream 15g',
+    'Fusidic acid',
+    '26.00',
+    '18.00',
+    'skin_eye_ent/skin',
+    DrugForm.cream,
+    unit: 'كريم',
+  ),
+  DemoMed(
+    'Zinnat 500mg 10 Tabs',
+    'Cefuroxime',
+    '48.00',
+    '35.00',
+    'antiinfective/antibiotic',
+    DrugForm.tablet,
+    min: 5,
+  ),
 ];
 
 String _barcode(int i) {
@@ -92,7 +255,8 @@ String _barcode(int i) {
   return '$base${(10 - sum % 10) % 10}';
 }
 
-String _monthsAhead(int months) {
+/// آخر يوم في الشهر بعد [months] شهر.
+String monthsAhead(int months) {
   final now = DateTime.now();
   final d = DateTime(now.year, now.month + months + 1, 0);
   return formatDate(d);
@@ -122,6 +286,9 @@ Stream<bool> watchHasBusinessData(AppDatabase db) => db
     .watchSingle()
     .map((r) => r.read<int>('n') > 0);
 
+/// بيانات تجريبية للنسخة المحلية فقط، تُنشأ عبر نفس الخدمات الحقيقية
+/// (فواتير شراء، حركات مخزون، مبيعات، دفعات) فتبقى كل الحسابات متسقة.
+/// تُرفض إذا كانت القاعدة تحتوي بيانات، كي لا تختلط ببيانات حقيقية.
 Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
   if (ctx.role != 'owner') {
     throw const BusinessException('تحميل البيانات التجريبية للمالك فقط');
@@ -165,32 +332,18 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
     );
 
     final ids = <String>[];
-    for (final (i, m) in _meds.indexed) {
-      ids.add(
-        await medicines.create(
-          ctx,
-          MedicineInput(
-            tradeName: m.name,
-            scientificName: m.sci,
-            barcode: _barcode(i),
-            supplierId: sups[i % 3],
-            purchasePrice: Money.parse(m.cost),
-            salePrice: Money.parse(m.sale),
-            minStock: m.min,
-            allowDiscount: m.discount,
-          ),
-        ),
-      );
+    for (final (i, m) in demoMeds.indexed) {
+      ids.add(await medicines.create(ctx, m.input(i, sups[i % 3])));
     }
 
     // ثلاث فواتير شراء (مدفوعة كليًا/جزئيًا/آجلة) بصلاحيات متنوعة.
     for (var s = 0; s < 3; s++) {
       final lines = <PurchaseLineInput>[];
-      for (var i = s; i < _meds.length; i += 3) {
+      for (var i = s; i < demoMeds.length; i += 3) {
         // صنفان قريبا الانتهاء (خلال شهرين)، والباقي بعد سنة إلى سنتين.
         final expiry = (i == 4 || i == 9)
-            ? _monthsAhead(1)
-            : _monthsAhead(12 + i);
+            ? monthsAhead(1)
+            : monthsAhead(12 + i);
         // صنف واحد بكمية قليلة لإظهار تنبيه النقص.
         final qty = i == 6 ? 3 : 20 + (i * 7) % 30;
         lines.add(
@@ -199,7 +352,7 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
             batchNo: 'LOT${2400 + i}',
             expiryInput: expiry,
             qty: qty,
-            unitCost: Money.parse(_meds[i].cost),
+            unitCost: Money.parse(demoMeds[i].cost),
           ),
         );
       }
@@ -224,7 +377,7 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
           invoiceDate: draft.invoiceDate,
           lines: draft.lines,
           paidAmount: paid,
-          paidMethod: s == 1 ? 'bank_transfer' : 'cash',
+          paidMethod: 'cash',
         ),
       );
     }
@@ -276,7 +429,7 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
               SaleLineRequest(
                 medicineId: ids[i],
                 qty: q,
-                unitPrice: Money.parse(_meds[i].sale),
+                unitPrice: Money.parse(demoMeds[i].sale),
               ),
           ],
           method: method,
@@ -314,7 +467,7 @@ Future<void> loadDemoData(AppDatabase db, SessionContext ctx) async {
       categoryId: cats['إيجار']!,
       amount: Money.parse('1500'),
       date: monthStart(today),
-      method: 'bank_transfer',
+      method: 'cash',
       description: 'إيجار الشهر',
     );
     await expenses.record(

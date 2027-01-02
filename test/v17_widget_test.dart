@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
@@ -20,6 +19,7 @@ import 'package:pharmaflow/ui/screens/sales/pos_screen.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// على شاشة جوال: صنف جديد يُسأل عن الشرائط والحبات، والبيع ينتقل من السعر
 /// القديم للجديد وينبه، والبحث بالباركود في المخزون.
@@ -33,29 +33,12 @@ void main() {
   });
   tearDown(() => db.close());
 
-  setUpAll(() async {
-    final loader = FontLoader('Tajawal');
-    for (final w in ['Regular', 'Medium', 'Bold']) {
-      loader.addFont(rootBundle.load('assets/fonts/Tajawal-$w.ttf'));
-    }
-    await loader.load();
-  });
+  setUpAll(loadAppFonts);
 
-  Future<void> go(WidgetTester tester) async {
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-  }
+  Future<void> go(WidgetTester tester) => settle(tester);
 
   testWidgets('صنف جديد بالعلبة، وبيع بسعرين، وبحث بالباركود', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 2.755;
-    addTearDown(tester.view.reset);
+    phoneView(tester);
     final shots = Platform.environment['SHOTS'];
     Future<void> shot(String name) async {
       if (shots == null) return;
@@ -82,14 +65,14 @@ void main() {
     await go(tester);
     final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
     Future<void> push(Widget w) async {
-      nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: w)));
+      nav.push(MaterialPageRoute<void>(builder: (_) => w));
       await go(tester);
     }
 
     Finder field(String label) => find.widgetWithText(TextFormField, label);
 
     await push(const MedicineFormScreen());
-    await tester.enterText(field('الاسم التجاري *'), 'Panadol');
+    await tester.enterText(field('اسم الدواء *'), 'Panadol');
     await tester.enterText(field('الباركود'), '6291100000017');
     await tester.ensureVisible(field('شراء العلبة *'));
     await tester.enterText(field('شراء العلبة *'), '.90');
@@ -97,12 +80,17 @@ void main() {
     await tester.enterText(field('كم شريط بالعلبة؟'), '2');
     await tester.enterText(field('كم حبة بالشريط؟'), '12');
     await go(tester);
-    expect(find.widgetWithText(TextFormField, '12.00'), findsOneWidget);
-    expect(find.widgetWithText(TextFormField, '1.00'), findsOneWidget);
+    for (final (label, price) in [
+      ('سعر بيع الشريط', '12'),
+      ('سعر بيع الحبة', '1'),
+    ]) {
+      expect(
+        find.descendant(of: field(label), matching: find.text(price)),
+        findsOneWidget,
+      );
+    }
     await shot('form');
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'حفظ'));
-    await go(tester);
-    await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+    await tester.tap(find.widgetWithText(FilledButton, 'إضافة الدواء'));
     await go(tester);
 
     late Medicine m;
@@ -148,7 +136,7 @@ void main() {
     await tester.enterText(find.byType(TextField).last, '62911');
     await go(tester);
     expect(find.text('Panadol'), findsWidgets);
-    expect(find.text('أكثر من سعر'), findsOneWidget);
+    expect(find.text('له أكثر من سعر'), findsOneWidget);
     await shot('inventory');
     nav.pop();
     await go(tester);
@@ -160,9 +148,9 @@ void main() {
     await tester.tap(find.widgetWithText(ListTile, 'Panadol').last);
     await go(tester);
     await shot('pick');
-    await tester.tap(find.widgetWithText(ListTile, 'علبة').last);
+    await tester.tap(find.text('علبة').last);
     await go(tester);
-    await tester.tap(find.byIcon(Icons.add_circle_outline).last);
+    await tester.tap(find.byTooltip('أكثر').last);
     await go(tester);
     expect(cart.lines.map((l) => (l.unitPrice.agorot, l.qty)), [
       (2400, 1),
@@ -170,9 +158,6 @@ void main() {
     ]);
     expect(find.textContaining('خلصت كمية'), findsOneWidget);
     await tester.tap(find.text('Jawwal Pay'));
-    await go(tester);
-    await shot('payer');
-    await tester.tap(find.text('تخطي'));
     await go(tester);
     await tester.tap(find.text('نقدًا'));
     await go(tester);

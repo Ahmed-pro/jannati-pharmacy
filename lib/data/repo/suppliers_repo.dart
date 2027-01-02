@@ -11,7 +11,7 @@ import '../db/database.dart';
 import 'audit.dart';
 import 'cashbox_service.dart';
 import 'master_support.dart';
-import 'purchases_service.dart' show PurchasesService;
+import 'purchases_service.dart' show PurchasesService, removePayment;
 import 'search.dart';
 import 'statement.dart';
 import 'user_names.dart';
@@ -111,6 +111,11 @@ class SuppliersRepo {
     bool archived,
   ) async {
     requirePermission(ctx, Permission.managePurchases);
+    if (archived && !(await balance(id)).isZero) {
+      throw const BusinessException(
+        'لا يمكن إخفاء مورد بينك وبينه حساب مفتوح. سجّل دفعته أولًا',
+      );
+    }
     await _write(
       ctx,
       id,
@@ -202,8 +207,11 @@ class SuppliersRepo {
   }
 
   /// تسجيل دفعة لمورد. لا يُسمح بدفع أكثر من المستحق.
+  ///
+  /// [id] يُحجز عند فتح النموذج، فالضغط المزدوج لا يكررها.
   Future<String> recordPayment(
     SessionContext ctx, {
+    String? id,
     required String supplierId,
     required Money amount,
     required String method,
@@ -214,8 +222,12 @@ class SuppliersRepo {
     if (method == 'credit') {
       throw const BusinessException('اختر طريقة دفع فعلية');
     }
-    final id = newId();
+    final pid = id ?? newId();
     await db.transaction(() async {
+      final dup = await (db.select(
+        db.payments,
+      )..where((t) => t.id.equals(pid))).getSingleOrNull();
+      if (dup != null) return;
       final due = await balance(supplierId);
       if (amount > due) {
         throw BusinessException(
@@ -228,7 +240,7 @@ class SuppliersRepo {
           .into(db.payments)
           .insert(
             PaymentsCompanion.insert(
-              id: id,
+              id: pid,
               createdAt: now,
               createdBy: ctx.userId,
               deviceId: ctx.deviceId,
@@ -248,35 +260,67 @@ class SuppliersRepo {
         ctx,
         'supplier_payment',
         entityTable: 'payments',
-        entityId: id,
+        entityId: pid,
         details: {'supplier_id': supplierId, 'amount': amount.agorot},
       );
     });
-    return id;
+    return pid;
   }
 
-  /// كشف حساب المورد بالترتيب الزمني مع الرصيد الجاري.
+  /// حذف دفعة سُجلت بالخطأ، فيرجع المستحق للمورد كما كان.
+  Future<String> reversePayment(
+    SessionContext ctx,
+    String paymentId,
+    String reason,
+  ) {
+    requirePermission(ctx, Permission.reversePayments);
+    return removePayment(
+      ctx,
+      db,
+      audit,
+      paymentId: paymentId,
+      purposes: const {'supplier_payment'},
+      reason: reason,
+      action: 'supplier_payment_reverse',
+      now: clock.nowMs(),
+    );
+  }
+
+  /// كشف حساب المورد بالترتيب الزمني مع الرصيد الجاري. النسخ القديمة من
+  /// الفواتير المعدّلة ودفعاتها لا تظهر.
   Future<List<StatementEntry>> statement(String supplierId) async {
+    String edited(String id) =>
+        'EXISTS (SELECT 1 FROM purchase_invoice_voids e '
+        "WHERE e.purchase_invoice_id = $id "
+        "AND e.reason = '${PurchasesService.editReason}')";
     final rows = await db
         .customSelect(
           '''
-      SELECT created_at AS at, 0 AS ord, 'purchase' AS kind, total AS amount,
-             id AS src, supplier_invoice_no AS ref, NULL AS who,
-             ${userNameSql('purchase_invoices.created_by')} AS by_name
-        FROM purchase_invoices WHERE supplier_id = ?1
+      SELECT p.created_at AS at, 0 AS ord, 'purchase' AS kind, p.total AS amount,
+             p.id AS src, p.supplier_invoice_no AS ref, NULL AS who, 0 AS removed,
+             0 AS own,
+             ${userNameSql('p.created_by')} AS by_name
+        FROM purchase_invoices p
+       WHERE p.supplier_id = ?1 AND NOT ${edited('p.id')}
       UNION ALL
-      SELECT v.created_at, 2,
-             CASE WHEN v.reason = '${PurchasesService.editReason}'
-                  THEN 'edit' ELSE 'void' END, p.total, p.id, p.supplier_invoice_no, NULL,
-             ${userNameSql('v.created_by')}
+      SELECT v.created_at, 2, 'void', p.total, p.id, p.supplier_invoice_no,
+             NULL, 0, 0, ${userNameSql('v.created_by')}
         FROM purchase_invoice_voids v
         JOIN purchase_invoices p ON p.id = v.purchase_invoice_id
-       WHERE p.supplier_id = ?1
+       WHERE p.supplier_id = ?1 AND NOT ${edited('p.id')}
       UNION ALL
-      SELECT created_at, CASE WHEN direction = 'out' THEN 1 ELSE 3 END,
-             CASE WHEN direction = 'out' THEN 'payment' ELSE 'payment_reversal' END,
-             amount, id, method, note, ${userNameSql('payments.created_by')}
-        FROM payments WHERE party_type = 'supplier' AND party_id = ?1
+      SELECT y.created_at, CASE WHEN y.direction = 'out' THEN 1 ELSE 3 END,
+             CASE WHEN y.direction = 'out' THEN 'payment' ELSE 'refund' END,
+             y.amount, y.id, y.method, y.note,
+             (y.purpose = 'supplier_payment' AND EXISTS
+               (SELECT 1 FROM payments r WHERE r.reverses_id = y.id)),
+             y.purpose = 'supplier_payment',
+             ${userNameSql('y.created_by')}
+        FROM payments y
+       WHERE y.party_type = 'supplier' AND y.party_id = ?1
+         AND NOT (y.source_table = 'purchase_invoices' AND ${edited('y.source_id')})
+         AND NOT EXISTS (SELECT 1 FROM payments o WHERE o.id = y.reverses_id
+                         AND o.purpose = 'supplier_payment')
       ORDER BY at, ord
     ''',
           variables: [Variable.withString(supplierId)],
@@ -288,22 +332,16 @@ class SuppliersRepo {
       final amount = Money(r.read<int>('amount'));
       final kind = r.read<String>('kind');
       final ref = r.readNullable<String>('ref');
-      final who = r.readNullable<String>('who');
+      final no = ref == null ? '' : ' رقم $ref';
+      final method = paymentMethodLabels[ref] ?? ref;
       final (desc, debit) = switch (kind) {
-        'purchase' => ('فاتورة شراء${ref == null ? '' : ' رقم $ref'}', true),
-        'void' => ('إلغاء فاتورة شراء${ref == null ? '' : ' رقم $ref'}', false),
-        'edit' => (
-          'تعديل فاتورة شراء${ref == null ? '' : ' رقم $ref'} (قبل التعديل)',
-          false,
-        ),
-        'payment' => (
-          'دفعة (${paymentMethodLabels[ref] ?? ref})'
-              '${who == null ? '' : ' – $who'}',
-          false,
-        ),
-        _ => ('عكس دفعة', true),
+        'purchase' => ('فاتورة شراء$no', true),
+        'void' => ('إلغاء فاتورة شراء$no', false),
+        'payment' => ('دفعة $method', false),
+        _ => ('رجوع دفعة $method', true),
       };
-      bal = debit ? bal + amount : bal - amount;
+      final removed = r.read<bool>('removed');
+      if (!removed) bal = debit ? bal + amount : bal - amount;
       out.add(
         StatementEntry(
           byName: r.readNullable<String>('by_name'),
@@ -313,6 +351,10 @@ class SuppliersRepo {
           credit: debit ? const Money.zero() : amount,
           balance: bal,
           sourceId: r.read<String>('src'),
+          kind: kind,
+          note: r.readNullable<String>('who'),
+          removed: removed,
+          own: r.read<bool>('own'),
         ),
       );
     }

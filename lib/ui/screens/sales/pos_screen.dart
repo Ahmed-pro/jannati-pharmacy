@@ -1,9 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme.dart';
-
 import '../../../app_services.dart';
-import '../../../core/categories.dart';
 import '../../../core/dates.dart';
 import '../../../core/errors.dart';
 import '../../../core/money.dart';
@@ -15,23 +12,42 @@ import '../../../data/repo/medical_index.dart';
 import '../../../data/repo/medicines_repo.dart';
 import '../../../data/repo/price_tiers.dart';
 import '../../../data/repo/sales_service.dart';
-import '../../widgets/common.dart';
-import '../../widgets/medical_widgets.dart';
-import '../../widgets/method_picker.dart';
-import '../../widgets/payer_dialog.dart';
-import 'customer_picker.dart';
 import '../../../printing/print_settings.dart';
-import '../../widgets/print_actions.dart';
 import '../../../core/sfx.dart';
 import '../../../core/units.dart';
+import '../../theme.dart';
+import '../../widgets/common.dart';
+import '../../widgets/date_field.dart';
+import '../../widgets/medical_widgets.dart';
+import '../../widgets/payment_dialog.dart';
+import '../../widgets/print_actions.dart';
 import '../barcode_scanner_screen.dart';
 import '../inventory/medicine_form_screen.dart';
-import '../medical/medicine_info_screen.dart';
+import 'checkout_panel.dart';
+import 'customer_picker.dart';
+import 'sale_unit_sheet.dart';
+import 'sales_history_screen.dart';
+
+/// كيف تبدأ شاشة البيع: كما هي، أو بالكتابة في البحث، أو بمسح باركود.
+enum PosStart { none, search, scan }
 
 /// نقطة البيع: بحث بالاسم أو الباركود (يدعم قارئ الباركود الذي يعمل كلوحة مفاتيح)،
 /// سلة، خصم، طريقة دفع، إتمام.
 class PosScreen extends StatefulWidget {
-  const PosScreen({super.key, required this.cart, this.editing, this.onSaved});
+  const PosScreen({
+    super.key,
+    required this.cart,
+    this.title,
+    this.editing,
+    this.onSaved,
+    this.start = PosStart.none,
+  });
+
+  /// اسم الشاشة لغير البيع العادي: تعديل فاتورة، أو فاتورة ليوم سابق.
+  final String? title;
+
+  /// ما طلبه المستخدم قبل فتح الشاشة.
+  final PosStart start;
 
   /// الفاتورة التي تُعدّل، أو null لبيع جديد.
   final SalesInvoice? editing;
@@ -60,23 +76,17 @@ class SaleEntryScreen extends StatelessWidget {
   final SalesInvoice? editing;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    body: PosScreen(
-      cart: cart,
-      editing: editing,
-      onSaved: (r) => Navigator.pop(context, r),
-    ),
+  Widget build(BuildContext context) => PosScreen(
+    title: title,
+    cart: cart,
+    editing: editing,
+    onSaved: (r) => Navigator.pop(context, r),
   );
 }
 
 class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _focus = FocusNode();
-  late String _method = widget.editing?.paymentMethod ?? 'cash';
-  late PayerInfo? _payer = widget.editing?.note == null
-      ? null
-      : PayerInfo(name: widget.editing!.note!);
   bool _saving = false;
   Future<List<MedicineStock>>? _results;
 
@@ -95,6 +105,15 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _focus.addListener(_refresh);
+    if (widget.start == PosStart.none) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.start == PosStart.scan) {
+        _scanToCart();
+      } else {
+        _focus.requestFocus();
+      }
+    });
   }
 
   void _refresh() {
@@ -128,12 +147,6 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
           ? null
           : s.medicines.searchStock(q, limit: 25);
     });
-  }
-
-  void _clearSearch() {
-    _search.clear();
-    setState(() => _results = null);
-    _focus.requestFocus();
   }
 
   /// ينهي البحث ويعرض السلة والدفع.
@@ -179,9 +192,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     }
     if (found.isEmpty) {
       Sounds.instance.play(Sfx.error);
-      _toast(
-        'الباركود $code غير مسجل لأي صنف. ابحث بالاسم أو سجّله من المخزون.',
-      );
+      _note('الباركود $code غير مسجل لأي دواء. ابحث بالاسم.');
       return;
     }
     _add(await s.medicines.stockOf(found.single.id));
@@ -191,7 +202,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   void _chooseSame(String code) {
     _search.text = code.trim();
     _onQuery(code);
-    _toast('الباركود مسجل لأكثر من دواء. اختر الدواء من القائمة.');
+    _note('الباركود مسجل لأكثر من دواء. اختر الدواء من القائمة.');
   }
 
   /// [details]: ضغط على الدواء نفسه، فتُعرض تفاصيله دائمًا. المسح بالباركود
@@ -200,7 +211,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     final m = _withFreed(found);
     if (m.sellableQty <= 0 && !details) {
       Sounds.instance.play(Sfx.error);
-      _toast('"${m.medicine.tradeName}" غير متوفر (لا توجد كمية صالحة للبيع)');
+      _note('"${m.medicine.tradeName}" غير متوفر الآن');
       return;
     }
     final (tiers, quote) = await _prices(m.medicine);
@@ -220,10 +231,11 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
         can(SessionScope.of(context), Permission.manageInventory);
     final u = units.length == 1 && !canSplit && !details
         ? units.single
-        : await _pickUnit(
+        : await pickSaleUnit(
+            context,
             m,
             units,
-            canSplit: canSplit,
+            onSplit: canSplit ? () => _split(m) : null,
             tiers: tiers,
             showCost: can(
               SessionScope.of(context),
@@ -341,109 +353,22 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     }
     if (left > 0) {
       Sounds.instance.play(Sfx.error);
-      _toast(
+      _note(
         'الكمية المتوفرة من "${med.tradeName}" هي '
         '${describeQty(m.sellableQty, med.saleUnits)} فقط',
       );
     } else if (moved != null) {
-      _toast(
+      _note(
         'خلصت كمية "${med.tradeName}" على سعر ${moved.$1.format()}، '
         'والباقي بسعر ${moved.$2.format()}',
       );
     }
   }
 
-  /// نافذة: حبة أم شريط أم علبة؟ ما لا تكفيه الكمية يظهر معطّلًا.
-  Future<SaleUnit?> _pickUnit(
-    MedicineStock m,
-    List<SaleUnit> units, {
-    bool canSplit = false,
-    List<PriceTier> tiers = const [],
-    bool showCost = false,
-    bool showProfit = false,
-  }) => showModalBottomSheet<SaleUnit>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (sheet) => ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      children: [
-        ListTile(
-          title: Text(
-            m.medicine.tradeName,
-            style: Theme.of(sheet).textTheme.titleLarge,
-          ),
-          subtitle: Text(
-            [
-              if (m.medicine.scientificName != null) m.medicine.scientificName!,
-              ?categoryLabel(m.medicine.category),
-              if (m.medicine.manufacturer != null)
-                'الشركة: ${m.medicine.manufacturer}',
-              if (m.medicine.barcode != null) 'الباركود: ${m.medicine.barcode}',
-              m.isOutOfStock
-                  ? 'غير متوفر'
-                  : 'المتوفر: ${describeQty(m.sellableQty, units)}',
-              if (m.nearestExpiry != null) 'أقرب صلاحية: ${m.nearestExpiry}',
-              if (m.hasExpired)
-                'منتهي الصلاحية: ${describeQty(m.expiredQty, units)}',
-              if (!m.medicine.allowDiscount) 'الخصم غير مسموح',
-              if (tiers.length > 1)
-                for (final t in tiers)
-                  'بسعر ${t.label}: ${describeQty(t.qty, t.units)}',
-            ].join('\n'),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.medical_information_outlined),
-          title: const Text('المعلومات والبدائل وجرعة الطفل'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(sheet).push(
-            MaterialPageRoute<void>(
-              builder: (_) => MedicineInfoScreen(medicineId: m.medicine.id),
-            ),
-          ),
-        ),
-        for (final u in units)
-          ListTile(
-            enabled: m.sellableQty >= u.factor,
-            leading: const Icon(Icons.medication_outlined),
-            title: Text(u.name.isEmpty ? 'إضافة للسلة' : u.name),
-            subtitle: u.factor == 1 && !showCost
-                ? null
-                : Text(
-                    [
-                      if (u.factor > 1) '${u.factor} ${units.first.name}',
-                      if (showCost)
-                        'سعر الشراء ${m.medicine.costOf(u.factor).format()}',
-                      if (showProfit)
-                        'الربح ${(u.price - m.medicine.costOf(u.factor)).format()}',
-                    ].join(' • '),
-                  ),
-            trailing: Text(
-              u.price.format(),
-              style: Theme.of(sheet).textTheme.titleMedium,
-            ),
-            onTap: () => Navigator.pop(sheet, u),
-          ),
-        if (canSplit)
-          ListTile(
-            leading: const Icon(Icons.call_split),
-            title: const Text('حبة أو شريط'),
-            subtitle: const Text('حدد العدد والسعر مرة واحدة لهذا الدواء'),
-            onTap: () {
-              Navigator.pop(sheet);
-              _split(m);
-            },
-          ),
-      ],
-    ),
-  );
-
   /// تقسيم العلبة من صفحة البيع، ثم سؤال الوحدة من جديد.
   Future<void> _split(MedicineStock m) async {
     if (cart.lines.any((l) => l.medicineId == m.medicine.id)) {
-      _toast('احذف "${m.medicine.tradeName}" من السلة أولًا ثم قسّم العلبة');
+      _note('احذف "${m.medicine.tradeName}" من السلة أولًا ثم قسّم العلبة');
       return;
     }
     final saved = await Navigator.of(context).push<bool>(
@@ -456,9 +381,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     if (mounted) await _add(fresh);
   }
 
-  void _toast(String msg) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg)));
+  void _note(String msg) => showNote(context, msg);
 
   String _unitOf(CartLine l) => l.unit == null ? '' : ' ${l.unit}';
 
@@ -472,116 +395,13 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     if (q == null) return;
     if (cart.setQty(l.key, q)) return;
     if (l.tierQty == null) {
-      _toast('الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط');
+      _note('الكمية المتوفرة ${cart.maxQty(l)}${_unitOf(l)} فقط');
       return;
     }
     // أكثر مما بقي بهذا السعر: يكمل بالسعر التالي.
     final max = cart.maxQty(l);
     cart.setQty(l.key, max);
     await _addUnits(l.medicineId, l.unit ?? '', l.factor, q - max);
-  }
-
-  Future<void> _editDiscount() async {
-    final c = TextEditingController(
-      text: cart.discount.isZero ? '' : cart.discount.toPlainString(),
-    );
-    final v = await showDialog<Money>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('خصم بالشيكل'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'الحد الأقصى: ${cart.discountable.format()} '
-              '(الأصناف التي تسمح بالخصم فقط)',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: c,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(
-                labelText: 'كم شيكل الخصم؟',
-                suffixText: '₪',
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, const Money.zero()),
-            child: const Text('بدون خصم'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-            onPressed: () {
-              final m = Money.tryParse(c.text.isEmpty ? '0' : c.text);
-              if (m != null) Navigator.pop(dctx, m);
-            },
-            child: const Text('تطبيق'),
-          ),
-        ],
-      ),
-    );
-    if (v == null) return;
-    if (!cart.setDiscount(v)) {
-      _toast('الخصم أكبر من المسموح (${cart.discountable.format()})');
-    }
-  }
-
-  void _step({required bool up}) {
-    if (cart.stepTotal(up: up)) return;
-    _toast(
-      cart.total <= Money.shekels(1)
-          ? 'لا يمكن إنقاص المبلغ أكثر'
-          : 'الخصم أكبر من المسموح (${cart.discountable.format()})',
-    );
-  }
-
-  Future<bool> _confirmElectronic() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dctx) => AlertDialog(
-        title: Text('الدفع عبر ${paymentMethodLabels[_method]}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              cart.total.format(),
-              style: Theme.of(dctx).textTheme.headlineMedium
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'تأكد بنفسك من وصول إشعار الدفع بالمبلغ الصحيح، ثم اضغط الزر.',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-        actionsAlignment: MainAxisAlignment.center,
-        actionsOverflowDirection: VerticalDirection.up,
-        actions: [
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: context.appColors.success,
-            ),
-            onPressed: () => Navigator.pop(dctx, true),
-            icon: const Icon(Icons.verified_outlined),
-            label: const Text('وصلني الإشعار – إتمام الدفع'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, false),
-            child: const Text('لم يصل بعد – رجوع'),
-          ),
-        ],
-      ),
-    );
-    return ok == true;
   }
 
   /// (أكمل البيع؟، التنبيهات التي تجاوزها البائع). فاتورة تُعدّل بنفس
@@ -599,7 +419,7 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
       ];
     } catch (e) {
       // لا يوقف البيع، لكن البائع يعرف أن الفحص لم يتم.
-      if (mounted) _toast('تعذر فحص تداخلات الأدوية: ${userMessage(e)}');
+      if (mounted) _note('تعذر فحص تداخلات الأدوية: ${userMessage(e)}');
       return (true, const <CartAlert>[]);
     }
     if (stops.isEmpty || !mounted) return (true, stops);
@@ -608,31 +428,44 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
 
   Future<void> _checkout() async {
     if (cart.isEmpty || _saving) return;
-    if (_method == 'credit' && cart.customerId == null) {
+    final method = cart.method;
+    if (method == 'credit' && cart.customerId == null) {
       final c = await pickCustomer(context);
       if (c == null) return;
       cart.setCustomer(c.$1, c.$2);
     }
     if (!mounted) return;
     final was = widget.editing;
-    // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
     // الزر مقفول أثناء الفحص، فلا تُحفظ الفاتورة مرتين بضغطتين.
     setState(() => _saving = true);
     final (go, warned) = await _checkAlerts();
     if (!mounted) return;
     setState(() => _saving = false);
     if (!go) return;
+    // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
     var confirmed =
         was != null &&
-        was.paymentMethod == _method &&
+        was.paymentMethod == method &&
         was.total == cart.total.agorot &&
         was.customerId == cart.customerId;
+    // الملاحظة هي صاحب الدفعة الإلكترونية، وما كُتب قبلها يبقى إن بقيت الطريقة.
+    var note = was?.paymentMethod == method ? was?.note : null;
+    final electronic = electronicMethods.contains(method);
     if (confirmed) {
-      // لا سؤال.
-    } else if (electronicMethods.contains(_method)) {
-      confirmed = await _confirmElectronic();
-      if (!confirmed) return;
-    } else if (_method == 'credit') {
+      if (electronic) note = cart.payer?.text;
+    } else if (electronic) {
+      final payer = await confirmElectronicPayment(
+        context,
+        method: method,
+        amount: cart.total,
+        payer: cart.payer,
+        onTyped: (p) => cart.payer = p.isEmpty ? null : p,
+      );
+      // لم يصل الإشعار بعد. ما كُتب عن صاحب الدفعة يبقى في السلة.
+      if (payer == null) return;
+      confirmed = true;
+      note = payer.text;
+    } else if (method == 'credit') {
       if (!await confirmDialog(
         context,
         title: 'بيع آجل',
@@ -661,12 +494,12 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
               priceKey: l.priceKey,
             ),
         ],
-        method: _method,
+        method: method,
         discount: cart.discount,
         extra: cart.extra,
         customerId: cart.customerId,
         electronicConfirmed: confirmed,
-        note: _payer?.text,
+        note: note,
         soldAt: _soldAt,
       );
       result = was == null
@@ -691,10 +524,6 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
         return;
       }
       cart.reset();
-      setState(() {
-        _method = 'cash';
-        _payer = null;
-      });
       if (!_touchTyping) _focus.requestFocus();
       await _afterSale(result!);
       if (mounted && result!.priceNotices.isNotEmpty) {
@@ -704,15 +533,16 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   }
 
   /// خلصت كمية بسعر وصار البيع بسعر آخر.
-  Future<void> _showPriceNotices(List<String> notices) => showDialog<void>(
-    context: context,
-    builder: (dctx) => AlertDialog(
-      icon: const Icon(Icons.price_change_outlined),
-      title: const Text('تغيّر سعر البيع'),
-      content: SingleChildScrollView(child: Text(notices.join('\n\n'))),
-      actions: [
+  Future<void> _showPriceNotices(List<String> notices) => showSheet<void>(
+    context,
+    title: 'تغيّر سعر البيع',
+    builder: (sheet) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(notices.join('\n\n')),
+        const SizedBox(height: 18),
         FilledButton(
-          onPressed: () => Navigator.pop(dctx),
+          onPressed: () => Navigator.pop(sheet),
           child: const Text('فهمت'),
         ),
       ],
@@ -729,25 +559,15 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
       await printInvoice(context, r.invoiceId);
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message, style: const TextStyle(fontSize: 16)),
-          backgroundColor: context.appColors.success,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 6),
-          // بدونها يبقى الشريط ظاهرًا ويغطي الأزرار حتى يُضغط.
-          persist: false,
-          action: SnackBarAction(
-            label: 'طباعة',
-            textColor: Colors.white,
-            onPressed: () {
-              if (mounted) printInvoice(context, r.invoiceId);
-            },
-          ),
-        ),
-      );
+    showSuccess(
+      context,
+      message,
+      sound: false,
+      action: 'طباعة',
+      onAction: () {
+        if (mounted) printInvoice(context, r.invoiceId);
+      },
+    );
   }
 
   /// اليوم المعروض: المختار، أو يوم الفاتورة التي تُعدّل، أو اليوم.
@@ -777,334 +597,296 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _pickDay() async {
-    final now = DateTime.now();
-    final d = await showDatePicker(
-      context: context,
-      helpText: 'تاريخ البيع',
-      initialDate: DateTime.parse(_day),
-      firstDate: DateTime(2020),
-      lastDate: now,
+    final day = await pickDay(
+      context,
+      _day,
+      title: 'تاريخ البيع',
+      last: DateTime.now(),
     );
-    if (d == null) return;
-    final day = formatDate(d);
+    if (day == null) return;
     cart.soldOn = widget.editing == null && day == todayLocal() ? null : day;
   }
 
-  Widget _compactBar(ThemeData t) => cart.isEmpty
-      ? const SizedBox.shrink()
-      : Material(
-          elevation: 8,
-          color: t.colorScheme.surface,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'السلة (${cart.lines.length}): ${cart.total.format()}',
-                      style: t.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(100, 40),
-                    ),
-                    onPressed: _closeSearch,
-                    child: const Text('السلة والدفع'),
-                  ),
-                ],
-              ),
-            ),
+  /// وقت البحث: السلة في سطر واحد فوق لوحة المفاتيح.
+  Widget _compactBar(BuildContext context) => BottomAction(
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            'السلة (${cart.lines.length}): ${cart.total.format()}',
+            style: context.texts.titleMedium,
           ),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(120, 46)),
+          onPressed: _closeSearch,
+          child: const Text('السلة والدفع'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _resultList() => FutureBuilder<List<MedicineStock>>(
+    future: _results,
+    builder: (context, snap) {
+      final list = snap.data ?? const <MedicineStock>[];
+      if (snap.connectionState == ConnectionState.done && list.isEmpty) {
+        return const EmptyState(
+          icon: Icons.search_off,
+          text: 'لا نتائج',
+          hint: 'جرّب جزءًا من الاسم التجاري أو العلمي',
         );
+      }
+      return ListView(
+        padding: pagePadding(context, top: 12),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: [
+          if (list.isNotEmpty)
+            Shelf(
+              margin: EdgeInsets.zero,
+              children: [for (final m in list) _result(context, m)],
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _result(BuildContext context, MedicineStock m) {
+    final out = m.sellableQty <= 0;
+    final faint = out ? Theme.of(context).disabledColor : null;
+    return ListTile(
+      title: Text(
+        m.medicine.tradeName,
+        style: context.texts.titleMedium?.copyWith(fontSize: 16, color: faint),
+      ),
+      subtitle: Text(
+        joinText([
+          out
+              ? 'غير متوفر'
+              : 'المتوفر ${describeQty(m.sellableQty, m.medicine.saleUnits)}',
+          m.medicine.scientificName,
+        ]),
+        style: out ? TextStyle(color: faint) : null,
+      ),
+      trailing: Text(
+        m.hasPriceTiers ? 'أكثر من سعر' : Money(m.medicine.salePrice).format(),
+        style: context.texts.titleMedium?.copyWith(fontSize: 16, color: faint),
+      ),
+      onTap: () => _add(m, details: true),
+    );
+  }
+
+  Widget _cartList(BuildContext context) => ListView(
+    padding: pagePadding(context, top: 12),
+    children: [
+      Shelf(
+        margin: EdgeInsets.zero,
+        children: [
+          for (final l in cart.lines)
+            _CartRow(
+              key: ValueKey(l.key),
+              line: l,
+              onOpen: () => _details(l.medicineId),
+              onLess: () => cart.setQty(l.key, l.qty - 1),
+              onMore: () {
+                if (!cart.setQty(l.key, l.qty + 1)) {
+                  _addUnits(l.medicineId, l.unit ?? '', l.factor, 1);
+                }
+              },
+              onQty: () => _editQty(l),
+            ),
+        ],
+      ),
+      CartAlertStrip(medicineIds: {for (final l in cart.lines) l.medicineId}),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
     final ctx = SessionScope.of(context);
-    final canDiscount = can(ctx, Permission.giveDiscount);
     final canDate = can(ctx, Permission.voidInvoices);
-    final t = Theme.of(context);
     return ListenableBuilder(
       listenable: cart,
-      builder: (context, _) => Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-            child: Row(
+      builder: (context, _) {
+        final old = _day != todayLocal();
+        return Scaffold(
+          appBar: BoxBar(
+            title: widget.title ?? 'البيع',
+            collapsed: _searching,
+            actions: [
+              if (canDate && !old)
+                IconButton(
+                  tooltip: 'بيع بتاريخ سابق',
+                  icon: const Icon(Icons.event_outlined),
+                  onPressed: _pickDay,
+                ),
+              if (widget.onSaved == null)
+                TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const SalesHistoryScreen(),
+                    ),
+                  ),
+                  child: const Text('فواتير البيع'),
+                ),
+              const SizedBox(width: 4),
+            ],
+            bottom: SearchCapsule(
+              strong: true,
+              hint: 'ابحث بالاسم أو امسح الباركود',
+              controller: _search,
+              focusNode: _focus,
+              onChanged: _onQuery,
+              onSubmitted: _onSubmitted,
+              onClose: _touchTyping ? _closeSearch : null,
+              onScan: _scanToCart,
+            ),
+          ),
+          body: Column(
+            children: [
+              // تاريخ قديم يبقى ظاهرًا كي لا تُسجل فاتورة اليوم فيه.
+              if (old)
+                _DayStrip(
+                  day: _day,
+                  onChange: canDate ? _pickDay : null,
+                  onToday: widget.onSaved == null
+                      ? () => cart.soldOn = null
+                      : null,
+                ),
+              Expanded(
+                child: _results != null
+                    ? _resultList()
+                    : cart.isEmpty
+                    ? EmptyState(
+                        icon: Icons.shopping_cart_outlined,
+                        text: 'السلة فارغة',
+                        hint: widget.editing == null
+                            ? 'ابحث عن دواء أو امسح الباركود'
+                            : 'أضف دواء ثم احفظ، أو ارجع بلا تعديل',
+                      )
+                    : _cartList(context),
+              ),
+              if (_searching && !cart.isEmpty) _compactBar(context),
+            ],
+          ),
+          bottomNavigationBar: _searching || cart.isEmpty
+              ? null
+              : CheckoutPanel(
+                  cart: cart,
+                  canDiscount: can(ctx, Permission.giveDiscount),
+                  action: widget.editing == null
+                      ? 'إتمام البيع'
+                      : 'حفظ التعديل',
+                  busy: _saving,
+                  onDone: _checkout,
+                  onProblem: _note,
+                ),
+        );
+      },
+    );
+  }
+}
+
+/// سطر في السلة: الاسم ومجموعه، ثم سعر الواحدة وعددها.
+class _CartRow extends StatelessWidget {
+  const _CartRow({
+    super.key,
+    required this.line,
+    required this.onOpen,
+    required this.onLess,
+    required this.onMore,
+    required this.onQty,
+  });
+  final CartLine line;
+  final VoidCallback onOpen;
+  final VoidCallback onLess;
+  final VoidCallback onMore;
+  final VoidCallback onQty;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.texts;
+    final unit = line.unit;
+    return InkWell(
+      onTap: onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: Text(bidi(line.name), style: t.titleMedium)),
+                const SizedBox(width: 12),
+                Text(line.total.format(), style: t.titleMedium),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _search,
-                    focusNode: _focus,
-                    onChanged: _onQuery,
-                    onSubmitted: _onSubmitted,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: 'ابحث بالاسم أو امسح الباركود',
-                      prefixIcon: const Icon(Icons.qr_code_scanner),
-                      suffixIcon: _search.text.isEmpty
-                          ? null
-                          : IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: _clearSearch,
-                            ),
+                  child: Text(
+                    // سعر الواحدة يُكتب حين يختلف عن مجموع السطر.
+                    line.qty == 1
+                        ? ''
+                        : unit == null
+                        ? 'الواحد ${line.unitPrice.format()}'
+                        : 'ال$unit ${line.unitPrice.format()}',
+                    style: t.bodyMedium?.copyWith(
+                      color: context.appColors.muted,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  tooltip: 'مسح الباركود بالكاميرا',
-                  iconSize: 28,
-                  style: IconButton.styleFrom(minimumSize: const Size(56, 56)),
-                  onPressed: _scanToCart,
-                  icon: const Icon(Icons.photo_camera_outlined),
+                QtyStepper(
+                  text: unit == null ? '${line.qty}' : '${line.qty} $unit',
+                  last: line.qty == 1,
+                  onLess: onLess,
+                  onMore: onMore,
+                  onText: onQty,
+                  minWidth: 72,
                 ),
               ],
             ),
-          ),
-          Expanded(
-            child: _results != null
-                ? FutureBuilder<List<MedicineStock>>(
-                    future: _results,
-                    builder: (context, snap) {
-                      final list = snap.data ?? const <MedicineStock>[];
-                      if (snap.connectionState == ConnectionState.done &&
-                          list.isEmpty) {
-                        return const EmptyState(
-                          icon: Icons.search_off,
-                          text: 'لا نتائج',
-                        );
-                      }
-                      return ListView.separated(
-                        itemCount: list.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (_, i) {
-                          final m = list[i];
-                          final out = m.sellableQty <= 0;
-                          return ListTile(
-                            title: Text(
-                              m.medicine.tradeName,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: out ? t.disabledColor : null,
-                              ),
-                            ),
-                            subtitle: Text(
-                              out
-                                  ? 'غير متوفر'
-                                  : 'المتوفر: ${describeQty(m.sellableQty, m.medicine.saleUnits)}'
-                                        '${m.medicine.scientificName == null ? '' : ' • ${m.medicine.scientificName}'}',
-                            ),
-                            trailing: Text(
-                              m.hasPriceTiers
-                                  ? 'أكثر من سعر'
-                                  : Money(m.medicine.salePrice).format(),
-                              style: t.textTheme.titleMedium,
-                            ),
-                            onTap: () => _add(m, details: true),
-                          );
-                        },
-                      );
-                    },
-                  )
-                : cart.isEmpty
-                ? const EmptyState(
-                    icon: Icons.shopping_cart_outlined,
-                    text: 'السلة فارغة\nابحث عن دواء أو امسح الباركود',
-                  )
-                : ListView.separated(
-                    itemCount: cart.lines.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, i) {
-                      final l = cart.lines[i];
-                      return ListTile(
-                        onTap: () => _details(l.medicineId),
-                        title: Text(
-                          l.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          '${l.unitPrice.format()} × ${l.qty}${_unitOf(l)} = ${l.total.format()}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.remove_circle_outline),
-                              onPressed: () => cart.setQty(l.key, l.qty - 1),
-                            ),
-                            InkWell(
-                              onTap: () => _editQty(l),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                ),
-                                child: Text(
-                                  '${l.qty}',
-                                  style: t.textTheme.titleLarge,
-                                ),
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.add_circle_outline),
-                              onPressed: () {
-                                if (!cart.setQty(l.key, l.qty + 1)) {
-                                  _addUnits(
-                                    l.medicineId,
-                                    l.unit ?? '',
-                                    l.factor,
-                                    1,
-                                  );
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          if (cart.lines.isNotEmpty && !_searching)
-            CartAlertStrip(
-              medicineIds: {for (final l in cart.lines) l.medicineId},
-            ),
-          if (_searching)
-            _compactBar(t)
-          else
-            Material(
-              elevation: 8,
-              color: t.colorScheme.surface,
-              child: SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // تاريخ قديم يبقى ظاهرًا كي لا تُسجل فاتورة اليوم فيه.
-                      if (_day != todayLocal())
-                        Material(
-                          color: t.colorScheme.tertiaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                          child: ListTile(
-                            dense: true,
-                            leading: const Icon(Icons.event_outlined),
-                            title: Text('تاريخ البيع: $_day'),
-                            onTap: canDate ? _pickDay : null,
-                            trailing: widget.onSaved != null
-                                ? const Icon(Icons.edit_outlined, size: 18)
-                                : TextButton(
-                                    onPressed: () => cart.soldOn = null,
-                                    child: const Text('رجوع لليوم'),
-                                  ),
-                          ),
-                        ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'المجموع: ${cart.subtotal.format()}'
-                              '${cart.discount.isZero ? '' : '  • خصم: ${cart.discount.format()}'}'
-                              '${cart.extra.isZero ? '' : '  • زيادة: ${cart.extra.format()}'}',
-                            ),
-                          ),
-                          if (canDate && _day == todayLocal())
-                            TextButton.icon(
-                              onPressed: _pickDay,
-                              icon: const Icon(Icons.event_outlined, size: 18),
-                              label: const Text('اليوم'),
-                            ),
-                          if (canDiscount && !cart.isEmpty)
-                            TextButton.icon(
-                              onPressed: _editDiscount,
-                              icon: const Icon(Icons.sell_outlined, size: 18),
-                              label: const Text('خصم ₪'),
-                            ),
-                        ],
-                      ),
-                      Row(
-                        children: [
-                          Text('الإجمالي', style: t.textTheme.titleMedium),
-                          const Spacer(),
-                          if (canDiscount && !cart.isEmpty)
-                            IconButton.filledTonal(
-                              tooltip: 'إنقاص لعدد صحيح',
-                              icon: const Icon(Icons.remove),
-                              onPressed: () => _step(up: false),
-                            ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            child: Text(
-                              cart.total.format(),
-                              style: t.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          if (canDiscount && !cart.isEmpty)
-                            IconButton.filledTonal(
-                              tooltip: 'زيادة لعدد صحيح',
-                              icon: const Icon(Icons.add),
-                              onPressed: () => _step(up: true),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: MethodPicker(
-                          methods: saleMethods,
-                          selected: _method,
-                          onChanged: (m) => setState(() => _method = m),
-                          payer: _payer,
-                          onPayer: (p) => setState(() => _payer = p),
-                        ),
-                      ),
-                      if (_method == 'credit' || cart.customerId != null)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          dense: true,
-                          leading: const Icon(Icons.person_outline),
-                          title: Text(cart.customerName ?? 'اختر الزبون'),
-                          trailing: cart.customerId == null
-                              ? null
-                              : IconButton(
-                                  icon: const Icon(Icons.clear),
-                                  onPressed: () => cart.setCustomer(null, null),
-                                ),
-                          onTap: () async {
-                            final c = await pickCustomer(context);
-                            if (c != null) cart.setCustomer(c.$1, c.$2);
-                          },
-                        ),
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        onPressed: cart.isEmpty || _saving ? null : _checkout,
-                        icon: _saving
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.check_circle_outline),
-                        label: Text(
-                          widget.editing == null
-                              ? 'إتمام البيع'
-                              : 'حفظ التعديل',
-                        ),
-                      ),
-                    ],
-                  ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// البيع يُسجل بتاريخ غير اليوم.
+class _DayStrip extends StatelessWidget {
+  const _DayStrip({required this.day, this.onChange, this.onToday});
+  final String day;
+  final VoidCallback? onChange;
+  final VoidCallback? onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    final x = context.appColors;
+    return Material(
+      color: x.warningContainer,
+      child: Padding(
+        padding: pagePadding(context, top: 4, bottom: 4),
+        child: Row(
+          children: [
+            Icon(Icons.event_outlined, size: 20, color: x.onWarningContainer),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'تاريخ البيع: ${fullDayText(day)}',
+                style: context.texts.titleSmall?.copyWith(
+                  color: x.onWarningContainer,
                 ),
               ),
             ),
-        ],
+            if (onChange != null)
+              TextButton(onPressed: onChange, child: const Text('تغيير')),
+            if (onToday != null)
+              TextButton(onPressed: onToday, child: const Text('رجوع لليوم')),
+          ],
+        ),
       ),
     );
   }

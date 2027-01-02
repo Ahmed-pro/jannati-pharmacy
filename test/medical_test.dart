@@ -9,6 +9,7 @@ import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/import/medical_import.dart';
 import 'package:pharmaflow/data/import/xlsx.dart';
 import 'package:pharmaflow/data/repo/medical_repo.dart';
+import 'package:pharmaflow/data/repo/medicine_sheet.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/sync/remote_store.dart';
 import 'package:pharmaflow/sync/sync_engine.dart';
@@ -145,7 +146,7 @@ void main() {
         ingredient: Ingredient('s', amount: mg, unit: 'mg'),
         form: DrugForm.tablet,
       ).doses.single;
-      expect(of(250, 20).measure, '1 حبة');
+      expect(of(250, 20).measure, 'حبة واحدة');
       final none = of(500, 20);
       expect(none.measure, isNull);
       expect(none.measureNote, contains('لا تساوي'));
@@ -194,7 +195,7 @@ void main() {
       final r = byWeight(indication: 'س', maxDailyPerKg: 60);
       final back = DoseRule.fromJson('dose', r.toJson());
       expect(back.toJson(), r.toJson());
-      expect(back.summary, r.summary);
+      expect(back.text(), r.text());
       expect(DoseRule.fromJson('new', const {}).verdict, DoseVerdict.doctor);
     });
   });
@@ -295,11 +296,6 @@ void main() {
         repo.saveFact(e.ctx, s, Topic.lactation, input('avoid')),
         throwsA(isA<BusinessException>()),
       );
-      // خاصية تختلف بين الشركات لا تُكتب على المادة.
-      await expectLater(
-        repo.saveFact(e.ctx, s, Topic.sugar, input('no')),
-        throwsA(isA<BusinessException>()),
-      );
       await expectLater(
         repo.saveSubstance(e.ctx, name: 'ألفا'),
         throwsA(isA<BusinessException>()),
@@ -333,20 +329,19 @@ void main() {
         old: await record(id),
       );
       expect(await shown(), isNull);
-      expect(await repo.watchPending().first, hasLength(1));
+      expect((await repo.sheet(m.id)).drafts.single.id, id);
       await approve(id);
       expect(await shown(), 'caution');
-      await repo.withdraw(e.ctx, await record(id));
-      expect(await shown(), isNull);
+      expect((await repo.sheet(m.id)).drafts, isEmpty);
     });
 
     test('الكاشير لا يكتب ولا يعتمد', () async {
       final s = MedicalSubject.substance(alpha);
       await expectLater(
-        repo.saveFact(e.cashier, s, Topic.heart, input('ok')),
+        repo.saveFact(e.cashier, s, Topic.elderly, input('ok')),
         throwsA(isA<BusinessException>()),
       );
-      final id = await repo.saveFact(e.ctx, s, Topic.heart, input('ok'));
+      final id = await repo.saveFact(e.ctx, s, Topic.elderly, input('ok'));
       await expectLater(
         repo.approve(e.cashier, [await record(id)], pharmacist: 'x'),
         throwsA(isA<BusinessException>()),
@@ -359,33 +354,33 @@ void main() {
       final a = await repo.saveFact(
         e.ctx,
         MedicalSubject.substance(alpha),
-        Topic.kidney,
+        Topic.elderly,
         input('ok'),
       );
       await approve(a);
-      var t = (await repo.index()).topic(m, Topic.kidney);
+      var t = (await repo.index()).topic(m, Topic.elderly);
       expect(t.value, isNull);
       expect(t.missing, ['Beta']);
-      expect((await repo.index()).matches(m, {Topic.kidney: 'ok'}), isFalse);
+      expect((await repo.index()).matches(m, {Topic.elderly: 'ok'}), isFalse);
       final b = await repo.saveFact(
         e.ctx,
         MedicalSubject.substance(beta),
-        Topic.kidney,
+        Topic.elderly,
         input('avoid'),
       );
       await approve(b);
-      t = (await repo.index()).topic(m, Topic.kidney);
+      t = (await repo.index()).topic(m, Topic.elderly);
       expect(t.value!.code, 'avoid');
       // المكتوب على الدواء نفسه يحل محل المادتين.
       final own = await repo.saveFact(
         e.ctx,
         MedicalSubject.medicine(m.id),
-        Topic.kidney,
+        Topic.elderly,
         input('caution'),
       );
       await approve(own);
       expect(
-        (await repo.index()).topic(m, Topic.kidney).value!.code,
+        (await repo.index()).topic(m, Topic.elderly).value!.code,
         'caution',
       );
     });
@@ -396,13 +391,13 @@ void main() {
       final id = await repo.saveFact(
         e.ctx,
         MedicalSubject.substance(alpha),
-        Topic.drowsiness,
-        input('yes', route: DrugRoute.oral),
+        Topic.elderly,
+        input('avoid', route: DrugRoute.oral),
       );
       await approve(id);
       final i = await repo.index();
-      expect(i.topic(tab, Topic.drowsiness).value?.code, 'yes');
-      expect(i.topic(gel, Topic.drowsiness).value, isNull);
+      expect(i.topic(tab, Topic.elderly).value?.code, 'avoid');
+      expect(i.topic(gel, Topic.elderly).value, isNull);
     });
 
     test('تنبيهات السلة: التداخل والمادة المكررة، والأشد أولًا', () async {
@@ -493,16 +488,16 @@ void main() {
         Ingredient(alpha, amount: 100, unit: 'mg', per: 5),
       ], form: DrugForm.syrup);
       const age = Age(2, AgeUnit.year);
-      expect((await repo.index()).doseRecords(syrup).records, isEmpty);
+      expect((await repo.index()).doses(syrup).lines, isEmpty);
       await approve(id);
       final x = await repo.index();
       expect(x.childDoseOf(syrup, age, 12).doses.single.measure, '6 مل');
       final sup = await med('P', [
         Ingredient(alpha),
       ], form: DrugForm.suppository);
-      expect(x.doseRecords(sup).records, isEmpty);
+      expect(x.doses(sup).lines, isEmpty);
       final mix = await med('X', [Ingredient(alpha), Ingredient(beta)]);
-      expect(x.doseRecords(mix).why, contains('أكثر من مادة'));
+      expect(x.doses(mix).why, contains('أكثر من مادة'));
       await expectLater(
         repo.saveDose(
           e.ctx,
@@ -522,18 +517,20 @@ void main() {
           readXlsx(writeXlsx([medicalColumns, ...rows]));
       final good = sheet([
         ['Alpha', '', 'الرضاعة', 'مناسب', '', '', 'نشرة', ''],
+        ['Alphadol', '', 'كبار السن', 'مناسب', '', '', 'العلبة', ''],
+        // موضوع كان في 2.1 ولم يعد يُعرض: يُترك ولا يوقف الملف.
         ['Alphadol', '', 'يحتوي على سكر', 'لا', '', '', 'العلبة', ''],
         ['Gamma', '', 'تداخل مع مادة أخرى', 'خطير', 'ألفا', 'شرح', 'مرجع', ''],
       ]);
       expect(MedicalImporter.matches(good), isTrue);
       final plan = await imp.plan(good);
       expect(plan.errors, isEmpty);
-      expect(plan.added, 3);
+      expect((plan.added, plan.skipped), (3, 1));
       expect(plan.newSubstances, ['Gamma']);
       expect(await imp.apply(e.ctx, plan), 3);
       expect((await repo.all()).every((r) => !r.isApproved), isTrue);
       await repo.approve(e.ctx, await repo.all(), pharmacist: 'x');
-      expect((await repo.index()).topic(m, Topic.sugar).value!.code, 'no');
+      expect((await repo.index()).topic(m, Topic.elderly).value!.code, 'ok');
 
       final file = await imp.export();
       // لفتح الملف في برنامج جداول حقيقي.
@@ -548,7 +545,7 @@ void main() {
         sheet([
           ['Alpha', '', 'الرضاعة', 'مناسب', '', '', '', ''],
           ['Alpha', '', 'الرضاعة', 'أكيد', '', '', 'x', ''],
-          ['Alpha', '', 'يحتوي على سكر', 'لا', '', '', 'x', ''],
+          ['Alpha', '', 'الأعراض الجانبية', '', '', '', 'x', ''],
           ['Alpha', '', 'شي', 'لا', '', '', 'x', ''],
           ['Alpha', '', 'تداخل مع مادة أخرى', 'خطير', 'Alpha', 'ش', 'x', ''],
         ]),
@@ -587,7 +584,7 @@ void main() {
       final fact = await ra.saveFact(
         a.ctx,
         MedicalSubject.substance(id),
-        Topic.liver,
+        Topic.elderly,
         const MedicalInput(value: 'caution', source: 'نشرة'),
       );
       await ra.approve(a.ctx, await ra.all(), pharmacist: 'د. تجربة');

@@ -111,6 +111,8 @@ class MedicineStock {
   final int sellableQty;
   final int expiredQty;
   final int nearExpiryQty;
+
+  /// أقرب صلاحية مما يُباع الآن، بلا المنتهي.
   final String? nearestExpiry;
 
   /// في المخزون كمية بسعر بيع مختلف عن بطاقة الصنف.
@@ -220,7 +222,7 @@ class MedicinesRepo {
     if (exceptId != null) q.where((t) => t.id.equals(exceptId).not());
     final other = (await (q..limit(1)).get()).firstOrNull;
     if (other != null) {
-      throw BusinessException('الباركود مستخدم للصنف: ${other.tradeName}');
+      throw BusinessException('هذا الباركود لدواء آخر: ${other.tradeName}');
     }
   }
 
@@ -590,7 +592,7 @@ class MedicinesRepo {
         COALESCE(SUM(CASE WHEN b.expiry_date < ?1 AND b.qty > 0 THEN b.qty END), 0) AS expired_qty,
         COALESCE(SUM(CASE WHEN b.expiry_date >= ?1 AND b.expiry_date <= ?2 AND b.qty > 0
                           THEN b.qty END), 0) AS near_qty,
-        MIN(CASE WHEN b.qty > 0 THEN b.expiry_date END) AS nearest_expiry,
+        MIN(CASE WHEN b.qty > 0 AND b.expiry_date >= ?1 THEN b.expiry_date END) AS nearest_expiry,
         MAX(CASE WHEN b.qty > 0 AND b.expiry_date >= ?1
                   AND bt.sale_units IS NOT NULL
                   AND bt.created_at >= IFNULL(m.price_set_at, 0)
@@ -646,11 +648,13 @@ class MedicinesRepo {
     StockFilter filter = StockFilter.all,
     bool includeArchived = false,
     String? category,
+    int limit = -1,
   }) => _stockQuery(
     query: query,
     filter: filter,
     category: category,
     includeArchived: includeArchived,
+    limit: limit,
   ).watch();
 
   Future<List<MedicineStock>> searchStock(String query, {int limit = 30}) =>
@@ -675,6 +679,7 @@ class MedicinesRepo {
         .customSelect(
           '''
       SELECT
+        (SELECT COUNT(*) FROM medicines WHERE archived = 0) AS medicines,
         (SELECT COUNT(*) FROM (
            SELECT m.id FROM medicines m LEFT JOIN v_batch_stock b ON b.medicine_id = m.id
             WHERE m.archived = 0 AND m.min_stock > 0
@@ -693,6 +698,7 @@ class MedicinesRepo {
         .watchSingle()
         .map(
           (r) => AlertCounts(
+            medicines: r.read<int>('medicines'),
             lowStock: r.read<int>('low'),
             nearExpiry: r.read<int>('near'),
             expired: r.read<int>('expired'),
@@ -767,11 +773,15 @@ class MedicinesRepo {
 
 class AlertCounts {
   const AlertCounts({
+    this.medicines = 0,
     this.lowStock = 0,
     this.nearExpiry = 0,
     this.expired = 0,
     this.negative = 0,
   });
+
+  /// كل الأدوية الظاهرة في القائمة.
+  final int medicines;
   final int lowStock;
   final int nearExpiry;
   final int expired;
@@ -782,12 +792,12 @@ class AlertCounts {
 }
 
 const movementTypeLabels = {
-  'opening': 'رصيد افتتاحي',
+  'opening': 'الكمية الأولى',
   'purchase': 'شراء',
   'sale': 'بيع',
   'sale_return': 'مرتجع بيع',
   'purchase_return': 'مرتجع شراء',
   'damage': 'تلف',
-  'adjustment': 'تسوية جرد',
-  'reversal': 'عكس حركة',
+  'adjustment': 'تعديل الكمية',
+  'reversal': 'إلغاء حركة',
 };

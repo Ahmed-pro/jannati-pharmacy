@@ -32,7 +32,7 @@ android {
 
     defaultConfig {
         applicationId = if (isDemo) "ps.pharmaflow.demo" else "ps.pharmaflow.pharmaflow"
-        manifestPlaceholders["appLabel"] = if (isDemo) "صيدليتي - نسخة تجريبية" else "صيدلية جنتي"
+        manifestPlaceholders["appLabel"] = if (isDemo) "جنتي تجريبي" else "تطبيق جنتي"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         // Firebase يتطلب Android 6.0 (API 23) على الأقل.

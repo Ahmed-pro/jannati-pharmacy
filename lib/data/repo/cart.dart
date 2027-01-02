@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/ids.dart';
 import '../../core/money.dart';
+import '../../core/payment_methods.dart';
 
 class CartLine {
   CartLine({
@@ -118,6 +119,26 @@ class Cart extends ChangeNotifier {
 
   String? customerId;
   String? customerName;
+
+  /// طريقة الدفع تبقى لما بعد البيع، فأغلب المبيعات بنفس الطريقة. الدين
+  /// وحده لا يبقى لأنه يخص زبونًا.
+  String _method = 'cash';
+  String _paidMethod = 'cash';
+  String get method => _method;
+  set method(String v) {
+    _method = v;
+    if (v != 'credit') _paidMethod = v;
+    notifyListeners();
+  }
+
+  /// صاحب الدفعة الإلكترونية: في فاتورة تُعدّل، أو كُتب ولم يصل الإشعار بعد.
+  /// فارغ = لا اسم له، وnull = لم يُسأل عنه.
+  PayerInfo? _payer;
+  PayerInfo? get payer => _payer;
+  set payer(PayerInfo? v) {
+    _payer = v;
+    notifyListeners();
+  }
 
   bool get isEmpty => _lines.isEmpty;
   int get itemCount => _lines.fold(0, (s, l) => s + l.qty);
@@ -270,6 +291,8 @@ class Cart extends ChangeNotifier {
     customerId = null;
     customerName = null;
     _soldOn = null;
+    _payer = null;
+    _method = _paidMethod;
     notifyListeners();
   }
 }

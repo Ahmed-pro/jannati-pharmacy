@@ -5,17 +5,19 @@ library;
 import 'dart:math';
 
 import 'medical.dart';
+import 'plural.dart';
 
 const daysPerMonth = 30.4375;
 const daysPerYear = 365.25;
 
 enum AgeUnit {
-  day('يوم', 1),
-  month('شهر', daysPerMonth),
-  year('سنة', daysPerYear);
+  day('يوم', 'أيام', 1),
+  month('شهر', 'أشهر', daysPerMonth),
+  year('سنة', 'سنوات', daysPerYear);
 
-  const AgeUnit(this.label, this.days);
+  const AgeUnit(this.label, this.plural, this.days);
   final String label;
+  final String plural;
   final double days;
 }
 
@@ -24,7 +26,17 @@ class Age {
   final double value;
   final AgeUnit unit;
   double get days => value * unit.days;
-  String get label => '${plainNumber(value)} ${unit.label}';
+
+  /// بعد «من عمر» و«أقل من»: سنتين، 6 أشهر، 12 سنة.
+  String get label {
+    final n = value.toInt();
+    if (value != n) return '${plainNumber(value)} ${unit.label}';
+    return switch (unit) {
+      AgeUnit.day => arabicCount(n, 'يوم', 'يومين', 'أيام', 'يومًا', 'يوم'),
+      AgeUnit.month => arabicCount(n, 'شهر', 'شهرين', 'أشهر', 'شهرًا', 'شهر'),
+      AgeUnit.year => arabicCount(n, 'سنة', 'سنتين', 'سنوات', 'سنة', 'سنة'),
+    };
+  }
 
   Map<String, Object?> toJson() => {'v': value, 'u': unit.name};
   static Age? fromJson(Object? j) => j is Map
@@ -53,6 +65,34 @@ const doseUnitLabels = {
   'puff': 'بخة',
   'unit': 'حبة',
 };
+
+/// كمية بوحدتها: «5 مل»، «حبة أو حبتين»، «10 إلى 15 ملغ».
+String amountText(double a, double b, String unit, [DrugForm? form]) {
+  final counted = switch (unit) {
+    'drop' => Counted.drop,
+    'puff' => Counted.puff,
+    'unit' => form?.piece ?? Counted.tablet,
+    _ => null,
+  };
+  if (counted != null) return counted.range(a, b);
+  final u = doseUnitLabels[unit] ?? unit;
+  return a == b
+      ? '${plainNumber(b)} $u'
+      : '${plainNumber(a)} إلى ${plainNumber(b)} $u';
+}
+
+/// «مرتين باليوم»، «حتى 4 مرات باليوم»، «3 إلى 4 مرات باليوم».
+String timesText(int a, int b) => a == b
+    ? '${timesCount(b)} باليوم'
+    : a > 1
+    ? '$a إلى ${timesCount(b)} باليوم'
+    : b == 2
+    ? 'مرة أو مرتين باليوم'
+    : 'حتى ${timesCount(b)} باليوم';
+
+String hoursText(double h) => h == h.roundToDouble()
+    ? arabicCount(h.toInt(), 'ساعة', 'ساعتين', 'ساعات', 'ساعة', 'ساعة')
+    : '${plainNumber(h)} ساعة';
 
 class DoseRule {
   const DoseRule({
@@ -112,40 +152,126 @@ class DoseRule {
       weightTo != null ||
       verdict == DoseVerdict.dose && (byWeight || maxDailyPerKg != null);
 
-  String get band => [
-    if (ageFrom != null && ageTo != null)
-      'من ${ageFrom!.label} إلى أقل من ${ageTo!.label}'
-    else if (ageFrom != null)
-      'من عمر ${ageFrom!.label}'
-    else if (ageTo != null)
-      'أقل من ${ageTo!.label}',
-    if (weightFrom != null && weightTo != null)
-      'وزن ${plainNumber(weightFrom!)} إلى أقل من ${plainNumber(weightTo!)} كغ'
-    else if (weightFrom != null)
-      'وزن ${plainNumber(weightFrom!)} كغ فأكثر'
-    else if (weightTo != null)
-      'وزن أقل من ${plainNumber(weightTo!)} كغ',
-  ].join('، ');
+  String get band =>
+      [?ageBand, if (weightBand != null) 'وزن $weightBand'].join('، ');
 
-  /// القاعدة كما كُتبت، للمراجعة.
-  String get summary {
+  String? get ageBand => ageFrom != null && ageTo != null
+      ? 'من ${ageFrom!.label} إلى أقل من ${ageTo!.label}'
+      : ageFrom != null
+      ? 'من عمر ${ageFrom!.label}'
+      : ageTo != null
+      ? 'أقل من ${ageTo!.label}'
+      : null;
+
+  String? get weightBand => weightFrom != null && weightTo != null
+      ? '${plainNumber(weightFrom!)} إلى أقل من ${plainNumber(weightTo!)} كغ'
+      : weightFrom != null
+      ? '${plainNumber(weightFrom!)} كغ فأكثر'
+      : weightTo != null
+      ? 'أقل من ${plainNumber(weightTo!)} كغ'
+      : null;
+
+  /// لا تختلف عن [o] إلا بالوزن وكمية المرة: تُعرضان في جدول واحد.
+  bool sameTable(DoseRule o) {
+    (Object?,) key(DoseRule r) => (
+      r.verdict != DoseVerdict.dose ||
+              r.byWeight ||
+              r.perDay ||
+              r.weightBand == null ||
+              r.problems().isNotEmpty
+          ? r
+          : (
+              r.ageBand,
+              r.indication,
+              r.unit,
+              r.timesMin,
+              r.timesMax,
+              r.limits().join(),
+              r.note,
+            ),
+    );
+    return key(this) == key(o);
+  }
+
+  /// من [from] إلى أقل من [to] بالأيام: القاعدة تشمل شيئًا منها.
+  bool touchesAge(double from, double to) =>
+      (ageFrom?.days ?? 0) < to - 1e-6 &&
+      (ageTo?.days ?? double.infinity) > from + 1e-6;
+
+  /// تشملها كلها.
+  bool coversAge(double from, double to) =>
+      (ageFrom?.days ?? 0) <= from + 1e-6 &&
+      (ageTo?.days ?? double.infinity) >= to - 1e-6;
+
+  /// ما يبقى من القاعدة للأعمار خارج [from]–[to].
+  List<DoseRule> outsideAge(Age? from, Age? to) =>
+      !touchesAge(from?.days ?? 0, to?.days ?? double.infinity)
+      ? [this]
+      : [
+          if (from != null && (ageFrom?.days ?? 0) < from.days - 1e-6)
+            _forAge(ageFrom, from),
+          if (to != null && (ageTo?.days ?? double.infinity) > to.days + 1e-6)
+            _forAge(to, ageTo),
+        ];
+
+  DoseRule _forAge(Age? from, Age? to) => DoseRule(
+    verdict: verdict,
+    indication: indication,
+    ageFrom: from,
+    ageTo: to,
+    weightFrom: weightFrom,
+    weightTo: weightTo,
+    byWeight: byWeight,
+    perDay: perDay,
+    min: min,
+    max: max,
+    unit: unit,
+    timesMin: timesMin,
+    timesMax: timesMax,
+    gapHours: gapHours,
+    maxSingle: maxSingle,
+    maxDaily: maxDaily,
+    maxDailyPerKg: maxDailyPerKg,
+    duration: duration,
+    note: note,
+  );
+
+  /// كم يُعطى وكم مرة، كما يُقال للزبون: بالمل للسائل وبالحبة للحبوب إن كان
+  /// تركيز الدواء معروفًا.
+  String text({Ingredient? ingredient, DrugForm? form}) {
     if (verdict != DoseVerdict.dose) return verdict.label;
-    final u = doseUnitLabels[unit]!;
-    final range = min == max
-        ? plainNumber(max!)
-        : '${plainNumber(min!)} إلى ${plainNumber(max!)}';
-    final times = timesMin == timesMax
-        ? '$timesMax'
-        : '$timesMin إلى $timesMax';
+    if (problems().isNotEmpty) return 'الجرعة غير مكتملة';
+    final amount = amountText(min!, max!, unit, form);
+    final day = perDay ? 'باليوم، مقسومة على ${timesCount(timesMax!)}' : null;
+    final times = timesText(timesMin!, timesMax!);
+    if (byWeight) {
+      return day == null ? '$amount لكل كغ، $times' : '$amount لكل كغ $day';
+    }
+    if (day != null) return '$amount $day';
+    return '${once(ingredient: ingredient, form: form)}، $times';
+  }
+
+  /// كمية المرة الواحدة كما تُقاس: «5 مل (160 ملغ)».
+  String once({Ingredient? ingredient, DrugForm? form}) {
+    final amount = amountText(min!, max!, unit, form);
+    final (measure, _) = _measure(this, min!, max!, ingredient, form);
+    return measure == null ? amount : '$measure ($amount)';
+  }
+
+  /// الحدود التي لا يقولها [text] وحده.
+  List<String> limits([DrugForm? form]) {
+    if (verdict != DoseVerdict.dose) return const [];
+    String upTo(double v) => amountText(v, v, unit, form);
+    final total = (max ?? 0) * (timesMax ?? 0);
+    final said = !byWeight && !perDay && ((maxDaily ?? 0) - total).abs() < 1e-6;
     return [
-      '$range $u${byWeight ? '/كغ' : ''} ${perDay ? 'باليوم مقسمة على' : 'كل مرة ×'} $times باليوم',
-      if (gapHours != null) 'بين المرة والمرة ${plainNumber(gapHours!)} ساعات',
-      if (maxSingle != null) 'أقصى حد للمرة ${plainNumber(maxSingle!)} $u',
-      if (maxDaily != null) 'أقصى حد باليوم ${plainNumber(maxDaily!)} $u',
+      if (gapHours != null) 'بين الجرعتين ${hoursText(gapHours!)} على الأقل',
+      if (maxSingle != null && byWeight) 'أقصى حد للمرة ${upTo(maxSingle!)}',
+      if (maxDaily != null && !said) 'أقصى حد باليوم ${upTo(maxDaily!)}',
       if (maxDailyPerKg != null)
-        'أقصى حد باليوم ${plainNumber(maxDailyPerKg!)} $u/كغ',
+        'أقصى حد باليوم ${upTo(maxDailyPerKg!)} لكل كغ',
       if (duration != null) 'المدة: $duration',
-    ].join('، ');
+    ];
   }
 
   /// ما ينقص القاعدة لتُحفظ. فارغ = صالحة.
@@ -259,10 +385,12 @@ class ChildDose {
     required this.high,
     required this.dailyMax,
     required this.capped,
+    this.form,
     this.measure,
     this.measureNote,
   });
   final DoseRule rule;
+  final DrugForm? form;
   final double low;
   final double high;
   final double dailyMax;
@@ -277,14 +405,16 @@ class ChildDose {
   final String? measureNote;
 
   String get amount {
-    final (a, b) = (doseText(low), doseText(high));
-    final u = doseUnitLabels[rule.unit]!;
-    return a == b ? '$b $u' : '$a إلى $b $u';
+    final (a, b) = (doseFloor(low), doseFloor(high));
+    return amountText(a, b, rule.unit, form);
   }
 
-  String get times => rule.timesMin == rule.timesMax
-      ? '${rule.timesMax} مرات باليوم كحد أقصى'
-      : '${rule.timesMin} إلى ${rule.timesMax} مرات باليوم';
+  String get dailyMaxText {
+    final v = doseFloor(dailyMax);
+    return amountText(v, v, rule.unit, form);
+  }
+
+  String get times => timesText(rule.timesMin!, rule.timesMax!);
 }
 
 /// نتيجة الحساب: إما جرعات، أو سبب واحد واضح لعدم إعطاء رقم.
@@ -306,8 +436,7 @@ class DoseAnswer {
 }
 
 /// رقم الجرعة مقرّبًا للأسفل دائمًا، فلا يتجاوز الحد بالتقريب.
-String doseText(double v) =>
-    plainNumber(_floor(v, v >= 100 ? 0 : (v >= 10 ? 1 : 2)));
+double doseFloor(double v) => _floor(v, v >= 100 ? 0 : (v >= 10 ? 1 : 2));
 
 double _floor(double v, int digits) {
   final p = pow(10, digits).toDouble();
@@ -404,6 +533,7 @@ ChildDose _compute(
     high: high,
     dailyMax: daily,
     capped: high < wanted - 1e-9,
+    form: form,
     measure: measure,
     measureNote: note,
   );
@@ -438,8 +568,8 @@ ChildDose _compute(
     final from = plainNumber(double.parse(a.toStringAsFixed(digits)));
     return (from == text ? '$text مل' : '$from إلى $text مل', null);
   }
-  final one = form?.one;
-  if (one == null) {
+  final piece = form?.piece;
+  if (piece == null) {
     return (null, 'اكتب التركيز لكل مل (مثال: 250mg/5ml) وشكل الدواء');
   }
   final most = (high / each + 1e-6).floor();
@@ -447,8 +577,9 @@ ChildDose _compute(
   if (most < 1 || least > most) {
     return (
       null,
-      'لا تساوي $one كاملة بهذا التركيز. اختر تركيزًا أو شكلًا آخر',
+      'لا تساوي ${piece.one} كاملة بهذا التركيز. اختر تركيزًا أو شكلًا آخر',
     );
   }
-  return (least >= most ? '$most $one' : '$least إلى $most $one', null);
+  final top = most.toDouble();
+  return (piece.range(least >= most ? top : least.toDouble(), top), null);
 }

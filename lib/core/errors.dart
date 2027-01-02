@@ -24,24 +24,24 @@ String _sqliteMessage(String m) {
   }
   if (m.contains('EXPIRED_BATCH')) return 'لا يمكن بيع دواء منتهي الصلاحية';
   if (m.contains('IMMUTABLE_RECORD')) {
-    return 'لا يمكن تعديل أو حذف سجل مالي أو مخزني. استخدم الإلغاء أو العكس';
+    return 'لا يمكن تعديل أو حذف سجل مالي أو مخزني. استخدم زر الإلغاء أو الحذف';
   }
   if (m.contains('ARCHIVE_INSTEAD_OF_DELETE')) {
-    return 'لا يمكن الحذف. استخدم الأرشفة';
+    return 'لا يمكن الحذف، ويمكن الإخفاء بدلًا منه';
   }
   if (m.contains('REV_MUST_INCREMENT')) {
     return 'تم تعديل هذه البيانات من مكان آخر. أعد فتح الشاشة وحاول مجددًا';
   }
-  if (m.contains('REVERSAL_MISMATCH')) return 'قيد العكس لا يطابق القيد الأصلي';
+  if (m.contains('REVERSAL_MISMATCH')) return 'الحذف لا يطابق الحركة الأصلية';
   if (m.contains('BARCODE_TAKEN') ||
       (m.contains('UNIQUE') && m.contains('barcode'))) {
-    return 'هذا الباركود مستخدم لصنف آخر';
+    return 'هذا الباركود مستخدم لدواء آخر';
   }
   if (m.contains('UNIQUE') && m.contains('voids')) {
     return 'هذه الفاتورة ملغاة مسبقًا';
   }
   if (m.contains('UNIQUE') && m.contains('reverses_id')) {
-    return 'تم عكس هذا القيد مسبقًا';
+    return 'هذا السجل محذوف مسبقًا';
   }
   if (m.contains('FOREIGN KEY')) return 'البيانات مرتبطة بسجل غير موجود';
   if (m.contains('CHECK')) return 'البيانات المدخلة غير صالحة';

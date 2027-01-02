@@ -1,10 +1,11 @@
 # إدارة الصيدلية (PharmaFlow)
 
-تطبيق Android لإدارة صيدلية: عربي بالكامل (RTL)، يعمل دون إنترنت، ويزامن بين الأجهزة عبر Firebase Firestore (خطة Spark المجانية).
+تطبيق Android و iOS لإدارة صيدلية: عربي بالكامل (RTL)، يعمل دون إنترنت، ويزامن بين الأجهزة عبر Firebase Firestore (خطة Spark المجانية).
 
 - التقنيات: Flutter / Dart، SQLite عبر Drift، Firebase Auth، Cloud Firestore.
 - العملة: الشيكل، وكل المبالغ مخزنة كأعداد صحيحة بالأغورة (لا double في أي حساب مالي).
-- التصميم الكامل وآلية العمل دون إنترنت: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- التصميم الكامل وآلية العمل دون إنترنت: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). ما تغيّر في كل إصدار بعده، وآخره 2.2.0: [ARCHITECTURE.md](ARCHITECTURE.md).
+- شرح البرنامج للمستخدم داخله: «دليل الاستخدام» آخر الرئيسية، ونصه في `lib/ui/guide.dart`.
 
 ## التشغيل
 
@@ -32,7 +33,10 @@ flutter build apk --debug
 lib/
   core/            المال (Money)، المعرّفات (UUID v7)، الوقت، سياق الجلسة
   data/db/         قاعدة البيانات: الجداول، المُشغّلات (Triggers)، الاتصال
-  data/repo/       سجل التدقيق
+  data/repo/       الخدمات: البيع، المخزون، المشتريات، الرواتب، المعلومات الطبية، وسجل التدقيق
+  data/reports/    التقارير، وملف Excel
+  data/backup/     النسخ الاحتياطي ودمجه
+  printing/        الطباعة وملفات PDF
   sync/            طابور المزامنة، محرك الرفع، ربط Firestore
   auth/            تسجيل الدخول والعضوية والصلاحيات
   ui/              الواجهات (RTL)

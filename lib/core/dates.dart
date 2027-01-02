@@ -26,6 +26,14 @@ String addDays(String ymd, int days) {
 
 int _lastDay(int year, int month) => DateTime(year, month + 1, 0).day;
 
+/// نفس اليوم بعد [n] شهر، أو آخر الشهر إن كان الشهر أقصر.
+String addMonths(String ymd, int n) {
+  final d = DateTime.parse(ymd);
+  final to = DateTime(d.year, d.month + n);
+  final last = _lastDay(to.year, to.month);
+  return formatDate(DateTime(to.year, to.month, d.day < last ? d.day : last));
+}
+
 /// يقرأ تاريخ صلاحية كما يكتبه المستخدم:
 /// "2027-03-15" أو "15/03/2027" أو "03/2027" أو "3/27" (شهر/سنة ⇒ آخر يوم في الشهر).
 /// يعيد YYYY-MM-DD أو null إن كان غير صالح.

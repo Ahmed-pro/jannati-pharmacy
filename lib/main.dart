@@ -24,6 +24,7 @@ import 'data/db/database.dart';
 import 'data/demo/demo_account.dart';
 import 'license/license.dart';
 import 'license/license_service.dart';
+import 'license/network_time.dart';
 import 'license/revocation.dart';
 import 'sync/firestore_remote_store.dart';
 import 'sync/sync_engine.dart';
@@ -78,7 +79,7 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     if (s == null || _backingUp) return;
     _backingUp = true;
     try {
-      await s.backups!.autoBackupIfDue(s.db);
+      await s.backups?.autoBackupIfDue(s.db);
     } catch (_) {
       // تُعاد المحاولة بعد ساعة أو عند الرجوع للتطبيق.
     } finally {
@@ -115,11 +116,33 @@ class _RootState extends State<_Root> with WidgetsBindingObserver {
     if (s == null) {
       return const MaterialApp(
         debugShowCheckedModeBanner: false,
-        home: Scaffold(body: Center(child: CircularProgressIndicator())),
+        home: _Loading(),
       );
     }
     return PharmaApp(key: ObjectKey(s), services: s);
   }
+}
+
+/// أول فتح للنسخة التجريبية يجهّز بياناتها، وقد يأخذ ثواني على جوال بطيء.
+class _Loading extends StatelessWidget {
+  const _Loading();
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(),
+          if (isDemoBuild)
+            Padding(
+              padding: EdgeInsets.only(top: 20),
+              child: Text('لحظات ويجهز البرنامج'),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 Future<AppServices> _buildServices({
@@ -130,22 +153,31 @@ Future<AppServices> _buildServices({
   final db = AppDatabase(openDatabaseFile(file));
   await Sounds.instance.init(db);
   final support = await getApplicationSupportDirectory();
-  final backups = BackupService(
-    backupsDir: Directory(p.join(support.path, 'backups')),
-    allowImport: !isDemoBuild,
-  );
+  // النسخة التجريبية بلا نسخ احتياطي، فلا تُنقل بياناتها إلى تجربة جديدة.
+  final backups = isDemoBuild
+      ? null
+      : BackupService(backupsDir: Directory(p.join(support.path, 'backups')));
 
   final gateway = LocalAuthGateway(db);
   await gateway.init();
   final license = LicenseService(
-    file: File(p.join(support.path, 'license.json')),
+    // ملف آخر للتجريبية: من كانت عنده نسخة بلا كود لا يكمل مهلتها.
+    file: File(
+      p.join(support.path, isDemoBuild ? 'trial.json' : 'license.json'),
+    ),
     deviceCode: deviceCodeFrom(await LicenseService.hardwareId(db.deviceId)),
+    trueTime: isDemoBuild ? networkTime : null,
   );
   final auth = AuthService(db, gateway);
-  if (isDemoBuild) await prepareDemo(db, gateway, auth);
-  // في نسخة العرض: مهلة 14 يومًا من أول فتح، لأن الحساب صار موجودًا.
-  await license.load(existingInstall: await gateway.hasAccounts());
+  await license.load(
+    existingInstall: !isDemoBuild && await gateway.hasAccounts(),
+  );
+  // بعد الكود لا قبله، فتنتهي مبيعات الشهر الوهمية يوم بدأت التجربة.
+  if (isDemoBuild && license.state == LicenseState.active) {
+    await prepareDemo(db, gateway, auth);
+  }
   license.watch();
+  unawaited(license.syncClock());
   await auth.restoreSession();
 
   final cloud = isDemoBuild ? null : await _buildCloud(db, gateway, auth);

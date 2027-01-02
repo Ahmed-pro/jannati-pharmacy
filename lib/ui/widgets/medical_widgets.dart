@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
+import '../../core/dosing.dart';
 import '../../core/medical.dart';
-import '../../core/permissions.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/medical_repo.dart';
 import '../theme.dart';
@@ -35,29 +35,293 @@ class _MedicalIndexBuilderState extends State<MedicalIndexBuilder> {
   );
 }
 
-Color toneColor(BuildContext context, Tone tone) => switch (tone) {
-  Tone.good => context.appColors.success,
-  Tone.warn => context.appColors.warning,
-  Tone.bad => Theme.of(context).colorScheme.error,
-  Tone.neutral => Theme.of(context).colorScheme.primary,
+Tint tintOf(Tone tone) => switch (tone) {
+  Tone.good => Tint.good,
+  Tone.warn => Tint.warn,
+  Tone.bad => Tint.bad,
+  Tone.neutral => Tint.info,
 };
 
-class ToneTag extends StatelessWidget {
-  const ToneTag(this.text, this.color, {super.key});
-  final String text;
-  final Color color;
+/// وسم قيمة الملاءمة: مناسب، بحذر، غير مناسب.
+Tag suitTag(TopicValue v) =>
+    Tag(suitLabels[v.code] ?? v.label, tint: tintOf(v.tone));
+
+/// مناسب أو بحذر أو غير مناسب بضغطة: كبسولة بثلاثة أجزاء، والمختار بلون
+/// دلالته. الضغط على المختار يمسحه. [onChanged] null = للعرض فقط.
+class SuitPicker extends StatelessWidget {
+  const SuitPicker({super.key, required this.value, required this.onChanged});
+  final String? value;
+  final ValueChanged<String?>? onChanged;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Text(
-      text,
-      style: TextStyle(color: color, fontWeight: FontWeight.w600),
-    ),
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    const tints = {'ok': Tint.good, 'caution': Tint.warn, 'avoid': Tint.bad};
+    return Material(
+      color: c.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: StadiumBorder(side: BorderSide(color: c.outlineVariant)),
+      child: Row(
+        children: [
+          for (final e in suitLabels.entries)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: value == e.key,
+                child: InkWell(
+                  onTap: onChanged == null
+                      ? null
+                      : () => onChanged!(value == e.key ? null : e.key),
+                  child: () {
+                    final on = value == e.key;
+                    final t = tintColors(context, tints[e.key]!);
+                    return AnimatedContainer(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      height: 44,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        color: on ? t.solid : t.solid.withValues(alpha: 0),
+                        border: e.key == 'caution' && value == null
+                            ? Border.symmetric(
+                                vertical: BorderSide(color: c.outlineVariant),
+                              )
+                            : null,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          e.value,
+                          style: context.texts.labelLarge?.copyWith(
+                            fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+                            color: on ? t.onSolid : c.onSurface,
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// جرعات دواء: كل جرعة في سطر، وما لا يختلف إلا بالوزن في جدول واحد.
+/// [onTap] و[sharedName] برقم الجرعة في [rules].
+List<Widget> doseTiles(
+  List<DoseRule> rules, {
+  Ingredient? ingredient,
+  DrugForm? form,
+  String? Function(int)? sharedName,
+  ValueChanged<int>? onTap,
+}) {
+  final out = <Widget>[];
+  for (var i = 0; i < rules.length;) {
+    var end = i + 1;
+    while (end < rules.length &&
+        rules[end].sameTable(rules[i]) &&
+        sharedName?.call(end) == sharedName?.call(i)) {
+      end++;
+    }
+    final from = i;
+    out.add(
+      end - i == 1
+          ? DoseTile(
+              rules[i],
+              ingredient: ingredient,
+              form: form,
+              sharedName: sharedName?.call(i),
+              onTap: onTap == null ? null : () => onTap(from),
+            )
+          : _DoseTable(
+              rules.sublist(i, end),
+              ingredient: ingredient,
+              form: form,
+              sharedName: sharedName?.call(i),
+              onTap: onTap == null ? null : (k) => onTap(from + k),
+            ),
+    );
+    i = end;
+  }
+  return out;
+}
+
+class _DoseTable extends StatelessWidget {
+  const _DoseTable(
+    this.rules, {
+    this.ingredient,
+    this.form,
+    this.sharedName,
+    this.onTap,
+  });
+  final List<DoseRule> rules;
+  final Ingredient? ingredient;
+  final DrugForm? form;
+  final String? sharedName;
+  final ValueChanged<int>? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.texts;
+    final r = rules.first;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  joinText([?r.ageBand, 'حسب الوزن', ?r.indication]),
+                  style: t.bodyMedium?.copyWith(color: context.appColors.muted),
+                ),
+                Text(timesText(r.timesMin!, r.timesMax!), style: t.bodyLarge),
+                for (final l in [
+                  ...r.limits(form),
+                  ?r.note,
+                  if (sharedName != null) 'لكل أدوية ${bidi(sharedName!)}',
+                ])
+                  Text(l, style: t.bodySmall),
+              ],
+            ),
+          ),
+          for (final (i, x) in rules.indexed)
+            InkWell(
+              onTap: onTap == null ? null : () => onTap!(i),
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: onTap == null ? 7 : 12,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(x.weightBand!, style: t.bodyMedium)),
+                    const SizedBox(width: 12),
+                    Text(
+                      x.once(ingredient: ingredient, form: form),
+                      style: t.titleMedium,
+                    ),
+                    if (onTap != null)
+                      const Padding(
+                        padding: EdgeInsetsDirectional.only(start: 4),
+                        child: Icon(Icons.chevron_right),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// جرعة في قائمة: لمن هي، وكم تُعطى، وحدودها.
+class DoseTile extends StatelessWidget {
+  const DoseTile(
+    this.rule, {
+    super.key,
+    this.ingredient,
+    this.form,
+    this.sharedName,
+    this.onTap,
+  });
+  final DoseRule rule;
+
+  /// مادة الدواء وتركيزها، لتُحوّل الجرعة إلى مل أو حبات.
+  final Ingredient? ingredient;
+  final DrugForm? form;
+
+  /// اسم المادة إن كانت الجرعة لكل أدويتها.
+  final String? sharedName;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.texts;
+    final stop = rule.verdict != DoseVerdict.dose;
+    return ListTile(
+      title: Text(
+        joinText([rule.band, ?rule.indication]),
+        style: t.bodyMedium?.copyWith(color: context.appColors.muted),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            rule.text(ingredient: ingredient, form: form),
+            style: t.bodyLarge?.copyWith(
+              color: stop
+                  ? tintColors(
+                      context,
+                      rule.verdict == DoseVerdict.forbidden
+                          ? Tint.bad
+                          : Tint.warn,
+                    ).solid
+                  : null,
+            ),
+          ),
+          for (final l in [
+            ...rule.limits(form),
+            ?rule.note,
+            if (sharedName != null) 'لكل أدوية ${bidi(sharedName!)}',
+          ])
+            Text(l, style: t.bodySmall),
+        ],
+      ),
+      trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+      onTap: onTap,
+    );
+  }
+}
+
+/// من راجع المعلومات قبل أن تظهر للموظفين. [hint] ما يحدث فور الحفظ.
+class ApprovalShelf extends StatelessWidget {
+  const ApprovalShelf({
+    super.key,
+    required this.on,
+    required this.name,
+    required this.onChanged,
+    required this.hint,
+    this.error,
+  });
+  final bool on;
+  final TextEditingController name;
+  final ValueChanged<bool> onChanged;
+  final String hint;
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) => Shelf(
+    title: 'الاعتماد',
+    divided: false,
+    children: [
+      SwitchListTile(
+        title: const Text('راجعها صيدلي'),
+        subtitle: Text(on ? hint : 'تبقى للمراجعة ولا تظهر للموظفين'),
+        value: on,
+        onChanged: onChanged,
+      ),
+      if (on)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: TextField(
+            controller: name,
+            decoration: InputDecoration(
+              labelText: 'اسم الصيدلي',
+              errorText: error,
+            ),
+          ),
+        ),
+    ],
   );
 }
 
@@ -66,16 +330,15 @@ class SourceLine extends StatelessWidget {
   const SourceLine(this.r, {super.key});
   final MedicalRecord r;
 
+  static String textOf(MedicalRecord r) => [
+    'المصدر: ${r.source}',
+    if (r.sourceUrl != null) bidi(r.sourceUrl!),
+    if (r.isApproved) 'اعتمدها: ${r.approvedName}',
+  ].join('\n');
+
   @override
-  Widget build(BuildContext context) => SelectableText(
-    [
-      'المصدر: ${r.source}',
-      ?r.sourceUrl,
-      if (r.isApproved) 'اعتمدها: ${r.approvedName}',
-    ].join('\n'),
-    style: Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: Theme.of(context).colorScheme.outline),
-  );
+  Widget build(BuildContext context) =>
+      SelectableText(textOf(r), style: context.texts.bodySmall);
 }
 
 class AlertTile extends StatelessWidget {
@@ -87,9 +350,9 @@ class AlertTile extends StatelessWidget {
     contentPadding: EdgeInsets.zero,
     leading: Icon(
       a.blocks ? Icons.warning_amber_rounded : Icons.info_outline,
-      color: toneColor(context, a.tone),
+      color: tintColors(context, tintOf(a.tone)).solid,
     ),
-    title: Text(a.title, style: const TextStyle(fontWeight: FontWeight.w600)),
+    title: Text(a.title),
     subtitle: (a.detail ?? '').isEmpty ? null : Text(a.detail!),
   );
 }
@@ -131,31 +394,30 @@ class _CartAlertStripState extends State<CartAlertStrip> {
     builder: (context, snap) {
       final list = snap.data ?? const <CartAlert>[];
       if (list.isEmpty) return const SizedBox.shrink();
-      final color = toneColor(context, list.first.tone);
+      final t = tintColors(context, tintOf(list.first.tone));
       return Material(
-        color: color.withValues(alpha: 0.12),
+        color: t.soft,
         child: ListTile(
           dense: true,
-          leading: Icon(Icons.warning_amber_rounded, color: color),
+          leading: Icon(Icons.warning_amber_rounded, color: t.onSoft),
           title: Text(
             list.first.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
+            style: context.texts.titleSmall?.copyWith(color: t.onSoft),
           ),
           subtitle: list.length == 1
               ? null
-              : Text('وتنبيهات أخرى: ${list.length - 1}'),
-          trailing: const Icon(Icons.expand_less),
-          onTap: () => showModalBottomSheet<void>(
-            context: context,
-            isScrollControlled: true,
-            useSafeArea: true,
-            builder: (_) => ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.all(16),
-              children: [for (final a in list) AlertTile(a)],
-            ),
+              : Text(
+                  'وتنبيهات أخرى: ${list.length - 1}',
+                  style: TextStyle(color: t.onSoft),
+                ),
+          trailing: Icon(Icons.expand_less, color: t.onSoft),
+          onTap: () => showSheet<void>(
+            context,
+            title: 'تنبيهات السلة',
+            builder: (_) =>
+                Column(children: [for (final a in list) AlertTile(a)]),
           ),
         ),
       );
@@ -197,255 +459,4 @@ Future<bool> confirmAlerts(BuildContext context, List<CartAlert> alerts) async {
     ),
   );
   return ok == true;
-}
-
-/// اختيار مادة فعالة بالبحث، أو إضافتها إن لم توجد.
-Future<Substance?> pickSubstance(BuildContext context) =>
-    showModalBottomSheet<Substance>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const _SubstancePicker(),
-    );
-
-class _SubstancePicker extends StatefulWidget {
-  const _SubstancePicker();
-
-  @override
-  State<_SubstancePicker> createState() => _SubstancePickerState();
-}
-
-class _SubstancePickerState extends State<_SubstancePicker> {
-  final _q = TextEditingController();
-  List<Substance>? _all;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      final all = await AppScope.of(context).medical.substances();
-      if (mounted) setState(() => _all = all);
-    });
-  }
-
-  @override
-  void dispose() {
-    _q.dispose();
-    super.dispose();
-  }
-
-  Future<void> _add(String name) async {
-    final repo = AppScope.of(context).medical;
-    final ctx = SessionScope.of(context);
-    Substance? made;
-    await runGuarded(context, () async {
-      final id = await repo.saveSubstance(ctx, name: name);
-      made = (await repo.substances()).firstWhere((s) => s.id == id);
-    });
-    if (made != null && mounted) Navigator.pop(context, made);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final q = _q.text.trim();
-    final all = _all ?? const <Substance>[];
-    final hits = [
-      for (final s in all)
-        if (nameKey('${s.name} ${s.aliases ?? ''}').contains(nameKey(q))) s,
-    ];
-    final ctx = SessionScope.of(context);
-    final canAdd =
-        can(ctx, Permission.editMedical) ||
-        can(ctx, Permission.manageInventory);
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.8,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: TextField(
-                controller: _q,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(
-                  hintText: 'اسم المادة الفعالة، مثال: Paracetamol',
-                  prefixIcon: Icon(Icons.search),
-                ),
-              ),
-            ),
-            if (_all == null)
-              const Expanded(child: Center(child: CircularProgressIndicator()))
-            else
-              Expanded(
-                child: ListView(
-                  children: [
-                    if (canAdd &&
-                        q.isNotEmpty &&
-                        MedicalRepo.findIn(all, q) == null)
-                      ListTile(
-                        leading: const Icon(Icons.add),
-                        title: Text('إضافة «$q»'),
-                        subtitle: const Text('مادة فعالة جديدة'),
-                        onTap: () => _add(q),
-                      ),
-                    for (final s in hits)
-                      ListTile(
-                        title: Text(s.name),
-                        subtitle: s.aliases == null ? null : Text(s.aliases!),
-                        onTap: () => Navigator.pop(context, s),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// الشكل الدوائي والمواد الفعالة وتركيزها في بطاقة الصنف.
-class CompositionFields extends StatelessWidget {
-  const CompositionFields({
-    super.key,
-    required this.form,
-    required this.ingredients,
-    required this.names,
-    required this.onForm,
-    required this.onIngredients,
-  });
-  final DrugForm? form;
-  final List<Ingredient> ingredients;
-
-  /// أسماء المواد المعروفة.
-  final Map<String, String> names;
-  final ValueChanged<DrugForm?> onForm;
-  final void Function(List<Ingredient>, Map<String, String> newNames)
-  onIngredients;
-
-  Future<void> _add(BuildContext context) async {
-    final s = await pickSubstance(context);
-    if (s == null || !context.mounted) return;
-    if (ingredients.any((i) => i.substanceId == s.id)) return;
-    final i = await askStrength(context, s.name, Ingredient(s.id));
-    onIngredients([...ingredients, i ?? Ingredient(s.id)], {s.id: s.name});
-  }
-
-  Future<void> _edit(BuildContext context, Ingredient old) async {
-    final i = await askStrength(context, names[old.substanceId] ?? '', old);
-    if (i == null) return;
-    onIngredients([for (final x in ingredients) x == old ? i : x], const {});
-  }
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      DropdownButtonFormField<DrugForm?>(
-        key: ValueKey('form ${form?.name}'),
-        initialValue: form,
-        isExpanded: true,
-        decoration: const InputDecoration(labelText: 'الشكل الدوائي'),
-        items: [
-          const DropdownMenuItem(value: null, child: Text('—')),
-          for (final f in DrugForm.values)
-            DropdownMenuItem(value: f, child: Text(f.label)),
-        ],
-        onChanged: onForm,
-      ),
-      for (final i in ingredients)
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.science_outlined),
-          title: Text(names[i.substanceId] ?? '…'),
-          subtitle: Text(i.strength ?? 'التركيز غير مكتوب'),
-          onTap: () => _edit(context, i),
-          trailing: IconButton(
-            tooltip: 'حذف المادة',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => onIngredients([
-              for (final x in ingredients)
-                if (x != i) x,
-            ], const {}),
-          ),
-        ),
-      TextButton.icon(
-        onPressed: () => _add(context),
-        icon: const Icon(Icons.add),
-        label: Text(
-          ingredients.isEmpty
-              ? 'إضافة المادة الفعالة وتركيزها'
-              : 'إضافة مادة فعالة أخرى',
-        ),
-      ),
-    ],
-  );
-}
-
-/// يسأل عن تركيز المادة. null = ألغى. الفارغ = تركيز غير معروف.
-Future<Ingredient?> askStrength(
-  BuildContext context,
-  String name,
-  Ingredient old,
-) {
-  final c = TextEditingController(
-    text: old.amount == null
-        ? ''
-        : '${plainNumber(old.amount!)}${old.unit}'
-              '${old.per == null ? '' : '/${plainNumber(old.per!)}ml'}',
-  );
-  String? error;
-  return showDialog<Ingredient>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: Text('تركيز $name'),
-        content: TextField(
-          controller: c,
-          autofocus: true,
-          textDirection: TextDirection.ltr,
-          decoration: InputDecoration(
-            labelText: 'التركيز كما على العلبة',
-            hintText: '500mg',
-            helperText: 'للحبوب: 500mg\nللشراب: 250mg/5ml',
-            helperMaxLines: 2,
-            errorText: error,
-            errorMaxLines: 2,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(100, 44)),
-            onPressed: () {
-              if (c.text.trim().isEmpty) {
-                Navigator.pop(ctx, Ingredient(old.substanceId));
-                return;
-              }
-              final s = parseStrengths(c.text);
-              if (s == null || s.length != 1) {
-                setState(() => error = 'اكتبه هكذا: 500mg أو 250mg/5ml');
-                return;
-              }
-              Navigator.pop(
-                ctx,
-                Ingredient(
-                  old.substanceId,
-                  amount: s.single.amount,
-                  unit: s.single.unit,
-                  per: s.single.per,
-                ),
-              );
-            },
-            child: const Text('موافق'),
-          ),
-        ],
-      ),
-    ),
-  );
 }

@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pharmaflow/app.dart';
-import 'package:pharmaflow/ui/theme.dart';
 import 'package:pharmaflow/app_services.dart';
 import 'package:pharmaflow/auth/auth_service.dart';
 import 'package:pharmaflow/core/money.dart';
@@ -9,11 +8,14 @@ import 'package:pharmaflow/core/session.dart';
 import 'package:pharmaflow/data/db/database.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
 import 'package:pharmaflow/data/repo/stock_service.dart';
+import 'package:pharmaflow/ui/theme.dart';
 
 import 'fake_auth.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
+  setUpAll(loadAppFonts);
   late AppDatabase db;
   late FakeAuthGateway gw;
   late AuthService auth;
@@ -25,16 +27,8 @@ void main() {
   });
   tearDown(() => db.close());
 
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
-      );
-      await tester.pump();
-    }
-  }
-
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester) async {
+    phoneView(tester);
     await tester.pumpWidget(
       PharmaApp(
         services: AppServices(db: db, auth: auth, syncRunner: null),
@@ -43,11 +37,20 @@ void main() {
     await settle(tester);
   }
 
+  Future<SessionContext> signIn() async {
+    final u = await auth.signIn('a@ph.ps', 'secret1');
+    return SessionContext(
+      userId: u.id,
+      deviceId: await db.deviceId(),
+      role: u.role,
+    );
+  }
+
   testWidgets('الواجهة عربية واتجاهها RTL، وتسجيل الدخول يفتح الرئيسية', (
     tester,
   ) async {
-    await pump(tester);
-    expect(find.text('صيدلية جنتي'), findsOneWidget);
+    await start(tester);
+    expect(find.bySemanticsLabel('تطبيق جنتي'), findsOneWidget);
     final dir = Directionality.of(
       tester.element(find.text('تسجيل الدخول').last),
     );
@@ -56,20 +59,13 @@ void main() {
     await tester.enterText(find.byType(TextField).at(0), 'a@ph.ps');
     await tester.enterText(find.byType(TextField).at(1), 'secret1');
     await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
     await settle(tester);
 
-    expect(find.text('أهلًا أحمد'), findsOneWidget);
-    // غير مربوط: لا يظهر عدد عمليات رفع.
-    expect(find.textContaining('عمليات بانتظار الرفع'), findsNothing);
-    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('البيع'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
+    expect(find.text('أحمد، مالك'), findsOneWidget);
+    expect(find.text('لا فواتير بعد'), findsOneWidget);
+    // غير مربوط: لا ذكر للرفع ولا للمزامنة.
+    expect(find.textContaining('بانتظار الرفع'), findsNothing);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsNothing);
     expect(find.text('البيع'), findsOneWidget);
 
     // الوضع الليلي
@@ -82,13 +78,11 @@ void main() {
     );
     ThemeController.instance.value = ThemeMode.light;
     await tester.pump(const Duration(milliseconds: 400));
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift
+    await closeApp(tester);
   });
 
   testWidgets('خطأ كلمة المرور يظهر برسالة عربية', (tester) async {
-    await pump(tester);
+    await start(tester);
     await tester.enterText(find.byType(TextField).at(0), 'a@ph.ps');
     await tester.enterText(find.byType(TextField).at(1), 'wrong');
     await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
@@ -97,51 +91,57 @@ void main() {
       find.text('البريد الإلكتروني أو كلمة المرور غير صحيحة'),
       findsOneWidget,
     );
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift
+    await closeApp(tester);
+  });
+
+  testWidgets('زر الرجوع من أي قسم يرجع للرئيسية، ولا يخرج من التطبيق', (
+    tester,
+  ) async {
+    await tester.runAsync(signIn);
+    await start(tester);
+    for (final name in ['الأدوية', 'البيع', 'الإعدادات']) {
+      await openSection(tester, name);
+      expect(find.text('أحمد، مالك'), findsNothing, reason: name);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(find.text('أحمد، مالك'), findsOneWidget, reason: name);
+    }
+    await closeApp(tester);
   });
 
   testWidgets('التقارير: قائمة التقارير، تقرير بدون فترة، وتقرير اليوم', (
     tester,
   ) async {
-    await tester.runAsync(() => auth.signIn('a@ph.ps', 'secret1'));
-    await pump(tester);
-    await settle(tester);
-    await tester.scrollUntilVisible(
-      find.text('التقارير'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
-    await tester.tap(find.text('التقارير'));
-    await settle(tester);
-    expect(find.text('فحص الأرباح والمخزون'), findsOneWidget);
+    await tester.runAsync(signIn);
+    await start(tester);
+    await openSection(tester, 'التقارير');
+    expect(find.text('فحص الأرباح والكميات'), findsOneWidget);
 
     // تقرير المخزون لا يحتاج فترة.
-    await tester.tap(find.text('المخزون'));
+    await tester.tap(find.text('الكميات وقيمة المخزون الحالية'));
     await settle(tester);
-    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('قيمته بسعر البيع'), findsOneWidget);
+    expect(find.text('هذا الشهر'), findsNothing);
+    await tester.tap(find.text('مشاركة'));
     await settle(tester);
-    expect(find.text('تكلفة المخزون الصالح'), findsOneWidget);
-    expect(find.byTooltip('مشاركة PDF'), findsOneWidget);
-    expect(find.byTooltip('طباعة'), findsOneWidget);
-    Navigator.of(tester.element(find.text('تكلفة المخزون الصالح'))).pop();
+    expect(find.text('ملف PDF'), findsOneWidget);
+    expect(find.text('ملف Excel'), findsOneWidget);
+    expect(find.text('طباعة'), findsOneWidget);
+    Navigator.of(tester.element(find.text('طباعة'))).pop();
     await settle(tester);
-    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
 
-    // تقرير المبيعات يسأل عن الفترة.
-    await tester.tap(find.text('المبيعات').last);
+    // تقرير المبيعات يفتح على اليوم مباشرة، والفترة تُغيّر من فوق.
+    await tester.tap(find.text('يومي أو شهري، حسب طريقة الدفع'));
     await settle(tester);
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(find.text('اليوم'));
-    await settle(tester);
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-    expect(find.text('صافي المبيعات'), findsOneWidget);
+    expect(find.text('صافي المبيعات'), findsWidgets);
     expect(find.text('لا توجد فواتير في هذا اليوم.'), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1)); // تفريغ مؤقتات drift
+    await tester.tap(find.text('هذا الشهر'));
+    await settle(tester);
+    expect(find.text('لا توجد فواتير في هذا اليوم.'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await closeApp(tester);
   });
 
   testWidgets(
@@ -149,12 +149,7 @@ void main() {
     (tester) async {
       late String med;
       await tester.runAsync(() async {
-        final u = await auth.signIn('a@ph.ps', 'secret1');
-        final ctx = SessionContext(
-          userId: u.id,
-          deviceId: await db.deviceId(),
-          role: u.role,
-        );
+        final ctx = await signIn();
         med = await MedicinesRepo(db).create(
           ctx,
           MedicineInput(
@@ -173,54 +168,49 @@ void main() {
           unitCost: Money.parse('7'),
         );
       });
-      await pump(tester);
-      await tester.tap(find.text('بيع جديد'));
-      await settle(tester);
+      await start(tester);
+      await openSection(tester, 'البيع');
+      expect(find.text('السلة فارغة'), findsOneWidget);
 
       // مسح الباركود (قارئ يعمل كلوحة مفاتيح: أرقام ثم Enter)
-      await tester.enterText(find.byType(TextField).first, '7290001');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
+      Future<void> scan() async {
+        await tester.enterText(find.byType(TextField).first, '7290001');
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await settle(tester);
+      }
+
+      await scan();
       expect(find.text('بنادول'), findsOneWidget);
-      expect(find.text('12.50 ₪ × 1 = 12.50 ₪'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.add_circle_outline));
+      expect(find.text('12.50 ₪'), findsWidgets);
+      await tester.tap(find.byTooltip('أكثر'));
       await settle(tester);
-      expect(find.text('25.00 ₪'), findsWidgets);
+      expect(find.text('25 ₪'), findsWidgets);
 
       await tester.tap(find.text('إتمام البيع'));
-      await settle(tester);
-      await settle(tester);
-      expect(find.textContaining('تم البيع – فاتورة رقم'), findsOneWidget);
-      expect(
-        find.text('السلة فارغة\nابحث عن دواء أو امسح الباركود'),
-        findsOneWidget,
-      );
+      await settle(tester, 20);
+      expect(find.textContaining('تم البيع'), findsOneWidget);
+      expect(find.text('السلة فارغة'), findsOneWidget);
 
       // بيع PalPay: لا يكتمل إلا بزر "وصلني الإشعار"
-      await tester.enterText(find.byType(TextField).first, '7290001');
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await settle(tester);
+      await scan();
       await tester.tap(find.text('PalPay'));
       await settle(tester);
-      // نافذة صغيرة: الاسم ورقم الجوال، وكلاهما اختياري.
+      await tester.tap(find.text('إتمام البيع'));
+      await settle(tester);
+      expect(find.text('وصلني الإشعار – إتمام الدفع'), findsOneWidget);
+      // الاسم ورقم الجوال، وكلاهما اختياري.
       await tester.enterText(
         find.widgetWithText(TextField, 'رقم الجوال (اختياري)'),
         '0599123456',
       );
-      await tester.tap(find.text('تم'));
-      await settle(tester);
-      expect(find.text('0599123456'), findsOneWidget);
-      await tester.tap(find.text('إتمام البيع'));
-      await settle(tester);
-      expect(find.text('وصلني الإشعار – إتمام الدفع'), findsOneWidget);
       await tester.tap(find.text('لم يصل بعد – رجوع'));
       await settle(tester);
       expect(find.text('بنادول'), findsOneWidget); // السلة ما زالت كما هي
+      expect(find.text('0599123456'), findsOneWidget); // وما كُتب يبقى
       await tester.tap(find.text('إتمام البيع'));
       await settle(tester);
       await tester.tap(find.text('وصلني الإشعار – إتمام الدفع'));
-      await settle(tester);
-      await settle(tester);
+      await settle(tester, 20);
 
       late List<Payment> pays;
       late int qty;
@@ -234,20 +224,15 @@ void main() {
       ]);
       expect(pays.last.confirmedAt, isNotNull);
       expect(qty, 7);
-
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 1));
+      await closeApp(tester);
     },
   );
 
-  testWidgets('شاشات المرحلة الثانية تُفتح دون أخطاء تخطيط', (tester) async {
+  testWidgets('الأدوية والمشتريات والموردون: تُفتح دون أخطاء تخطيط', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
-      final u = await auth.signIn('a@ph.ps', 'secret1');
-      final ctx = SessionContext(
-        userId: u.id,
-        deviceId: await db.deviceId(),
-        role: u.role,
-      );
+      final ctx = await signIn();
       final med = await MedicinesRepo(db).create(
         ctx,
         MedicineInput(
@@ -262,83 +247,41 @@ void main() {
         ctx,
         medicineId: med,
         batchNo: 'A1',
-        expiryInput: '01/2027',
+        expiryInput: '01/2099',
         qty: 4,
         unitCost: Money.parse('5'),
       );
     });
-    await pump(tester);
-    for (final section in ['الأدوية والمخزون', 'المشتريات', 'الموردون']) {
-      await tester.tap(find.byIcon(Icons.menu));
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.tap(
-        find.descendant(of: find.byType(Drawer), matching: find.text(section)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await settle(tester);
-      expect(find.byType(Drawer), findsNothing);
+    await start(tester);
+    expect(find.text('أدوية كميتها قليلة: 1'), findsOneWidget);
+    for (final section in ['الأدوية', 'المشتريات', 'الموردون']) {
+      await openSection(tester, section);
       expect(find.widgetWithText(AppBar, section), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: section);
     }
-    // تفاصيل صنف
-    await tester.tap(find.byIcon(Icons.menu));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await tester.tap(
-      find.descendant(
-        of: find.byType(Drawer),
-        matching: find.text('الأدوية والمخزون'),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
-    expect(find.text('نقص'), findsOneWidget);
+
+    // صفحة الدواء
+    await openSection(tester, 'الأدوية');
+    expect(find.text('كمية قليلة'), findsOneWidget);
     await tester.tap(find.text('أموكسيسيلين 500'));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    await settle(tester);
     await settle(tester);
     expect(find.textContaining('تشغيلة A1'), findsOneWidget);
 
-    Future<void> go() async {
-      await tester.pump();
-      await tester.pump(const Duration(seconds: 1));
-      await settle(tester);
-    }
-
-    Future<void> openSection(String name) async {
-      await tester.tap(find.byIcon(Icons.menu));
-      await go();
-      await tester.tap(
-        find.descendant(of: find.byType(Drawer), matching: find.text(name)),
-      );
-      await go();
-    }
-
-    // الرجوع ثم فتح نموذج فاتورة شراء ومورد جديد وسجل الفواتير
-    await tester.tap(find.byType(BackButton));
-    await go();
-    await openSection('المشتريات');
-    await tester.tap(find.text('فاتورة شراء'));
-    await go();
+    // فاتورة شراء جديدة ومورد جديد وسجل الفواتير
+    await openSection(tester, 'المشتريات');
+    await tester.tap(find.text('فاتورة شراء').last);
+    await settle(tester);
     expect(find.text('فاتورة شراء جديدة'), findsOneWidget);
     expect(find.text('المورد *'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await go();
-    await openSection('الموردون');
-    await tester.tap(find.text('مورد جديد'));
-    await go();
+    await openSection(tester, 'الموردون');
+    await tester.tap(find.text('مورد جديد').last);
+    await settle(tester);
     expect(find.text('اسم المورد *'), findsOneWidget);
-    await tester.tap(find.byType(BackButton));
-    await go();
-    await openSection('البيع');
-    await tester.tap(find.byIcon(Icons.receipt_long_outlined));
-    await go();
-    expect(find.text('لا توجد فواتير'), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
+    await openSection(tester, 'البيع');
+    await tester.tap(find.text('فواتير البيع'));
+    await settle(tester);
+    expect(find.text('لا فواتير'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await closeApp(tester);
   });
 }

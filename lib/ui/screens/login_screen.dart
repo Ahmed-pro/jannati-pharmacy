@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../app_services.dart';
 import '../../auth/auth_gateway.dart';
 import '../../core/demo_build.dart';
-import '../widgets/brand.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+import '../widgets/entry_page.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -16,7 +18,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
-  bool _obscure = true;
   String? _error;
 
   bool _filled = false;
@@ -38,6 +39,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (_busy) return;
     final auth = AppScope.of(context).auth;
     setState(() {
       _busy = true;
@@ -46,9 +48,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       await auth.signIn(_email.text, _password.text);
     } on AuthFailure catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e.message);
     } catch (e) {
-      setState(() => _error = 'حدث خطأ غير متوقع: $e');
+      if (mounted) setState(() => _error = 'حدث خطأ غير متوقع: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -56,119 +58,79 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      body: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: const [0, 0.55],
-            colors: [
-              Theme.of(context).colorScheme.primary.withValues(alpha: 0.12),
-              Theme.of(context).scaffoldBackgroundColor,
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 420),
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+    final s = AppScope.of(context);
+    return EntryPage(
+      message: s.isDemo
+          ? 'نسخة تجريبية ببيانات وهمية. اضغط «تسجيل الدخول».'
+          : null,
+      children: [
+        AutofillGroup(
+          child: Shelf(
+            margin: EdgeInsets.zero,
+            divided: false,
+            padding: const EdgeInsets.all(16),
+            children: [
+              TextField(
+                controller: _email,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.next,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
+                autofillHints: const [AutofillHints.username],
+                decoration: InputDecoration(
+                  labelText: s.isLocal
+                      ? 'اسم الدخول أو البريد'
+                      : 'البريد الإلكتروني',
+                ),
+              ),
+              const SizedBox(height: 12),
+              PasswordField(
+                controller: _password,
+                label: 'كلمة المرور',
+                onSubmitted: (_) => _submit(),
+              ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const BrandHeader(),
-                      const SizedBox(height: 32),
-                      if (AppScope.of(context).isDemo) ...[
-                        const Card(
-                          child: ListTile(
-                            leading: Icon(Icons.science_outlined),
-                            title: Text('نسخة تجريبية ببيانات وهمية'),
-                            subtitle: Text(
-                              'اسم الدخول: $demoLogin\n'
-                              'كلمة المرور: $demoPassword',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                      ],
-                      TextField(
-                        controller: _email,
-                        keyboardType: TextInputType.emailAddress,
-                        textDirection: TextDirection.ltr,
-                        autofillHints: const [AutofillHints.email],
-                        decoration: InputDecoration(
-                          labelText: AppScope.of(context).isLocal
-                              ? 'اسم الدخول أو البريد'
-                              : 'البريد الإلكتروني',
-                          prefixIcon: const Icon(Icons.email_outlined),
-                        ),
+                      Icon(
+                        Icons.error_outline,
+                        size: 20,
+                        color: context.colors.error,
                       ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: _password,
-                        obscureText: _obscure,
-                        textDirection: TextDirection.ltr,
-                        autofillHints: const [AutofillHints.password],
-                        onSubmitted: (_) => _busy ? null : _submit(),
-                        decoration: InputDecoration(
-                          labelText: 'كلمة المرور',
-                          prefixIcon: const Icon(Icons.lock_outline),
-                          suffixIcon: IconButton(
-                            icon: Icon(
-                              _obscure
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                            onPressed: () =>
-                                setState(() => _obscure = !_obscure),
-                          ),
-                        ),
-                      ),
-                      if (_error != null) ...[
-                        const SizedBox(height: 16),
-                        Text(
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
                           _error!,
-                          style: TextStyle(color: theme.colorScheme.error),
+                          style: TextStyle(color: context.colors.error),
                         ),
-                      ],
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: _busy ? null : _submit,
-                        child: _busy
-                            ? const SizedBox(
-                                height: 24,
-                                width: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('تسجيل الدخول'),
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        AppScope.of(context).syncRunner != null
-                            ? 'هذا الجهاز مربوط بأجهزة الصيدلية.'
-                            : AppScope.of(context).isLocal
-                            ? 'الحسابات والبيانات على هذا الجهاز فقط.'
-                            : 'أول تسجيل دخول على هذا الجهاز يحتاج إنترنت. بعدها يعمل '
-                                  'التطبيق بالكامل دون إنترنت.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(height: 24),
-                      const DeveloperCredit(),
                     ],
                   ),
                 ),
+              const SizedBox(height: 16),
+              SaveButton(
+                label: 'تسجيل الدخول',
+                busy: _busy,
+                onPressed: _submit,
               ),
-            ),
+            ],
           ),
         ),
-      ),
+        const SizedBox(height: 14),
+        Text(
+          s.syncRunner != null
+              ? 'هذا الجهاز مربوط بأجهزة الصيدلية.'
+              : s.isLocal
+              ? 'الحسابات والبيانات محفوظة على هذا الجهاز.'
+              : 'أول دخول على هذا الجهاز يحتاج إنترنت، وبعده يعمل البرنامج '
+                    'كله بدونه.',
+          textAlign: TextAlign.center,
+          style: context.texts.bodySmall,
+        ),
+      ],
     );
   }
 }

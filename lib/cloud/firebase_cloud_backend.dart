@@ -45,7 +45,7 @@ class FirebaseCloudBackend implements CloudBackend {
     } on TimeoutException {
       throw RemoteUnavailableException('انتهت مهلة الاتصال بالخادم');
     } on FirebaseException catch (e) {
-      if (remoteUnavailableCodes.contains(e.code)) {
+      if (isConnectionLost(e.code, e.message)) {
         throw RemoteUnavailableException(e.message ?? e.code);
       }
       rethrow;

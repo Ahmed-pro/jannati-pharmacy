@@ -258,7 +258,7 @@ void main() {
           row('BoxOnly', '6', '10', '3', ['علبة', '', '20', '', '1']),
         ]),
       );
-      expect(bad.errors.single, contains('الصنف موجود'));
+      expect(bad.errors.single, contains('الدواء موجود'));
       expect((await e.meds.stockOf(boxOnly)).sellableQty, 0);
     });
 
@@ -329,8 +329,8 @@ void main() {
       expect(st.medicine.purchasePrice, 168);
       expect(st.medicine.saleUnits.map((u) => '$u'), [
         'حبة×1=1.80 ₪',
-        'شريط×14=25.00 ₪',
-        'علبة×28=50.00 ₪',
+        'شريط×14=25 ₪',
+        'علبة×28=50 ₪',
       ]);
 
       // سطر سلة قديم بوحدة ما قبل التقسيم يُرفض بدل بيع حبة بسعر علبة.

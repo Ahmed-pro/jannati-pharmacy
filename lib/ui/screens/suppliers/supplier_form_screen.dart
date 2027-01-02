@@ -21,6 +21,11 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
   late final _notes = TextEditingController(text: widget.existing?.notes);
   bool _saving = false;
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed =>
+      [_name, _phone, _address, _notes].map((c) => c.text).join('\u0000');
+  late final _opened = _typed;
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final s = AppScope.of(context);
@@ -43,51 +48,81 @@ class _SupplierFormScreenState extends State<SupplierFormScreen> {
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      showSuccess(context, 'تم الحفظ');
+      showSuccess(
+        context,
+        widget.existing == null ? 'أُضيف المورد' : 'حُفظ التعديل',
+      );
       Navigator.pop(context);
     }
   }
 
   @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    _address.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.existing == null ? 'مورد جديد' : 'تعديل المورد'),
-      ),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'اسم المورد *'),
-              validator: (v) => (v ?? '').trim().isEmpty ? 'مطلوب' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              textDirection: TextDirection.ltr,
-              decoration: const InputDecoration(labelText: 'الهاتف'),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _address,
-              decoration: const InputDecoration(labelText: 'العنوان'),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _notes,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'ملاحظات'),
-            ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _saving ? null : _save,
-              child: const Text('حفظ'),
-            ),
-          ],
+    final s = AppScope.of(context);
+    final ctx = SessionScope.of(context);
+    final e = widget.existing;
+    return LeaveGuard(
+      dirty: !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: e == null ? 'مورد جديد' : 'تعديل المورد'),
+        bottomNavigationBar: BottomAction(
+          child: SaveButton(busy: _saving, onPressed: _save),
+        ),
+        body: Form(
+          key: _form,
+          onChanged: () => setState(() {}),
+          child: ListView(
+            padding: pagePadding(context, top: 16),
+            children: [
+              TextFormField(
+                controller: _name,
+                autofocus: e == null,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'اسم المورد *'),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'اكتب اسم المورد' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'الهاتف'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _address,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'العنوان'),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _notes,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'ملاحظات'),
+              ),
+              if (e != null) ...[
+                const SizedBox(height: 20),
+                HideButton(
+                  name: e.name,
+                  hidden: e.archived,
+                  onSet: ({required hidden}) =>
+                      s.suppliers.setArchived(ctx, e.id, e.rev, hidden),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

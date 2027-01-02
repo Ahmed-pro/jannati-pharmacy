@@ -66,6 +66,10 @@ enum ReportKind {
   final bool needsPeriod;
   final bool needsCustomer;
   final bool needsSupplier;
+
+  /// قائمة أدوية الصيدلية بكمياتها.
+  bool get listsStock =>
+      const {inventory, stockAt, nearExpiry, expired}.contains(this);
 }
 
 /// يبني التقارير من قاعدة البيانات المحلية. لا يكتب شيئًا.
@@ -145,6 +149,7 @@ class ReportsService {
     final collected = received.values.fold(zero, (a, r) => a + r.debts);
     final tables = <ReportTable>[
       ReportTable(
+        main: 2,
         title: 'حسب طريقة الدفع',
         columns: const [
           ReportColumn('الطريقة', flex: 3),
@@ -198,6 +203,7 @@ class ReportsService {
       }
       tables.add(
         ReportTable(
+          main: 2,
           title: buckets.length > 1 && buckets.first.$1.length == 7
               ? 'حسب الشهر'
               : 'حسب اليوم',
@@ -230,13 +236,14 @@ class ReportsService {
         i.customerName ?? '—',
         methodLabel(i.invoice.paymentMethod),
         amountCell(i.counted),
-        i.voided ? 'ملغاة (${amountCell(i.total)})' : 'مرحّلة',
+        i.voided ? 'ملغاة (${amountCell(i.total)})' : 'مكتملة',
       ];
     }
 
     final listed = invoices.take(maxListedInvoices).toList();
     tables.add(
       ReportTable(
+        main: 5,
         title: p.isSingleDay ? 'فواتير اليوم' : 'الفواتير',
         columns: [
           const ReportColumn('رقم الفاتورة', flex: 3),
@@ -274,11 +281,12 @@ class ReportsService {
             amount: byMethod[m]?.total ?? zero,
             share: share(m),
             detail: [
-              'الفواتير: ${byMethod[m]?.count ?? 0}',
+              invoicesText(byMethod[m]?.count ?? 0),
               percent(m),
               if (!(received[m]?.debts ?? zero).isZero)
                 'ديون محصّلة ${received[m]!.debts.format()}',
-            ].join(' • '),
+              'الواصل ${(received[m]?.total ?? zero).format()}',
+            ].join('، '),
           ),
       ],
       summary: [
@@ -326,7 +334,8 @@ class ReportsService {
           " CASE WHEN p.direction = 'in' THEN p.amount ELSE -p.amount END AS amt"
           ' FROM payments p LEFT JOIN payments o ON o.id = p.reverses_id'
           ' WHERE p.created_at >= ?1 AND p.created_at < ?2'
-          ' AND NOT ${salePaymentVoidedSql('p')}) '
+          ' AND NOT ${salePaymentVoidedSql('p')}'
+          ' AND NOT ${paymentHiddenSql('p')}) '
           "WHERE purpose IN ('sale', 'debt_collection') GROUP BY m",
           variables: [Variable.withInt(fromMs), Variable.withInt(toMs)],
         )
@@ -378,6 +387,7 @@ class ReportsService {
       ]);
     }
     return ReportTable(
+      main: 2,
       title: 'حسب الموظف (البائع)',
       columns: const [
         ReportColumn('الموظف', flex: 4),
@@ -527,6 +537,7 @@ class ReportsService {
       tables: [
         if (byCategory.keys.any((k) => k != _noCategory))
           ReportTable(
+            main: 3,
             title: 'ربح التصنيفات',
             columns: const [
               ReportColumn('التصنيف', flex: 5),
@@ -543,9 +554,10 @@ class ReportsService {
             ],
           ),
         ReportTable(
-          title: 'ربح الأصناف',
+          main: 4,
+          title: 'ربح الأدوية',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
+            ReportColumn('الدواء', flex: 4),
             ReportColumn('الكمية', numeric: true),
             ReportColumn('المبيعات ₪', numeric: true, flex: 3),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),
@@ -564,8 +576,8 @@ class ReportsService {
       notes: [
         'التكلفة هي سعر شراء التشغيلة التي صُرفت فعلًا لكل فاتورة.',
         if (!discounts.isZero)
-          'ربح كل صنف قبل خصومات الفواتير، والخصومات في سطر وحدها.',
-        'الدواء المنتهي يُخصم من الربح يوم تسجيله «تلف» من شاشة الصنف.',
+          'ربح كل دواء قبل خصومات الفواتير، والخصومات في سطر وحدها.',
+        'الدواء المنتهي يُخصم من الربح يوم تسجيله «تلف» من صفحة الدواء.',
         'السلف ودفعات الرواتب حركات نقدية وليست مصروفًا إضافيًا؛ '
             'المصروف هو الراتب المستحق.',
       ],
@@ -644,17 +656,18 @@ class ReportsService {
       subtitle: 'حتى $today',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${meds.length}'),
-        ReportLine('أصناف تحت الحد الأدنى', '$low'),
+        ReportLine('عدد الأدوية', '${meds.length}'),
+        ReportLine('أدوية كميتها قليلة', '$low'),
         ReportLine('تكلفة المخزون الصالح', okCost.format(), emphasis: true),
         ReportLine('قيمته بسعر البيع', saleValue.format()),
         ReportLine('تكلفة المخزون المنتهي', expCost.format()),
       ],
       tables: [
         ReportTable(
-          title: 'الأصناف',
+          main: 2,
+          title: 'الأدوية',
           columns: const [
-            ReportColumn('الصنف', flex: 5),
+            ReportColumn('الدواء', flex: 5),
             ReportColumn('الباركود', flex: 4),
             ReportColumn('صالح', numeric: true, flex: 3),
             ReportColumn('منتهي', numeric: true),
@@ -678,7 +691,7 @@ class ReportsService {
             amountCell(saleValue),
             '',
           ],
-          emptyText: 'لا توجد أصناف.',
+          emptyText: 'لا أدوية.',
         ),
       ],
       notes: const [
@@ -802,15 +815,16 @@ class ReportsService {
       subtitle: first ? 'أول كمية مسجلة' : 'نهاية يوم ${p.toDate}',
       generatedAt: _now,
       summary: [
-        ReportLine('عدد الأصناف', '${table.length}'),
-        ReportLine('أصناف نقصت', '$less'),
-        ReportLine('أصناف خلصت', '$gone'),
+        ReportLine('عدد الأدوية', '${table.length}'),
+        ReportLine('أدوية نقصت', '$less'),
+        ReportLine('أدوية نفدت', '$gone'),
       ],
       tables: [
         ReportTable(
-          title: 'الأصناف',
+          main: 3,
+          title: 'الأدوية',
           columns: [
-            const ReportColumn('الصنف', flex: 5),
+            const ReportColumn('الدواء', flex: 5),
             ReportColumn(
               first ? 'أول كمية' : 'الكمية وقتها',
               numeric: true,
@@ -821,16 +835,16 @@ class ReportsService {
             if (first) const ReportColumn('التاريخ', flex: 3),
           ],
           rows: table,
-          emptyText: 'لا توجد أصناف.',
+          emptyText: 'لا أدوية.',
         ),
       ],
       notes: [
         first
-            ? 'أول كمية: ما أُدخل للصنف في أول يوم، قبل البيع. '
+            ? 'أول كمية: ما أُدخل للدواء في أول يوم، قبل البيع. '
                   'ما دخل بفاتورة شراء فقط تظهر أول كمية اشتُريت منه.'
             : 'الكمية في نهاية اليوم، بعد بيع ذلك اليوم.',
         'تشمل المنتهي ما دام في المخزون.',
-        'صنف تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
+        'دواء تغيّر تقسيمه تظهر كميته القديمة بالتقسيم الحالي.',
       ],
     );
   }
@@ -868,10 +882,11 @@ class ReportsService {
       ],
       tables: [
         ReportTable(
+          main: 2,
           title: 'التشغيلات (الأقرب انتهاءً أولًا)',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
-            ReportColumn('التشغيلة', flex: 3),
+            ReportColumn('الدواء', flex: 4),
+            ReportColumn('التشغيلة', flex: 3, named: true),
             ReportColumn('الانتهاء', flex: 3),
             ReportColumn('أيام متبقية', numeric: true),
             ReportColumn('الكمية', numeric: true),
@@ -882,7 +897,7 @@ class ReportsService {
           emptyText: 'لا توجد تشغيلات قريبة من الانتهاء.',
         ),
       ],
-      notes: const ['البيع يصرف هذه التشغيلات أولًا تلقائيًا (FEFO).'],
+      notes: const ['البيع يصرف هذه التشغيلات أولًا تلقائيًا.'],
     );
   }
 
@@ -908,10 +923,11 @@ class ReportsService {
       ],
       tables: [
         ReportTable(
+          main: 2,
           title: 'التشغيلات المنتهية في المخزون',
           columns: const [
-            ReportColumn('الصنف', flex: 4),
-            ReportColumn('التشغيلة', flex: 3),
+            ReportColumn('الدواء', flex: 4),
+            ReportColumn('التشغيلة', flex: 3, named: true),
             ReportColumn('انتهت في', flex: 3),
             ReportColumn('الكمية', numeric: true),
             ReportColumn('التكلفة ₪', numeric: true, flex: 3),
@@ -922,7 +938,7 @@ class ReportsService {
         ),
       ],
       notes: const [
-        'البيع يمنعها تلقائيًا. لإخراجها من المخزون سجّل «تلف» من شاشة الصنف.',
+        'البيع يمنعها تلقائيًا. لإخراجها من المخزون سجّل «تلف» من صفحة الدواء.',
       ],
     );
   }
@@ -988,6 +1004,7 @@ class ReportsService {
       ],
       tables: [
         ReportTable(
+          main: 2,
           title: 'الزبائن',
           columns: const [
             ReportColumn('الزبون', flex: 4),
@@ -1002,6 +1019,7 @@ class ReportsService {
           emptyText: 'لا توجد ديون على الزبائن.',
         ),
         ReportTable(
+          main: 2,
           title: 'الموردون',
           columns: const [
             ReportColumn('المورد', flex: 4),
@@ -1086,6 +1104,8 @@ class ReportsService {
       ],
       tables: [
         ReportTable(
+          lead: 1,
+          main: 5,
           title: 'الحركات',
           columns: [
             const ReportColumn('التاريخ', flex: 3),
@@ -1126,7 +1146,11 @@ class ReportsService {
     final byCat = await expensesSvc
         .watchTotalsByCategory(p.fromDate, p.toDate)
         .first;
-    final items = await expensesSvc.watchBetween(p.fromDate, p.toDate).first;
+    final items = [
+      for (final e
+          in await expensesSvc.watchBetween(p.fromDate, p.toDate).first)
+        if (!e.reversed) e,
+    ];
     var total = const Money.zero();
     for (final v in byCat.values) {
       total += v;
@@ -1137,10 +1161,11 @@ class ReportsService {
       generatedAt: _now,
       summary: [
         ReportLine('إجمالي المصروفات', total.format(), emphasis: true),
-        ReportLine('عدد القيود', '${items.where((e) => !e.reversed).length}'),
+        ReportLine('عدد المصروفات', '${items.length}'),
       ],
       tables: [
         ReportTable(
+          main: 1,
           title: 'حسب التصنيف',
           columns: const [
             ReportColumn('التصنيف', flex: 4),
@@ -1155,6 +1180,8 @@ class ReportsService {
           emptyText: 'لا توجد مصروفات في هذه الفترة.',
         ),
         ReportTable(
+          lead: 1,
+          main: 5,
           title: 'التفاصيل',
           columns: const [
             ReportColumn('التاريخ', flex: 3),
@@ -1169,10 +1196,7 @@ class ReportsService {
               [
                 e.expense.expenseDate,
                 e.categoryName,
-                [
-                  e.expense.description ?? '',
-                  if (e.reversed) '(معكوس)',
-                ].where((s) => s.isNotEmpty).join(' '),
+                e.expense.description ?? '',
                 e.createdByName ?? unknownUser,
                 e.method == null ? '—' : methodLabel(e.method!),
                 amountCell(Money(e.expense.amount)),
@@ -1181,10 +1205,7 @@ class ReportsService {
           emptyText: 'لا توجد مصروفات في هذه الفترة.',
         ),
       ],
-      notes: const [
-        'المصروف المعكوس يظهر في التفاصيل ولا يدخل في الإجمالي.',
-        'رواتب الموظفين المسجلين تظهر في تقرير الموظفين وليس هنا.',
-      ],
+      notes: const ['رواتب الموظفين المسجلين تظهر في تقرير الموظفين وليس هنا.'],
     );
   }
 
@@ -1196,7 +1217,7 @@ class ReportsService {
               .customSelect(
                 "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE -amount END), 0) AS b "
                 "FROM payments p WHERE method = 'cash' AND created_at < ? "
-                'AND NOT ${salePaymentHiddenSql('p')}',
+                'AND NOT ${paymentHiddenSql('p')}',
                 variables: [Variable.withInt(p.fromMs)],
               )
               .getSingle())
@@ -1233,7 +1254,7 @@ class ReportsService {
           "SELECT method AS m, SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END) AS i, "
           "SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END) AS o FROM payments p "
           "WHERE method <> 'cash' AND created_at >= ? AND created_at < ? "
-          'AND NOT ${salePaymentHiddenSql('p')} '
+          'AND NOT ${paymentHiddenSql('p')} '
           'GROUP BY method ORDER BY method',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
@@ -1251,6 +1272,8 @@ class ReportsService {
       ],
       tables: [
         ReportTable(
+          lead: 1,
+          main: 5,
           title: 'حركة النقد',
           columns: const [
             ReportColumn('الوقت', flex: 3),
@@ -1272,6 +1295,7 @@ class ReportsService {
           emptyText: 'لا توجد حركة نقدية في هذه الفترة.',
         ),
         ReportTable(
+          main: 3,
           title: 'الدفعات الإلكترونية (لا تدخل الصندوق النقدي)',
           columns: const [
             ReportColumn('الطريقة', flex: 3),
@@ -1297,18 +1321,19 @@ class ReportsService {
   // ───────────────────────── الموظفون ─────────────────────────
 
   Future<Report> employeesReport(ReportPeriod p) async {
-    String sumOf(String type) =>
-        "COALESCE(SUM(CASE WHEN COALESCE(o.type, l.type) = '$type' THEN "
-        "(CASE WHEN l.type = 'reversal' THEN -l.amount ELSE l.amount END) END), 0)";
+    String sumOf(String type, [String more = '']) =>
+        "COALESCE(SUM(CASE WHEN l.type = '$type' $more THEN l.amount END), 0)";
     final rows = await db
         .customSelect(
-          'SELECT e.id, e.name, e.archived, ${sumOf('earning')} AS earned, '
+          'SELECT e.id, e.name, e.archived, '
+          "${sumOf('earning', 'AND l.period_to IS NOT NULL')} AS salary, "
+          "${sumOf('earning', 'AND l.period_to IS NULL')} AS bonus, "
           '${sumOf('deduction')} AS deducted, ${sumOf('advance')} AS advanced, '
           '${sumOf('payment')} AS paid, COUNT(l.id) AS n '
           'FROM employees e '
           'LEFT JOIN employee_ledger l ON l.employee_id = e.id '
           ' AND l.created_at >= ?1 AND l.created_at < ?2 '
-          'LEFT JOIN employee_ledger o ON o.id = l.reverses_id '
+          " AND ${liveRecordSql('employee_ledger', 'l')} "
           'GROUP BY e.id HAVING e.archived = 0 OR n > 0 ORDER BY e.name',
           variables: [Variable.withInt(p.fromMs), Variable.withInt(p.toMs)],
         )
@@ -1318,81 +1343,75 @@ class ReportsService {
         s.employee.id: s,
     };
 
-    var earned = const Money.zero();
-    var deducted = const Money.zero();
-    var advanced = const Money.zero();
-    var paid = const Money.zero();
-    var balance = const Money.zero();
+    final totals = List.filled(6, 0);
     final table = <List<String>>[];
     for (final r in rows) {
-      final e = Money(r.read<int>('earned'));
-      final d = Money(r.read<int>('deducted'));
-      final a = Money(r.read<int>('advanced'));
-      final pd = Money(r.read<int>('paid'));
       final s = current[r.read<String>('id')];
-      final b = s?.balance ?? const Money.zero();
-      earned += e;
-      deducted += d;
-      advanced += a;
-      paid += pd;
-      balance += b;
+      final cells = [
+        for (final c in ['salary', 'bonus', 'deducted', 'advanced', 'paid'])
+          r.read<int>(c),
+        s?.due.agorot ?? 0,
+      ];
+      for (var i = 0; i < cells.length; i++) {
+        totals[i] += cells[i];
+      }
       table.add([
         r.read<String>('name'),
         s?.payType == null
             ? '—'
             : '${payTypeLabels[s!.payType] ?? s.payType} ${amountCell(s.rate)}',
-        amountCell(e),
-        amountCell(d),
-        amountCell(a),
-        amountCell(pd),
-        amountCell(b),
+        for (final c in cells) amountCell(Money(c)),
       ]);
     }
+    final [salary, bonus, deducted, advanced, paid, due] = [
+      for (final t in totals) Money(t),
+    ];
 
     return Report(
       title: 'تقرير الموظفين والرواتب',
       subtitle: p.label,
       generatedAt: _now,
       summary: [
-        ReportLine('الاستحقاقات والمكافآت', earned.format()),
+        ReportLine('الرواتب', salary.format()),
+        ReportLine('المكافآت', bonus.format()),
         ReportLine('الخصومات', deducted.format()),
         ReportLine(
           'تكلفة الرواتب في الفترة',
-          (earned - deducted).format(),
+          (salary + bonus - deducted).format(),
           emphasis: true,
         ),
         ReportLine('السلف المصروفة', advanced.format()),
         ReportLine('الرواتب المدفوعة', paid.format()),
-        ReportLine('أرصدة الموظفين الحالية', balance.format()),
+        ReportLine('المستحق للموظفين الآن', due.format(), emphasis: true),
       ],
       tables: [
         ReportTable(
+          main: 7,
           title: 'الموظفون',
           columns: const [
             ReportColumn('الموظف', flex: 4),
-            ReportColumn('الأجر الحالي', flex: 3),
-            ReportColumn('استحقاق ₪', numeric: true, flex: 3),
+            ReportColumn('الراتب', flex: 3),
+            ReportColumn('راتب ₪', numeric: true, flex: 3),
+            ReportColumn('مكافأة ₪', numeric: true, flex: 3),
             ReportColumn('خصم ₪', numeric: true, flex: 3),
             ReportColumn('سلف ₪', numeric: true, flex: 3),
             ReportColumn('مدفوع ₪', numeric: true, flex: 3),
-            ReportColumn('الرصيد الآن ₪', numeric: true, flex: 3),
+            ReportColumn('المستحق الآن ₪', numeric: true, flex: 3),
           ],
           rows: table,
           footer: [
             'الإجمالي',
             '',
-            amountCell(earned),
-            amountCell(deducted),
-            amountCell(advanced),
-            amountCell(paid),
-            amountCell(balance),
+            for (final t in totals) amountCell(Money(t)),
           ],
           emptyText: 'لا يوجد موظفون.',
         ),
       ],
       notes: const [
-        'الرصيد الآن = ما تبقى للموظف حتى اليوم (سالب = عليه للصيدلية، مثل سلفة أكبر من المستحق).',
-        'العكوس تُطرح بتاريخ تسجيلها.',
+        'المستحق الآن = ما بقي للموظف حتى اليوم مع كل أسبوع أو شهر اكتمل ولم '
+            'يُصرف (سالب = عليه للصيدلية، مثل سلفة أكبر من راتبه).',
+        'الراتب يُحسب في الفترة التي صُرف فيها. الحركة المحذوفة لا تُحسب، '
+            'والمعدّلة تُحسب مرة واحدة بعد تعديلها.',
       ],
     );
   }

@@ -1,38 +1,45 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../theme.dart';
-
 import '../../../app_services.dart';
 import '../../../core/dates.dart';
 import '../../../core/ids.dart';
 import '../../../core/money.dart';
-import '../../../core/payment_methods.dart';
 import '../../../data/db/database.dart';
 import '../../../data/repo/expenses_service.dart';
+import '../../theme.dart';
 import '../../widgets/common.dart';
 import '../../widgets/date_field.dart';
+import '../../widgets/live.dart';
 import '../../widgets/method_picker.dart';
-import '../../widgets/payer_dialog.dart';
 
+/// مصروف جديد أو تعديل [existing]: المبلغ، والتصنيف بضغطة، ومن أين دُفع.
 class ExpenseFormScreen extends StatefulWidget {
-  const ExpenseFormScreen({super.key});
+  const ExpenseFormScreen({super.key, this.existing});
+  final ExpenseView? existing;
 
   @override
   State<ExpenseFormScreen> createState() => _ExpenseFormScreenState();
 }
 
 class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
-  final _form = GlobalKey<FormState>();
-
   /// يُحجز عند فتح النموذج: الضغط المزدوج على حفظ لا يكرر المصروف.
   final _id = newId();
-  final _amount = TextEditingController();
-  final _desc = TextEditingController();
-  String? _category;
-  String _date = todayLocal();
-  String _method = 'cash';
-  PayerInfo? _payer;
+  late final Expense? _old = widget.existing?.expense;
+  late final _amount = TextEditingController(
+    text: _old == null ? '' : Money(_old.amount).toInput(),
+  );
+  late final _desc = TextEditingController(text: _old?.description);
+  late String? _category = _old?.categoryId;
+  late String _date = _old?.expenseDate ?? todayLocal();
+  late String _method = widget.existing?.method ?? 'cash';
   bool _saving = false;
+  String? _amountError;
+  bool _noCategory = false;
+
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed =>
+      [_amount.text, _desc.text, _category, _date, _method].join('\u0000');
+  late final _opened = _typed;
 
   @override
   void dispose() {
@@ -58,37 +65,47 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   }
 
   Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
+    final amount = Money.tryParse(_amount.text);
+    setState(() {
+      _amountError = amount == null || !amount.isPositive
+          ? 'اكتب مبلغًا أكبر من صفر'
+          : null;
+      _noCategory = _category == null;
+    });
+    if (_amountError != null || _noCategory) return;
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final amount = Money.parse(_amount.text);
-    if (!await confirmDialog(
-      context,
-      title: 'تأكيد المصروف',
-      message:
-          'تسجيل مصروف ${amount.format()} (${paymentMethodLabels[_method]}) '
-          'بتاريخ $_date؟',
-    )) {
-      return;
-    }
-    if (!mounted) return;
     setState(() => _saving = true);
     final ok = await runGuarded(
       context,
-      () => s.expenses.record(
-        ctx,
-        id: _id,
-        categoryId: _category!,
-        amount: amount,
-        date: _date,
-        method: _method,
-        description: PayerInfo.join(_desc.text, _payer),
-      ),
+      () => _old == null
+          ? s.expenses.record(
+              ctx,
+              id: _id,
+              categoryId: _category!,
+              amount: amount!,
+              date: _date,
+              method: _method,
+              description: _desc.text,
+            )
+          : s.expenses.edit(
+              ctx,
+              _old.id,
+              id: _id,
+              categoryId: _category!,
+              amount: amount!,
+              date: _date,
+              method: _method,
+              description: _desc.text,
+            ),
     );
     if (!mounted) return;
     setState(() => _saving = false);
     if (ok) {
-      showSuccess(context, 'تم تسجيل المصروف');
+      showSuccess(
+        context,
+        _old == null ? 'سُجل مصروف ${amount!.format()}' : 'حُفظ التعديل',
+      );
       Navigator.pop(context);
     }
   }
@@ -96,60 +113,88 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('مصروف جديد')),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+    final amount = Money.tryParse(_amount.text);
+    final warn = context.texts.bodyMedium;
+    return LeaveGuard(
+      dirty: !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: _old == null ? 'مصروف جديد' : 'تعديل المصروف'),
+        bottomNavigationBar: BottomAction(
+          child: MoneyButton(
+            label: _old != null
+                ? 'حفظ التعديل'
+                : amount == null || !amount.isPositive
+                ? 'تسجيل المصروف'
+                : 'تسجيل مصروف ${amount.format()}',
+            busy: _saving,
+            onPressed: _save,
+          ),
+        ),
+        body: ListView(
+          padding: pagePadding(context, top: 16),
           children: [
-            StreamBuilder<List<ExpenseCategory>>(
-              stream: s.expenses.watchCategories(),
-              builder: (context, snap) {
-                final cats = snap.data ?? const [];
-                return Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: cats.any((c) => c.id == _category)
-                            ? _category
-                            : null,
-                        decoration: const InputDecoration(
-                          labelText: 'التصنيف *',
-                        ),
-                        items: [
-                          for (final c in cats)
-                            DropdownMenuItem(value: c.id, child: Text(c.name)),
-                        ],
-                        onChanged: (v) => setState(() => _category = v),
-                        validator: (v) => v == null ? 'اختر التصنيف' : null,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'تصنيف جديد',
-                      onPressed: _addCategory,
-                      icon: const Icon(Icons.add_circle_outline),
-                    ),
-                  ],
-                );
-              },
+            TextField(
+              controller: _amount,
+              autofocus: _old == null,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              style: context.texts.headlineMedium?.copyWith(height: 1.2),
+              onChanged: (_) => setState(() => _amountError = null),
+              decoration: InputDecoration(
+                labelText: 'المبلغ',
+                suffixText: '₪',
+                errorText: _amountError,
+              ),
             ),
+            const FieldLabel('التصنيف'),
+            Live<List<ExpenseCategory>>(
+              watch: s.expenses.watchCategories,
+              builder: (context, cats) => ChipWrap(
+                children: [
+                  for (final c in cats ?? const <ExpenseCategory>[])
+                    ChoiceChip(
+                      label: Text(c.name),
+                      selected: _category == c.id,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _category = c.id;
+                        _noCategory = false;
+                      }),
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add),
+                    label: const Text('تصنيف جديد'),
+                    onPressed: _addCategory,
+                  ),
+                ],
+              ),
+            ),
+            if (_noCategory)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'اختر تصنيفًا',
+                  style: warn?.copyWith(color: context.colors.error),
+                ),
+              ),
             if (_category == ExpensesService.salariesCategoryId)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  'رواتب الموظفين المسجلين تُصرف من شاشة «الموظفون والرواتب» '
-                  'حتى لا تُحسب مرتين. استخدم هذا التصنيف لأجور عمال غير مسجلين فقط.',
-                  style: TextStyle(color: context.appColors.warning),
+                  'راتب الموظف المسجل يُصرف من قسم «الموظفون» حتى لا يُحسب '
+                  'مرتين. هذا التصنيف لأجور عمال غير مسجلين.',
+                  style: warn?.copyWith(color: context.appColors.warning),
                 ),
               ),
-            const SizedBox(height: 12),
-            MoneyField(
-              controller: _amount,
-              label: 'المبلغ *',
-              allowZero: false,
+            const FieldLabel('دُفع من'),
+            PaidFrom(
+              value: _method,
+              onChanged: (m) => setState(() => _method = m!),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 18),
             DateField(
               label: 'التاريخ',
               value: _date,
@@ -157,25 +202,10 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
               onChanged: (d) => setState(() => _date = d),
             ),
             const SizedBox(height: 12),
-            const Text('طريقة الدفع'),
-            const SizedBox(height: 6),
-            MethodPicker(
-              methods: paidMethods,
-              selected: _method,
-              onChanged: (m) => setState(() => _method = m),
-              payer: _payer,
-              onPayer: (p) => setState(() => _payer = p),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
+            TextField(
               controller: _desc,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'الوصف'),
-            ),
-            const SizedBox(height: 24),
-            FilledButton(
-              onPressed: _saving ? null : _save,
-              child: const Text('حفظ المصروف'),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
             ),
           ],
         ),

@@ -6,15 +6,20 @@ import 'package:path/path.dart' as p;
 import 'package:share_plus/share_plus.dart';
 
 import '../../app_services.dart';
+import '../../core/dates.dart';
 import '../../core/errors.dart';
 import '../../core/ids.dart';
 import '../../core/permissions.dart';
+import '../../core/plural.dart';
 import '../../data/backup/backup_merge.dart';
 import '../../data/backup/backup_service.dart';
+import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
+import '../widgets/live.dart';
+import '../widgets/sync_alerts.dart';
 
-/// النسخ الاحتياطي والاستعادة.
+/// النسخ الاحتياطي: إرسال نسخة خارج الجوال، والرجوع لنسخة.
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
 
@@ -34,8 +39,6 @@ class _BackupScreenState extends State<BackupScreen> {
     _files = _backups.list();
   }
 
-  void _reload() => setState(() => _files = _backups.list());
-
   Future<void> _run(Future<void> Function() op) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -46,15 +49,12 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   }
 
-  Future<void> _createNow() => _run(() async {
-    final s = AppScope.of(context);
-    final info = await _backups.create(s.db);
+  /// نسخة جديدة وإرسالها بخطوة واحدة. تبقى في القائمة ولو لم تُرسل.
+  Future<void> _sendNow() => _run(() async {
+    final info = await _backups.create(AppScope.of(context).db);
     if (!mounted) return;
-    _reload();
-    showSuccess(
-      context,
-      'تم إنشاء النسخة والتحقق منها (${info.businessRecords} سجل)',
-    );
+    setState(() => _files = _backups.list());
+    await _share(info.file);
   });
 
   Future<void> _share(File f) async {
@@ -66,10 +66,11 @@ class _BackupScreenState extends State<BackupScreen> {
         text: 'احفظ هذا الملف في مكان آمن خارج الجوال.',
       ),
     );
-    if (r.status != ShareResultStatus.dismissed) await _backups.markShared(db);
+    if (r.status == ShareResultStatus.dismissed) return;
+    await _backups.markShared(db);
   }
 
-  Future<void> _pickAndRestore() async {
+  Future<void> _pickAndUse() async {
     final picked = await FilePicker.pickFile();
     if (picked == null || !mounted) return;
     // نسخ الملف المختار إلى مساحة التطبيق أولًا (قد يكون من Drive أو واتساب).
@@ -84,16 +85,12 @@ class _BackupScreenState extends State<BackupScreen> {
   /// يسأل: تحديث (دمج بلا حذف) أم استبدال كامل؟ ثم ينفذ.
   Future<void> _use(File f) async {
     BackupInfo? info;
-    await _run(() async {
-      info = await _backups.inspect(f);
-    });
+    await _run(() async => info = await _backups.inspect(f));
     if (info == null || !mounted) return;
-    final mode = await showDialog<RestoreMode>(
-      context: context,
-      builder: (_) => RestoreDialog(
-        info: info!,
-        initial: _isUndo(f) ? RestoreMode.replace : RestoreMode.update,
-      ),
+    final mode = await askRestoreMode(
+      context,
+      info!,
+      initial: _Copy(f).undo ? RestoreMode.replace : RestoreMode.update,
     );
     if (!mounted) return;
     switch (mode) {
@@ -109,55 +106,61 @@ class _BackupScreenState extends State<BackupScreen> {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     MergeResult? result;
-    await _run(() async {
-      result = await _backups.merge(backup: f, liveDb: s.db, ctx: ctx);
-    });
+    await _run(
+      () async =>
+          result = await _backups.merge(backup: f, liveDb: s.db, ctx: ctx),
+    );
     if (result == null || !mounted) return;
-    final r = result!;
+    await _showResult(result!);
+    // إعادة فتح التطبيق ليقرأ الحسابات والإعدادات الجديدة.
+    await s.restart?.call();
+  }
+
+  Future<void> _showResult(MergeResult r) {
     int n(String t) => r.added[t] ?? 0;
-    await showDialog<void>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: Text(r.nothingNew ? 'لا جديد في النسخة' : 'تم تحديث البيانات'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (r.nothingNew)
-                const Text('كل ما في النسخة موجود عندك.')
-              else ...[
-                InfoRow('أصناف جديدة', '${n('medicines')}'),
-                InfoRow('فواتير بيع جديدة', '${n('sales_invoices')}'),
-                InfoRow('فواتير شراء جديدة', '${n('purchase_invoices')}'),
-                InfoRow('بطاقات تحدّثت', '${r.updated}'),
-              ],
-              if (r.keptQty > 0)
-                Text(
-                  '\n${r.keptQty} صنف مسجل على الجهازين كل واحد لحاله، '
-                  'فبقيت كميته كما هي عندك.',
-                ),
-              if (r.keptCash)
-                const Text('\nرصيد الصندوق بقي كما هو على هذا الجهاز.'),
-              if (r.negativeBatches > 0)
-                Text(
-                  '\n${r.negativeBatches} تشغيلة رصيدها بالسالب، '
-                  'صحّحها بتسوية جرد من صفحة الصنف.',
-                  style: TextStyle(color: Theme.of(dctx).colorScheme.error),
-                ),
-            ],
-          ),
-        ),
-        actions: [
+    return showSheet<void>(
+      context,
+      title: r.nothingNew ? 'لا جديد في النسخة' : 'حُدّثت بياناتك',
+      subtitle: r.nothingNew ? 'كل ما فيها موجود عندك.' : null,
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!r.nothingNew) ...[
+            InfoRow('أدوية جديدة', '${n('medicines')}'),
+            InfoRow('فواتير بيع جديدة', '${n('sales_invoices')}'),
+            InfoRow('فواتير شراء جديدة', '${n('purchase_invoices')}'),
+            InfoRow('بيانات تحدّثت', '${r.updated}'),
+          ],
+          if (r.keptQty > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                '${medicinesText(r.keptQty)} مسجل على الجهازين كل واحد لحاله، '
+                'فبقيت كميته كما هي عندك.',
+              ),
+            ),
+          if (r.keptCash)
+            const Padding(
+              padding: EdgeInsets.only(top: 12),
+              child: Text('رصيد الصندوق بقي كما هو على هذا الجهاز.'),
+            ),
+          if (r.negativeBatches > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                'كميات صارت بالسالب: ${r.negativeBatches}. صحّحها من الأدوية، '
+                'المزيد، «فحص الأرباح والكميات».',
+                style: TextStyle(color: sheet.colors.error),
+              ),
+            ),
+          const SizedBox(height: 18),
           FilledButton(
-            onPressed: () => Navigator.pop(dctx),
-            child: const Text('تم'),
+            onPressed: () => Navigator.pop(sheet),
+            child: const Text('حسنًا'),
           ),
         ],
       ),
     );
-    // إعادة فتح التطبيق ليقرأ الحسابات والإعدادات الجديدة.
-    await s.restart?.call();
   }
 
   Future<void> _replace(File f) async {
@@ -167,7 +170,7 @@ class _BackupScreenState extends State<BackupScreen> {
         context,
         const BusinessException(
           'هذا الجهاز مربوط بأجهزة أخرى، والاستبدال يفصل بياناته عنها. اختر '
-          '«تحديث بياناتي»، أو افصل الجهاز أولًا من الإعدادات ← ربط الأجهزة',
+          '«تحديث بياناتي»، أو افصل الجهاز أولًا من الإعدادات، ثم «ربط الأجهزة»',
         ),
       );
       return;
@@ -177,152 +180,166 @@ class _BackupScreenState extends State<BackupScreen> {
       await _backups.restore(backup: f, liveDb: s.db, liveFile: s.dbFile!);
       done = true;
     });
-    if (done) {
-      // إعادة فتح التطبيق على القاعدة المستعادة.
-      await s.restart!();
-    }
+    // إعادة فتح التطبيق على القاعدة المستعادة.
+    if (done) await s.restart!();
   }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
-    final t = Theme.of(context);
     if (s.backups == null || !can(ctx, Permission.backupData)) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('النسخ الاحتياطي')),
-        body: const EmptyState(
+      return const Scaffold(
+        appBar: BoxBar(title: 'النسخ الاحتياطي'),
+        body: EmptyState(
           icon: Icons.lock_outline,
-          text: 'ليس لديك صلاحية النسخ الاحتياطي',
+          text: 'النسخ الاحتياطي ليس من صلاحياتك',
+          hint: 'اطلبه من مالك الصيدلية.',
         ),
       );
     }
-    // النسخة التجريبية: تصدير فقط.
-    final canRestore = !s.isDemo && can(ctx, Permission.restoreData);
+    final canUse = can(ctx, Permission.restoreData);
     return Scaffold(
-      appBar: AppBar(title: const Text('النسخ الاحتياطي')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text(
-                'تُنشأ نسخة تلقائيًا مرة يوميًا على هذا الجهاز (آخر 7 نسخ). '
-                'لحماية بياناتك من ضياع الجوال، صدّر نسخة بانتظام واحفظها خارجه '
-                '(Drive، إيميل، أو جهاز آخر).',
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _busy ? null : _createNow,
-            icon: const Icon(Icons.backup_outlined),
-            label: const Text('إنشاء نسخة الآن'),
-          ),
-          if (canRestore) ...[
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: _busy ? null : _pickAndRestore,
-              icon: const Icon(Icons.restore),
-              label: const Text('رفع ملف نسخة (تحديث أو استبدال)'),
-            ),
-          ],
-          if (_busy)
-            const Padding(
-              padding: EdgeInsets.all(12),
-              child: LinearProgressIndicator(),
-            ),
-          const SizedBox(height: 16),
-          Text('النسخ على هذا الجهاز', style: t.textTheme.titleMedium),
-          const SizedBox(height: 8),
-          FutureBuilder<List<File>>(
-            future: _files,
-            builder: (context, snap) {
-              final files = snap.data;
-              if (files == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (files.isEmpty) {
-                return const Card(
-                  child: ListTile(title: Text('لا توجد نسخ بعد')),
-                );
-              }
-              return Card(
-                child: Column(
-                  children: [
-                    for (final f in files)
-                      ListTile(
-                        leading: Icon(
-                          p.basename(f.path).contains('-auto-')
-                              ? Icons.schedule
-                              : Icons.save_outlined,
-                        ),
-                        title: Text(_title(f)),
-                        subtitle: Text(
-                          '${(f.lengthSync() / 1024).toStringAsFixed(0)} KB',
-                          textDirection: TextDirection.ltr,
-                          textAlign: TextAlign.end,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'تصدير / مشاركة',
-                              icon: const Icon(Icons.share_outlined),
-                              onPressed: () => _share(f),
-                            ),
-                            if (canRestore)
-                              IconButton(
-                                tooltip: _isUndo(f)
-                                    ? 'الرجوع لهذه النسخة'
-                                    : 'تحديث أو استبدال',
-                                icon: Icon(
-                                  _isUndo(f) ? Icons.undo : Icons.restore,
-                                ),
-                                onPressed: _busy ? null : () => _use(f),
-                              ),
-                          ],
-                        ),
-                      ),
-                  ],
+      appBar: const BoxBar(title: 'النسخ الاحتياطي'),
+      body: FutureBuilder<List<File>>(
+        future: _files,
+        builder: (context, snap) {
+          final copies = [
+            for (final f in snap.data ?? const <File>[]) _Copy(f),
+          ];
+          return ShelfListView(
+            top: [
+              _SendShelf(busy: _busy, onSend: _sendNow),
+              if (canUse) ...[
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: _busy ? null : _pickAndUse,
+                  child: const Text('رفع ملف نسخة'),
                 ),
+              ],
+              const SizedBox(height: 18),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 0, 4, 6),
+                child: ShelfTitle('نسخ على هذا الجوال'),
+              ),
+            ],
+            count: copies.length,
+            row: (i) {
+              final c = copies[i];
+              return ListTile(
+                title: Text(c.when),
+                subtitle: Text(c.kind),
+                trailing: IconButton(
+                  tooltip: 'إرسال',
+                  icon: const Icon(Icons.ios_share),
+                  onPressed: () => _share(c.file),
+                ),
+                onTap: !canUse || _busy ? null : () => _use(c.file),
               );
             },
-          ),
-        ],
+            end: [
+              if (snap.hasData && copies.isEmpty)
+                const Shelf(
+                  margin: EdgeInsets.zero,
+                  children: [ListTile(title: Text('لا توجد نسخ بعد'))],
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 10, 4, 0),
+                child: Text(
+                  canUse
+                      ? 'البرنامج يحفظ نسخة كل يوم وحده، ويُبقي آخر 7. اضغط على '
+                            'نسخة لترجع لها أو لتأخذ منها ما ينقصك.'
+                      : 'البرنامج يحفظ نسخة كل يوم وحده، ويُبقي آخر 7.',
+                  style: context.texts.bodySmall,
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
+}
 
-  static bool _isUndo(File f) => p.basename(f.path).contains('-before-');
+/// متى خرجت آخر نسخة من الجوال، وزر إرسال نسخة الآن.
+class _SendShelf extends StatelessWidget {
+  const _SendShelf({required this.busy, required this.onSend});
+  final bool busy;
+  final VoidCallback onSend;
 
-  static String _title(File f) {
-    final n = p.basenameWithoutExtension(f.path);
-    final kind = n.contains('-auto-')
-        ? 'تلقائية'
-        : n.contains('-before-clear-')
-        ? 'قبل مسح البيانات'
-        : n.contains('-before-link-')
-        ? 'قبل ربط الأجهزة'
-        : n.contains('-before-merge-')
-        ? 'قبل تحديث'
-        : n.contains('-before-restore-')
-        ? 'قبل استعادة'
-        : 'يدوية';
-    final m = RegExp(r'(\d{8})-(\d{6})$').firstMatch(n);
-    if (m == null) return kind;
-    final d = m.group(1)!;
-    final h = m.group(2)!;
-    return '$kind · ${d.substring(0, 4)}-${d.substring(4, 6)}-${d.substring(6)} '
-        '${h.substring(0, 2)}:${h.substring(2, 4)}';
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return Live<({int? shared, int? since})>(
+      watch: () => s.backups!.watchOutsideCopy(s.db),
+      builder: (context, v) {
+        final shared = v?.shared;
+        final late =
+            shared == null ||
+            daysInclusive(localDateOf(shared), todayLocal()) > outsideCopyDays;
+        final linked = s.syncRunner != null;
+        return Shelf(
+          margin: EdgeInsets.zero,
+          divided: false,
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text('آخر نسخة خارج الجوال', style: context.texts.bodySmall),
+            Text(
+              shared == null
+                  ? 'لم تُرسل بعد'
+                  : nearDayText(localDateOf(shared)),
+              style: context.texts.headlineMedium?.copyWith(
+                color: late && !linked ? context.appColors.warning : null,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              linked
+                  ? 'بياناتك مرفوعة أيضًا مع الأجهزة المربوطة.'
+                  : 'إن ضاع الجوال لا يرجع إلا ما أرسلته خارجه. أرسل نسخة كل '
+                        'أسبوع إلى Drive أو بريدك أو جهاز آخر.',
+            ),
+            const SizedBox(height: 14),
+            SaveButton(label: 'إرسال نسخة الآن', busy: busy, onPressed: onSend),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// نسخة محفوظة: متى ولماذا، من اسم ملفها.
+class _Copy {
+  _Copy(this.file) : _name = p.basenameWithoutExtension(file.path);
+  final File file;
+  final String _name;
+
+  /// حُفظت قبل خطوة كبيرة، للرجوع عنها.
+  bool get undo => _name.contains('-before-');
+
+  String get kind => switch (RegExp(
+    r'-(auto|before-clear|before-link|before-merge|before-restore)-',
+  ).firstMatch(_name)?.group(1)) {
+    'auto' => 'حفظها البرنامج',
+    'before-clear' => 'قبل مسح البيانات',
+    'before-link' => 'قبل ربط الأجهزة',
+    'before-merge' => 'قبل تحديث البيانات',
+    'before-restore' => 'قبل استبدال البيانات',
+    _ => 'حفظتها أنت',
+  };
+
+  String get when {
+    final m = RegExp(r'(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)\d\d$')
+        .firstMatch(_name);
+    if (m == null) return _name;
+    return '${nearDayText('${m[1]}-${m[2]}-${m[3]}')}، ${m[4]}:${m[5]}';
   }
 }
 
 enum RestoreMode {
   update(
     'تحديث بياناتي',
-    'يضيف غير الموجود ويحدّث الأقدم. لا يحذف شيئًا ولا يكرر الكميات.',
+    'يضيف ما ينقصك ويحدّث الأقدم. لا يحذف شيئًا ولا يكرر الكميات.',
   ),
   replace(
     'استبدال بياناتي بالكامل',
@@ -335,67 +352,61 @@ enum RestoreMode {
   final String description;
 }
 
-/// محتوى النسخة، والاختيار بين التحديث والاستبدال.
-class RestoreDialog extends StatefulWidget {
-  const RestoreDialog({super.key, required this.info, required this.initial});
-  final BackupInfo info;
+/// محتوى النسخة، والاختيار بين التحديث والاستبدال. null عند الرجوع.
+Future<RestoreMode?> askRestoreMode(
+  BuildContext context,
+  BackupInfo info, {
+  required RestoreMode initial,
+}) => showSheet<RestoreMode>(
+  context,
+  title: 'نسخة ${dateTimeText(info.createdAt)}',
+  subtitle: joinText([
+    medicinesText(info.counts['medicines'] ?? 0),
+    'فواتير البيع ${info.counts['sales_invoices'] ?? 0}',
+    'فواتير الشراء ${info.counts['purchase_invoices'] ?? 0}',
+  ]),
+  builder: (_) => _RestoreChoice(initial),
+);
+
+class _RestoreChoice extends StatefulWidget {
+  const _RestoreChoice(this.initial);
   final RestoreMode initial;
 
   @override
-  State<RestoreDialog> createState() => _RestoreDialogState();
+  State<_RestoreChoice> createState() => _RestoreChoiceState();
 }
 
-class _RestoreDialogState extends State<RestoreDialog> {
+class _RestoreChoiceState extends State<_RestoreChoice> {
   late RestoreMode _mode = widget.initial;
 
   @override
   Widget build(BuildContext context) {
-    final i = widget.info;
-    final error = Theme.of(context).colorScheme.error;
     final replace = _mode == RestoreMode.replace;
-    return AlertDialog(
-      title: const Text('ماذا نفعل بهذه النسخة؟'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InfoRow('تاريخ النسخة', formatDateTime(i.createdAt)),
-            InfoRow('الأصناف', '${i.counts['medicines']}'),
-            InfoRow('فواتير البيع', '${i.counts['sales_invoices']}'),
-            InfoRow('فواتير الشراء', '${i.counts['purchase_invoices']}'),
-            const SizedBox(height: 8),
-            for (final m in RestoreMode.values)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  m == _mode
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
-                ),
-                title: Text(m.label),
-                subtitle: Text(m.description),
-                onTap: () => setState(() => _mode = m),
-              ),
-            const SizedBox(height: 8),
-            Text(
-              'تُحفظ نسخة من بياناتك الحالية أولًا، وتقدر ترجع لها.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final m in RestoreMode.values)
+          SheetOption(
+            title: m.label,
+            subtitle: m.description,
+            selected: m == _mode,
+            onTap: () => setState(() => _mode = m),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          'تُحفظ نسخة من بياناتك الحالية أولًا، وتقدر ترجع لها.',
+          style: context.texts.bodySmall,
         ),
-      ),
-      actions: [
+        const SizedBox(height: 16),
+        FilledButton(
+          style: replace ? dangerStyle(context) : null,
+          onPressed: () => Navigator.pop(context, _mode),
+          child: Text(replace ? 'استبدال' : 'تحديث'),
+        ),
+        const SizedBox(height: 4),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('إلغاء'),
-        ),
-        FilledButton(
-          style: replace
-              ? FilledButton.styleFrom(backgroundColor: error)
-              : null,
-          onPressed: () => Navigator.pop(context, _mode),
-          child: Text(replace ? 'استبدال' : 'تحديث'),
         ),
       ],
     );

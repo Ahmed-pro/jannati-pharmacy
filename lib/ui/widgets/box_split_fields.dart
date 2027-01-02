@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/money.dart';
 import '../../core/units.dart';
+import '../theme.dart';
 import 'common.dart';
 
 /// كم شريط في العلبة وكم حبة في الشريط، وأسعارها المحسوبة من سعر العلبة.
@@ -26,11 +27,11 @@ class BoxSplitInput {
     final base = units.firstWhere((u) => u.factor == 1);
     if (top != 'شريط' && strip != null && box % strip.factor == 0) {
       strips.text = '${box ~/ strip.factor}';
-      stripPrice.text = strip.price.toPlainString();
+      stripPrice.text = strip.price.toInput();
     }
     if (base.name != 'شريط' && base.name != top) {
       perStrip.text = '${box ~/ (stripCount ?? 1)}';
-      piecePrice.text = base.price.toPlainString();
+      piecePrice.text = base.price.toInput();
     }
   }
 
@@ -59,7 +60,7 @@ class BoxSplitInput {
       if (edited) return;
       c.text = parts == null || box == null || !box.isPositive
           ? ''
-          : suggestPartPrice(box, parts).toPlainString();
+          : suggestPartPrice(box, parts).toInput();
     }
 
     fill(stripPrice, stripCount, _stripEdited);
@@ -124,57 +125,51 @@ class BoxSplitFields extends StatelessWidget {
     final cost = purchasePrice;
     String part(int parts) =>
         Money((cost!.agorot * 2 + parts) ~/ (parts * 2)).format();
+    final (strips, pieces) = (input.stripCount, input.pieceCount);
+    final facts = joinText([
+      if (strips != null && pieces != null)
+        'ال${input.top} فيها $pieces ${input.pieceName}',
+      if (cost != null && strips != null) 'شراء الشريط ${part(strips)}',
+      if (cost != null && pieces != null)
+        'شراء ال${input.pieceName} ${part(pieces)}',
+    ]);
+    final stripPrice = MoneyField(
+      controller: input.stripPrice,
+      label: 'سعر بيع الشريط',
+      allowZero: false,
+      onChanged: (_) => input._stripEdited = true,
+    );
+    final piecePrice = MoneyField(
+      controller: input.piecePrice,
+      label: 'سعر بيع الحبة',
+      allowZero: false,
+      onChanged: (_) => input._pieceEdited = true,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            if (input.top != 'شريط') ...[
-              Expanded(child: _count(input.strips, 'كم شريط بالعلبة؟')),
-              const SizedBox(width: 8),
-            ],
-            Expanded(child: _count(input.perStrip, 'كم حبة بالشريط؟')),
-          ],
-        ),
+        if (input.top == 'شريط')
+          _count(input.perStrip, 'كم حبة بالشريط؟')
+        else
+          FieldPair(
+            _count(input.strips, 'كم شريط بالعلبة؟'),
+            _count(input.perStrip, 'كم حبة بالشريط؟'),
+            need: 145,
+          ),
         if (input.splits) ...[
           const SizedBox(height: 12),
-          Row(
-            children: [
-              if (input.stripCount != null)
-                Expanded(
-                  child: MoneyField(
-                    controller: input.stripPrice,
-                    label: 'سعر بيع الشريط',
-                    allowZero: false,
-                    onChanged: (_) => input._stripEdited = true,
-                  ),
-                ),
-              if (input.stripCount != null && input.pieceCount != null)
-                const SizedBox(width: 8),
-              if (input.pieceCount != null)
-                Expanded(
-                  child: MoneyField(
-                    controller: input.piecePrice,
-                    label: 'سعر بيع الحبة',
-                    allowZero: false,
-                    onChanged: (_) => input._pieceEdited = true,
-                  ),
-                ),
-            ],
-          ),
+          if (strips != null && pieces != null)
+            FieldPair(stripPrice, piecePrice, need: 130)
+          else
+            strips != null ? stripPrice : piecePrice,
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.only(top: 8),
             child: Text(
               [
-                if (input.pieceCount != null)
-                  'ال${input.top} = ${input.pieceCount} ${input.pieceName}',
-                if (cost != null && input.stripCount != null)
-                  'شراء الشريط ${part(input.stripCount!)}',
-                if (cost != null && input.pieceCount != null)
-                  'شراء الحبة ${part(input.pieceCount!)}',
-                'الأسعار محسوبة من سعر ال${input.top} وتقدر تعدلها',
-              ].join(' • '),
-              style: Theme.of(context).textTheme.bodySmall,
+                if (facts.isNotEmpty) facts,
+                'سعر البيع محسوب من سعر ال${input.top}، وتقدر تغيّره.',
+              ].join('\n'),
+              style: context.texts.bodySmall,
             ),
           ),
         ],
