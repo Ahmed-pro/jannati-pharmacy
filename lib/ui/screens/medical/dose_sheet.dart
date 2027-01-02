@@ -46,13 +46,18 @@ Map<String, List<double>> doseChoices(DrugForm? form) => switch (form) {
   _ => const {},
 };
 
-/// جرعة تُعدّل باختيار: بعمر لا بوزن، وبوحدة تُقاس كما هي لا بالملغ.
+/// جرعة تُعدّل باختيار: بعمر لا بوزن، وبوحدة تُقاس كما هي لا بالملغ. ما فيه
+/// حد أقصى كُتب بنفسه ليس منها: الاختيار يحسب الحد من الكمية وعدد المرات.
 bool pickableDose(DoseRule r, DrugForm? form) =>
     !r.needsWeight &&
     r.gapHours == null &&
     r.duration == null &&
     (r.verdict != DoseVerdict.dose ||
-        !r.perDay && doseChoices(form).containsKey(r.unit));
+        r.problems().isEmpty &&
+            !r.perDay &&
+            doseChoices(form).containsKey(r.unit) &&
+            (r.maxSingle ?? r.max) == r.max &&
+            (r.maxDaily! - r.max! * r.timesMax!).abs() < 1e-6);
 
 /// جرعة بالاختيار: لأي عمر، كم كل مرة، وكم مرة باليوم.
 ///
@@ -248,7 +253,11 @@ class _DoseFormState extends State<_DoseForm> {
         ),
         const SizedBox(width: 10),
         ChoiceRow<AgeUnit>(
-          options: const {AgeUnit.month: 'أشهر', AgeUnit.year: 'سنوات'},
+          options: {
+            AgeUnit.month: 'أشهر',
+            AgeUnit.year: 'سنوات',
+            if (unit == AgeUnit.day) AgeUnit.day: 'أيام',
+          },
           selected: unit,
           onChanged: onUnit,
         ),

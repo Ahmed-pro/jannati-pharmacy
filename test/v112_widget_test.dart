@@ -142,14 +142,36 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
     await go(tester);
     await shot('5_edited');
+
+    // صاحب الدفعة يُكتب بعد البيع، ويظهر فورًا، ويُمسح.
+    Future<void> payer(String now, String name) async {
+      await tap(find.text('تعديل الفاتورة'));
+      await tap(find.text(now));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'اسم صاحب الدفعة (اختياري)'),
+        name,
+      );
+      await tap(find.text('تم'));
+      expect(find.text(name.isEmpty ? 'غير مكتوب' : name), findsOneWidget);
+      await tap(find.text('حفظ التعديل'));
+      expect(find.text('آخر تعديل'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      await go(tester);
+    }
+
+    await payer('غير مكتوب', 'سامر');
+    expect(find.text('سامر'), findsOneWidget);
+    await payer('سامر', '');
+    expect(find.text('سامر'), findsNothing);
+    expect(await stock(), 1);
     nav.pop();
     await go(tester);
     expect(find.text('67 ₪'), findsWidgets);
     expect(find.text('102 ₪'), findsNothing);
     // النسخة القديمة تفتح الأخيرة مباشرة، وتُعدل منها.
     final first = (await tester.runAsync(
-      () => db.select(db.salesInvoiceVoids).getSingle(),
-    ))!.invoiceId;
+      () => db.select(db.salesInvoiceVoids).get(),
+    ))!.first.invoiceId;
     await push(InvoiceDetailScreen(invoiceId: first));
     await go(tester);
     expect(find.text('67 ₪'), findsWidgets);

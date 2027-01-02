@@ -436,13 +436,13 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     final was = widget.editing;
-    // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
     // الزر مقفول أثناء الفحص، فلا تُحفظ الفاتورة مرتين بضغطتين.
     setState(() => _saving = true);
     final (go, warned) = await _checkAlerts();
     if (!mounted) return;
     setState(() => _saving = false);
     if (!go) return;
+    // نفس الطريقة والمبلغ (والزبون في الدين): أُكّدت وقت البيع.
     var confirmed =
         was != null &&
         was.paymentMethod == method &&
@@ -450,9 +450,10 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
         was.customerId == cart.customerId;
     // الملاحظة هي صاحب الدفعة الإلكترونية، وما كُتب قبلها يبقى إن بقيت الطريقة.
     var note = was?.paymentMethod == method ? was?.note : null;
+    final electronic = electronicMethods.contains(method);
     if (confirmed) {
-      note = cart.payer?.text ?? note;
-    } else if (electronicMethods.contains(method)) {
+      if (electronic) note = cart.payer?.text;
+    } else if (electronic) {
       final payer = await confirmElectronicPayment(
         context,
         method: method,
@@ -460,11 +461,8 @@ class _PosScreenState extends State<PosScreen> with WidgetsBindingObserver {
         payer: cart.payer,
         onTyped: (p) => cart.payer = p.isEmpty ? null : p,
       );
-      if (payer == null) {
-        // لم يصل الإشعار بعد: اسم صاحب الدفعة يبقى ظاهرًا في السلة.
-        if (mounted) setState(() {});
-        return;
-      }
+      // لم يصل الإشعار بعد. ما كُتب عن صاحب الدفعة يبقى في السلة.
+      if (payer == null) return;
       confirmed = true;
       note = payer.text;
     } else if (method == 'credit') {

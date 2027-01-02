@@ -796,7 +796,11 @@ class SalesService {
         freed: freed,
       )
       ..method = inv.paymentMethod
-      ..payer = PayerInfo.parse(inv.note);
+      ..payer =
+          PayerInfo.parse(inv.note) ??
+          (electronicMethods.contains(inv.paymentMethod)
+              ? const PayerInfo()
+              : null);
   }
 
   /// آخر نسخة من فاتورة عُدّلت، أو هي نفسها.

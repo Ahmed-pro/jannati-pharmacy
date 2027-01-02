@@ -6,6 +6,7 @@ import 'package:pharmaflow/core/money.dart';
 import 'package:pharmaflow/data/repo/medical_repo.dart';
 import 'package:pharmaflow/data/repo/medicine_sheet.dart';
 import 'package:pharmaflow/data/repo/medicines_repo.dart';
+import 'package:pharmaflow/ui/screens/medical/dose_sheet.dart';
 
 import 'phase2_helpers.dart';
 
@@ -22,6 +23,7 @@ DoseRule _fixed(
   double? weightTo,
   String unit = 'mg',
   int times = 3,
+  double? maxDaily,
   String? indication,
 }) => DoseRule(
   verdict: DoseVerdict.dose,
@@ -35,7 +37,7 @@ DoseRule _fixed(
   unit: unit,
   timesMin: times,
   timesMax: times,
-  maxDaily: amount * times,
+  maxDaily: maxDaily ?? amount * times,
   indication: indication,
 );
 
@@ -66,6 +68,41 @@ void main() {
       expect(hoursText(2), 'ساعتين');
       expect(hoursText(6), '6 ساعات');
       expect(hoursText(12), '12 ساعة');
+    });
+
+    test('جرعة لها حد أقصى خاص لا تُعدّل بالاختيار، فيضيع حدها', () {
+      const syrup = DrugForm.syrup;
+      final plain = _fixed(5, from: _y2, unit: 'ml');
+      expect(pickableDose(plain, syrup), isTrue);
+      expect(
+        pickableDose(_fixed(5, from: _y2, unit: 'ml', maxDaily: 10), syrup),
+        isFalse,
+      );
+      // بالملغ أو بالوزن أو ناقصة: في الشاشة الكاملة.
+      expect(pickableDose(_fixed(5, from: _y2), syrup), isFalse);
+      expect(
+        pickableDose(_fixed(5, weightFrom: 10, unit: 'ml'), syrup),
+        isFalse,
+      );
+      expect(
+        pickableDose(
+          const DoseRule(
+            verdict: DoseVerdict.dose,
+            ageFrom: _y2,
+            byWeight: false,
+            unit: 'ml',
+          ),
+          syrup,
+        ),
+        isFalse,
+      );
+      expect(
+        pickableDose(
+          const DoseRule(verdict: DoseVerdict.forbidden, ageTo: _y2),
+          syrup,
+        ),
+        isTrue,
+      );
     });
 
     test('الشراب بالمل إن عُرف تركيزه، والحبة بالحبة', () {

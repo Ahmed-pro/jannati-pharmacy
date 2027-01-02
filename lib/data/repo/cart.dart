@@ -131,8 +131,14 @@ class Cart extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// صاحب الدفعة في فاتورة تُعدّل.
-  PayerInfo? payer;
+  /// صاحب الدفعة الإلكترونية: في فاتورة تُعدّل، أو كُتب ولم يصل الإشعار بعد.
+  /// فارغ = لا اسم له، وnull = لم يُسأل عنه.
+  PayerInfo? _payer;
+  PayerInfo? get payer => _payer;
+  set payer(PayerInfo? v) {
+    _payer = v;
+    notifyListeners();
+  }
 
   bool get isEmpty => _lines.isEmpty;
   int get itemCount => _lines.fold(0, (s, l) => s + l.qty);
@@ -285,7 +291,7 @@ class Cart extends ChangeNotifier {
     customerId = null;
     customerName = null;
     _soldOn = null;
-    payer = null;
+    _payer = null;
     _method = _paidMethod;
     notifyListeners();
   }

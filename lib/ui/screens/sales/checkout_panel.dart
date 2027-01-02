@@ -112,14 +112,14 @@ class CheckoutPanel extends StatelessWidget {
                   ? null
                   : () => cart.setCustomer(null, null),
             )
-          else if (cart.payer?.text case final who?
+          else if (cart.payer case final payer?
               when electronicMethods.contains(cart.method))
             _Line(
               icon: Icons.phone_iphone,
               label: 'صاحب الدفعة',
-              value: who,
+              value: payer.text ?? 'غير مكتوب',
               onTap: () async {
-                final p = await askPayer(context, cart.payer);
+                final p = await askPayer(context, payer);
                 if (p != null) cart.payer = p;
               },
             ),
