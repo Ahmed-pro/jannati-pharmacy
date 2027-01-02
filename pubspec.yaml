@@ -104,10 +104,6 @@ flutter:
       fonts:
         - asset: assets/fonts/NotoKufiArabic-Bold.ttf
           weight: 700
-    # كلمة «تطبيق» قبل الشعار: حروفها وحدها، من خط Zain.
-    - family: Janaty
-      fonts:
-        - asset: assets/fonts/JanatyBrand.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

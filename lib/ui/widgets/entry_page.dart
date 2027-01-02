@@ -5,7 +5,7 @@ import '../theme.dart';
 import 'brand.dart';
 import 'design.dart';
 
-/// صفحات ما قبل الدخول: وجه العلبة وعليه شعار البرنامج واسمه، وتحته المطلوب
+/// صفحات ما قبل الدخول: وجه العلبة وعليه شعار البرنامج، وتحته المطلوب
 /// على رف واحد.
 class EntryPage extends StatelessWidget {
   const EntryPage({
@@ -16,7 +16,7 @@ class EntryPage extends StatelessWidget {
     required this.children,
   });
 
-  /// ما تطلبه الصفحة، تحت اسم البرنامج.
+  /// ما تطلبه الصفحة، تحت الشعار.
   final String? title;
   final String? message;
 
@@ -45,11 +45,11 @@ class EntryPage extends StatelessWidget {
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(side, 28, side, 22),
+                  padding: EdgeInsets.fromLTRB(side, 24, side, 18),
                   child: Column(
                     children: [
-                      const BrandName.cover(),
-                      const SizedBox(height: 16),
+                      const BrandLogo.full(width: 148),
+                      const SizedBox(height: 14),
                       if (title != null)
                         Text(
                           title!,

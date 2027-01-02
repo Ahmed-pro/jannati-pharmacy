@@ -45,19 +45,26 @@ class DashboardScreen extends StatelessWidget {
     final sell = can(ctx, Permission.sell);
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 72,
+        toolbarHeight: 54,
         title: MediaQuery.withClampedTextScaling(
           maxScaleFactor: 1.2,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              const BrandName.line(),
-              Text(
-                '${user.displayName.isEmpty ? user.email : user.displayName}، '
-                '${user.roleLabel}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.texts.bodySmall,
+              const BrandLogo.word(width: 76),
+              Container(
+                width: 1,
+                height: 20,
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                color: context.colors.outlineVariant,
+              ),
+              Expanded(
+                child: Text(
+                  '${user.displayName.isEmpty ? user.email : user.displayName}، '
+                  '${user.roleLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.texts.bodySmall,
+                ),
               ),
             ],
           ),
