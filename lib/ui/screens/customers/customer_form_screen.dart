@@ -27,6 +27,11 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
   );
   bool _saving = false;
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed =>
+      [_name, _phone, _notes, _limit].map((c) => c.text).join('\u0000');
+  late final _opened = _typed;
+
   @override
   void dispose() {
     _name.dispose();
@@ -71,56 +76,60 @@ class _CustomerFormScreenState extends State<CustomerFormScreen> {
     final s = AppScope.of(context);
     final ctx = SessionScope.of(context);
     final e = widget.existing;
-    return Scaffold(
-      appBar: BoxBar(title: e == null ? 'زبون جديد' : 'تعديل الزبون'),
-      bottomNavigationBar: BottomAction(
-        child: SaveButton(busy: _saving, onPressed: _save),
-      ),
-      body: Form(
-        key: _form,
-        child: ListView(
-          padding: pagePadding(context, top: 16),
-          children: [
-            TextFormField(
-              controller: _name,
-              autofocus: e == null,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'اسم الزبون *'),
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'اكتب اسم الزبون' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _phone,
-              keyboardType: TextInputType.phone,
-              textDirection: TextDirection.ltr,
-              textAlign: TextAlign.right,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: 'الهاتف'),
-            ),
-            const SizedBox(height: 12),
-            MoneyField(
-              controller: _limit,
-              label: 'سقف الدين',
-              helper: 'اتركه فارغًا لدين بلا حد',
-              required: false,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _notes,
-              maxLines: 2,
-              decoration: const InputDecoration(labelText: 'ملاحظات'),
-            ),
-            if (e != null && can(ctx, Permission.reversePayments)) ...[
-              const SizedBox(height: 20),
-              HideButton(
-                name: e.name,
-                hidden: e.archived,
-                onSet: ({required hidden}) =>
-                    s.customers.setArchived(ctx, e.id, e.rev, hidden),
+    return LeaveGuard(
+      dirty: !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: e == null ? 'زبون جديد' : 'تعديل الزبون'),
+        bottomNavigationBar: BottomAction(
+          child: SaveButton(busy: _saving, onPressed: _save),
+        ),
+        body: Form(
+          key: _form,
+          onChanged: () => setState(() {}),
+          child: ListView(
+            padding: pagePadding(context, top: 16),
+            children: [
+              TextFormField(
+                controller: _name,
+                autofocus: e == null,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'اسم الزبون *'),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'اكتب اسم الزبون' : null,
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                textAlign: TextAlign.right,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(labelText: 'الهاتف'),
+              ),
+              const SizedBox(height: 12),
+              MoneyField(
+                controller: _limit,
+                label: 'سقف الدين',
+                helper: 'اتركه فارغًا لدين بلا حد',
+                required: false,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _notes,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'ملاحظات'),
+              ),
+              if (e != null && can(ctx, Permission.reversePayments)) ...[
+                const SizedBox(height: 20),
+                HideButton(
+                  name: e.name,
+                  hidden: e.archived,
+                  onSet: ({required hidden}) =>
+                      s.customers.setArchived(ctx, e.id, e.rev, hidden),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

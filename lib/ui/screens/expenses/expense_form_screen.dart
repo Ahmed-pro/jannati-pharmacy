@@ -36,6 +36,11 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
   String? _amountError;
   bool _noCategory = false;
 
+  /// ما في الشاشة نصًا واحدًا، فيُعرف عند الخروج إن تغيّر شيء.
+  String get _typed =>
+      [_amount.text, _desc.text, _category, _date, _method].join('\u0000');
+  late final _opened = _typed;
+
   @override
   void dispose() {
     _amount.dispose();
@@ -110,94 +115,100 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final s = AppScope.of(context);
     final amount = Money.tryParse(_amount.text);
     final warn = context.texts.bodyMedium;
-    return Scaffold(
-      appBar: BoxBar(title: _old == null ? 'مصروف جديد' : 'تعديل المصروف'),
-      bottomNavigationBar: BottomAction(
-        child: MoneyButton(
-          label: _old != null
-              ? 'حفظ التعديل'
-              : amount == null || !amount.isPositive
-              ? 'تسجيل المصروف'
-              : 'تسجيل مصروف ${amount.format()}',
-          busy: _saving,
-          onPressed: _save,
+    return LeaveGuard(
+      dirty: !_saving && _typed != _opened,
+      child: Scaffold(
+        appBar: BoxBar(title: _old == null ? 'مصروف جديد' : 'تعديل المصروف'),
+        bottomNavigationBar: BottomAction(
+          child: MoneyButton(
+            label: _old != null
+                ? 'حفظ التعديل'
+                : amount == null || !amount.isPositive
+                ? 'تسجيل المصروف'
+                : 'تسجيل مصروف ${amount.format()}',
+            busy: _saving,
+            onPressed: _save,
+          ),
         ),
-      ),
-      body: ListView(
-        padding: pagePadding(context, top: 16),
-        children: [
-          TextField(
-            controller: _amount,
-            autofocus: _old == null,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.right,
-            style: context.texts.headlineMedium?.copyWith(height: 1.2),
-            onChanged: (_) => setState(() => _amountError = null),
-            decoration: InputDecoration(
-              labelText: 'المبلغ',
-              suffixText: '₪',
-              errorText: _amountError,
+        body: ListView(
+          padding: pagePadding(context, top: 16),
+          children: [
+            TextField(
+              controller: _amount,
+              autofocus: _old == null,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textDirection: TextDirection.ltr,
+              textAlign: TextAlign.right,
+              style: context.texts.headlineMedium?.copyWith(height: 1.2),
+              onChanged: (_) => setState(() => _amountError = null),
+              decoration: InputDecoration(
+                labelText: 'المبلغ',
+                suffixText: '₪',
+                errorText: _amountError,
+              ),
             ),
-          ),
-          const FieldLabel('التصنيف'),
-          Live<List<ExpenseCategory>>(
-            watch: s.expenses.watchCategories,
-            builder: (context, cats) => ChipWrap(
-              children: [
-                for (final c in cats ?? const <ExpenseCategory>[])
-                  ChoiceChip(
-                    label: Text(c.name),
-                    selected: _category == c.id,
-                    showCheckmark: false,
-                    onSelected: (_) => setState(() {
-                      _category = c.id;
-                      _noCategory = false;
-                    }),
+            const FieldLabel('التصنيف'),
+            Live<List<ExpenseCategory>>(
+              watch: s.expenses.watchCategories,
+              builder: (context, cats) => ChipWrap(
+                children: [
+                  for (final c in cats ?? const <ExpenseCategory>[])
+                    ChoiceChip(
+                      label: Text(c.name),
+                      selected: _category == c.id,
+                      showCheckmark: false,
+                      onSelected: (_) => setState(() {
+                        _category = c.id;
+                        _noCategory = false;
+                      }),
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add),
+                    label: const Text('تصنيف جديد'),
+                    onPressed: _addCategory,
                   ),
-                ActionChip(
-                  avatar: const Icon(Icons.add),
-                  label: const Text('تصنيف جديد'),
-                  onPressed: _addCategory,
+                ],
+              ),
+            ),
+            if (_noCategory)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'اختر تصنيفًا',
+                  style: warn?.copyWith(color: context.colors.error),
                 ),
-              ],
-            ),
-          ),
-          if (_noCategory)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'اختر تصنيفًا',
-                style: warn?.copyWith(color: context.colors.error),
               ),
-            ),
-          if (_category == ExpensesService.salariesCategoryId)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                'راتب الموظف المسجل يُصرف من قسم «الموظفون» حتى لا يُحسب '
-                'مرتين. هذا التصنيف لأجور عمال غير مسجلين.',
-                style: warn?.copyWith(color: context.appColors.warning),
+            if (_category == ExpensesService.salariesCategoryId)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  'راتب الموظف المسجل يُصرف من قسم «الموظفون» حتى لا يُحسب '
+                  'مرتين. هذا التصنيف لأجور عمال غير مسجلين.',
+                  style: warn?.copyWith(color: context.appColors.warning),
+                ),
               ),
+            const FieldLabel('دُفع من'),
+            PaidFrom(
+              value: _method,
+              onChanged: (m) => setState(() => _method = m!),
             ),
-          const FieldLabel('دُفع من'),
-          PaidFrom(
-            value: _method,
-            onChanged: (m) => setState(() => _method = m!),
-          ),
-          const SizedBox(height: 18),
-          DateField(
-            label: 'التاريخ',
-            value: _date,
-            last: DateTime.now(),
-            onChanged: (d) => setState(() => _date = d),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _desc,
-            decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
-          ),
-        ],
+            const SizedBox(height: 18),
+            DateField(
+              label: 'التاريخ',
+              value: _date,
+              last: DateTime.now(),
+              onChanged: (d) => setState(() => _date = d),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _desc,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'ملاحظة (اختياري)'),
+            ),
+          ],
+        ),
       ),
     );
   }

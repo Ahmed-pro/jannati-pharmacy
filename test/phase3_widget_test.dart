@@ -91,6 +91,21 @@ void main() {
     await tester.tap(find.text('مصروف جديد').last);
     await settle(tester);
     expect(find.text('التصنيف'), findsOneWidget);
+
+    // مبلغ مكتوب لا يضيع بضغطة رجوع.
+    await tester.enterText(find.byType(TextField).first, '50');
+    await tester.pump();
+    expect(find.text('تسجيل مصروف 50 ₪'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    await tester.tap(find.text('متابعة'));
+    await settle(tester);
+    expect(find.text('تسجيل مصروف 50 ₪'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await settle(tester);
+    await tester.tap(find.text('خروج بدون حفظ'));
+    await settle(tester);
+    expect(find.text('كل المصروفات'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await closeApp(tester);
   });
