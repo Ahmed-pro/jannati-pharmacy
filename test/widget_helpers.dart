@@ -52,33 +52,28 @@ Future<void> press(WidgetTester tester, Finder f) async {
   await settle(tester);
 }
 
-/// يفتح قسمًا كما يفتحه المستخدم: من الشريط السفلي، أو من «الأقسام» في
-/// الرئيسية.
+/// يفتح قسمًا كما يفتحه المستخدم: من قائمة الأقسام.
 Future<void> openSection(WidgetTester tester, String name) async {
   tester
       .state<NavigatorState>(find.byType(Navigator).first)
       .popUntil((r) => r.isFirst);
   await settle(tester);
-  // قسم فُتح من الرئيسية يرجع إليها بزره.
-  if (find.byType(BackButton).evaluate().isNotEmpty) {
-    await tester.tap(find.byType(BackButton));
-    await settle(tester);
-  }
-  if (const ['الأدوية', 'البيع', 'الزبائن', 'الصندوق'].contains(name)) {
-    await tester.tap(find.text(name).last);
-    await settle(tester);
-    return;
-  }
-  await tester.tap(find.text('الرئيسية').last);
+  await tester.tap(find.byTooltip('كل الأقسام'));
   await settle(tester);
-  if (name == 'الرئيسية') return;
+  final item = find.descendant(
+    of: find.byType(Drawer),
+    matching: find.text(name),
+  );
   await tester.scrollUntilVisible(
-    find.text(name),
-    200,
-    scrollable: find.byType(Scrollable).first,
+    item,
+    150,
+    scrollable: find.descendant(
+      of: find.byType(Drawer),
+      matching: find.byType(Scrollable),
+    ),
   );
   await settle(tester, 2);
-  await tester.tap(find.text(name));
+  await tester.tap(item);
   await settle(tester);
 }
 

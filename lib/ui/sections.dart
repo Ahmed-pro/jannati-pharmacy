@@ -24,15 +24,6 @@ enum Section {
   final IconData icon;
 }
 
-/// الأقسام التي في الشريط السفلي بالترتيب. غيرها يُفتح من الرئيسية.
-const tabSections = [
-  Section.dashboard,
-  Section.inventory,
-  Section.sales,
-  Section.customers,
-  Section.cashbox,
-];
-
 /// هل يظهر القسم لهذا المستخدم حسب صلاحياته.
 bool sectionAllowed(Section s, SessionContext ctx) => switch (s) {
   Section.sales => can(ctx, Permission.sell),

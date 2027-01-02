@@ -1,0 +1,18 @@
+import '../auth/auth_service.dart';
+import '../auth/local_auth_gateway.dart';
+import '../data/db/database.dart';
+import '../license/revocation.dart';
+import '../sync/sync_runner.dart';
+import 'cloud_link.dart';
+
+/// بديل lib/cloud/firebase_setup.dart في النسخة التجريبية: بلا ربط أجهزة.
+Future<CloudLink?> buildCloud(
+  AppDatabase db,
+  LocalAuthGateway gateway,
+  AuthService auth,
+) async => null;
+
+SyncRunner buildRunner(AppDatabase db, CloudLink cloud) =>
+    throw UnsupportedError('trial');
+
+RevocationSource buildRevocation() => throw UnsupportedError('trial');

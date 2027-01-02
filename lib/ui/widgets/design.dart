@@ -80,8 +80,8 @@ class Strength extends StatelessWidget {
               child: Container(
                 padding: EdgeInsets.fromLTRB(size * 0.6, 2, size * 0.6, 3),
                 decoration: BoxDecoration(
-                  color: t.solid,
-                  borderRadius: BorderRadius.circular(6),
+                  color: t.soft,
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
                   bidi(value),
@@ -91,7 +91,7 @@ class Strength extends StatelessWidget {
                     fontSize: size,
                     height: 1.35,
                     fontWeight: FontWeight.w700,
-                    color: t.onSolid,
+                    color: t.onSoft,
                   ),
                 ),
               ),
@@ -118,18 +118,48 @@ class Strength extends StatelessWidget {
   }
 }
 
-/// مكان القسم داخل الشاشة الرئيسية: [onBack] يرجع إليها، وهو null لما له زر
-/// في الشريط السفلي.
+/// القسم داخل الشاشة الرئيسية: [onMenu] يفتح قائمة الأقسام.
 class ShellScope extends InheritedWidget {
-  const ShellScope({super.key, required this.onBack, required super.child});
-  final VoidCallback? onBack;
+  const ShellScope({super.key, required this.onMenu, required super.child});
+  final VoidCallback onMenu;
 
   static ShellScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ShellScope>();
 
   @override
-  bool updateShouldNotify(ShellScope old) =>
-      (old.onBack == null) != (onBack == null);
+  bool updateShouldNotify(ShellScope old) => false;
+}
+
+/// زر قائمة الأقسام.
+class SectionsButton extends StatelessWidget {
+  const SectionsButton({super.key, required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'كل الأقسام',
+    icon: const Icon(Icons.menu),
+    onPressed: onPressed,
+  );
+}
+
+/// أيقونة داخل مربع مدوّر بلون خفيف.
+class IconBubble extends StatelessWidget {
+  const IconBubble(this.icon, {super.key, required this.color, this.size = 42});
+  final IconData icon;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.13),
+      borderRadius: BorderRadius.circular(size * 0.32),
+    ),
+    child: Icon(icon, color: color, size: size * 0.52),
+  );
 }
 
 /// رأس الشاشة: اسمها، وتحته التركيز إن وُجد.
@@ -177,15 +207,15 @@ class BoxBar extends StatelessWidget implements PreferredSizeWidget {
       );
     }
     final t = context.texts;
-    final back = ShellScope.maybeOf(context)?.onBack;
-    final arrow = back != null ? BackButton(onPressed: back) : null;
+    final open = ShellScope.maybeOf(context)?.onMenu;
+    final menu = open != null ? SectionsButton(onPressed: open) : null;
     final hasLeading =
         leading != null ||
-        arrow != null ||
+        menu != null ||
         (ModalRoute.of(context)?.impliesAppBarDismissal ?? false);
     return AppBar(
       toolbarHeight: _height,
-      leading: leading ?? arrow,
+      leading: leading ?? menu,
       titleSpacing: hasLeading ? 4 : 16,
       // الارتفاع ثابت، فالخط المكبّر جدًا يُحد هنا فقط.
       title: MediaQuery.withClampedTextScaling(
@@ -388,7 +418,8 @@ class _SearchCapsuleState extends State<SearchCapsule> {
         child: Material(
           color: strong ? c.surface : c.surfaceContainerLow,
           clipBehavior: Clip.antiAlias,
-          shape: StadiumBorder(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
             side: BorderSide(
               color: lit ? c.primary : c.outlineVariant,
               width: lit ? 2 : 1,
@@ -475,7 +506,10 @@ class Shelf extends StatelessWidget {
           ),
         Material(
           color: context.colors.surface,
-          borderRadius: BorderRadius.circular(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(color: context.colors.outlineVariant),
+          ),
           clipBehavior: Clip.antiAlias,
           child: Padding(
             padding: padding,
@@ -528,7 +562,8 @@ class ShelfListView extends StatelessWidget {
           sliver: DecoratedSliver(
             decoration: BoxDecoration(
               color: context.colors.surface,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: context.colors.outlineVariant),
             ),
             sliver: SliverList.separated(
               itemCount: count,
@@ -709,13 +744,13 @@ class AttentionRow extends StatelessWidget {
     final t = tintColors(context, tint);
     return ListTile(
       leading: Container(
-        width: 46,
-        height: 32,
-        decoration: ShapeDecoration(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
           color: t.soft,
-          shape: const StadiumBorder(),
+          borderRadius: BorderRadius.circular(13),
         ),
-        child: Icon(icon, size: 20, color: t.onSoft),
+        child: Icon(icon, size: 22, color: t.onSoft),
       ),
       title: Text(text),
       subtitle: hint == null
@@ -756,7 +791,7 @@ class Tag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
       decoration: BoxDecoration(
         color: t.soft,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -958,7 +993,8 @@ class CountStepper extends StatelessWidget {
     padding: const EdgeInsets.all(5),
     decoration: ShapeDecoration(
       color: context.colors.surfaceContainerLow,
-      shape: StadiumBorder(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
         side: BorderSide(color: context.colors.outlineVariant),
       ),
     ),
@@ -1084,7 +1120,10 @@ class QtyStepper extends StatelessWidget {
     return Material(
       color: c.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
-      shape: StadiumBorder(side: BorderSide(color: c.outlineVariant)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: c.outlineVariant),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1206,7 +1245,8 @@ class ChoiceGrid<T> extends StatelessWidget {
           child: Material(
             color: on ? c.primary : c.surface,
             clipBehavior: Clip.antiAlias,
-            shape: StadiumBorder(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
               side: BorderSide(color: on ? c.primary : c.outlineVariant),
             ),
             child: InkWell(

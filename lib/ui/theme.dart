@@ -2,23 +2,22 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/db/database.dart';
 
-/// هوية التطبيق: علبة دواء من صيدلية جنتي.
+/// هوية التطبيق: شكل ناعم بزوايا مدوّرة وبطاقات بحد خفيف.
 ///
 /// - الألوان من الشعار: أزرق الصليب للتنقل والأزرار، وأخضر الورقة لإتمام البيع
 ///   وقبض المال، وأزرق الكبسولة للتحديد.
-/// - كل شاشة وجه علبة: اسمها بخط اللافتات، وتحته «التركيز»، الرقم الذي يُفتح
-///   القسم من أجله.
-/// - الكبسولة شكل ما يُضغط أو يُختار. ما عداها سطوح هادئة بخطوط رفيعة.
+/// - كل شاشة تبدأ باسمها، وتحته الرقم الذي يُفتح القسم من أجله.
+/// - الرئيسية تبدأ ببطاقة متدرجة بالأزرق: مبيعات اليوم وزر البيع.
 const brandBlue = Color(0xFF015B8D);
 const brandNavy = Color(0xFF014F88);
 const brandSky = Color(0xFF018CCD);
 const brandGreen = Color(0xFF259E2A);
 
 /// خط النصوص والأرقام وأسماء الأدوية.
-const textFont = 'Plex';
+const textFont = 'Tajawal';
 
-/// خط اللافتات: اسم الصيدلية وأسماء الشاشات والأقسام.
-const signFont = 'Kufi';
+/// ما ليس في خط النصوص، مثل ₪.
+const fallbackFonts = ['Symbols'];
 
 /// ألوان دلالية تتغير حسب الوضع الفاتح/الليلي.
 @immutable
@@ -35,6 +34,8 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.capsule,
     required this.capsuleContainer,
     required this.muted,
+    required this.heroStart,
+    required this.heroEnd,
   });
 
   /// أخضر الورقة: إتمام البيع، المقبوض، والموجود.
@@ -58,6 +59,10 @@ class AppColors extends ThemeExtension<AppColors> {
   /// النص الثانوي.
   final Color muted;
 
+  /// تدرج بطاقة الرئيسية ورأس القائمة.
+  final Color heroStart;
+  final Color heroEnd;
+
   static const light = AppColors(
     success: Color(0xFF1A7D27),
     onSuccess: Colors.white,
@@ -70,6 +75,8 @@ class AppColors extends ThemeExtension<AppColors> {
     capsule: Color(0xFF0279B3),
     capsuleContainer: Color(0xFFD9EFFA),
     muted: Color(0xFF4E6675),
+    heroStart: brandNavy,
+    heroEnd: Color(0xFF0279B3),
   );
 
   static const dark = AppColors(
@@ -84,6 +91,8 @@ class AppColors extends ThemeExtension<AppColors> {
     capsule: Color(0xFF7CC4EE),
     capsuleContainer: Color(0xFF123E57),
     muted: Color(0xFF9DB4C2),
+    heroStart: Color(0xFF01406E),
+    heroEnd: brandBlue,
   );
 
   @override
@@ -105,6 +114,8 @@ class AppColors extends ThemeExtension<AppColors> {
       capsule: l(capsule, other.capsule),
       capsuleContainer: l(capsuleContainer, other.capsuleContainer),
       muted: l(muted, other.muted),
+      heroStart: l(heroStart, other.heroStart),
+      heroEnd: l(heroEnd, other.heroEnd),
     );
   }
 }
@@ -185,41 +196,33 @@ const _darkScheme = ColorScheme(
 );
 
 TextTheme _texts(ColorScheme c) {
-  TextStyle plex(double size, FontWeight w, [double height = 1.45]) =>
+  TextStyle text(double size, FontWeight w, [double height = 1.45]) =>
       TextStyle(
         fontFamily: textFont,
+        fontFamilyFallback: fallbackFonts,
         fontSize: size,
         fontWeight: w,
         height: height,
         letterSpacing: 0,
         color: c.onSurface,
       );
-  TextStyle sign(double size, [double height = 1.5]) => TextStyle(
-    fontFamily: signFont,
-    fontFamilyFallback: const [textFont],
-    fontSize: size,
-    fontWeight: FontWeight.w700,
-    height: height,
-    letterSpacing: 0,
-    color: c.onSurface,
-  );
   const regular = FontWeight.w400;
   const medium = FontWeight.w500;
   const bold = FontWeight.w700;
   return TextTheme(
-    displaySmall: plex(36, bold, 1.2),
-    headlineLarge: plex(32, bold, 1.25),
-    headlineMedium: plex(28, bold, 1.25),
-    headlineSmall: sign(22),
-    titleLarge: sign(19),
-    titleMedium: plex(17, bold),
-    titleSmall: plex(15, bold),
-    bodyLarge: plex(16.5, medium),
-    bodyMedium: plex(15, regular, 1.5),
-    bodySmall: plex(13, regular, 1.5).copyWith(color: c.onSurfaceVariant),
-    labelLarge: plex(15.5, bold),
-    labelMedium: plex(13, medium),
-    labelSmall: plex(12, medium),
+    displaySmall: text(36, bold, 1.2),
+    headlineLarge: text(32, bold, 1.25),
+    headlineMedium: text(28, bold, 1.25),
+    headlineSmall: text(23, bold),
+    titleLarge: text(21, bold),
+    titleMedium: text(17, bold),
+    titleSmall: text(16, bold),
+    bodyLarge: text(17, medium),
+    bodyMedium: text(16, regular, 1.5),
+    bodySmall: text(14, regular, 1.5).copyWith(color: c.onSurfaceVariant),
+    labelLarge: text(16, bold),
+    labelMedium: text(14, medium),
+    labelSmall: text(13, medium),
   );
 }
 
@@ -228,9 +231,14 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
   final c = dark ? _darkScheme : _lightScheme;
   final x = dark ? AppColors.dark : AppColors.light;
   final t = _texts(c);
-  final field = BorderRadius.circular(12);
-  final block = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
-  const capsule = StadiumBorder();
+  final field = BorderRadius.circular(14);
+  final block = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(18),
+    side: BorderSide(color: c.outlineVariant),
+  );
+  final press14 = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(14),
+  );
   final press = t.labelLarge!.copyWith(fontSize: 16.5, height: 1.2);
 
   OutlineInputBorder line(Color color, [double width = 1]) =>
@@ -251,7 +259,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
     splashFactory: InkSparkle.splashFactory,
     iconTheme: IconThemeData(color: c.onSurfaceVariant, size: 24),
     appBarTheme: AppBarTheme(
-      backgroundColor: c.surface,
+      backgroundColor: x.shelf,
       surfaceTintColor: Colors.transparent,
       foregroundColor: c.onSurface,
       elevation: 0,
@@ -262,9 +270,13 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
       titleTextStyle: t.titleLarge,
       iconTheme: IconThemeData(color: c.onSurface, size: 24),
       actionsIconTheme: IconThemeData(color: c.onSurfaceVariant, size: 24),
-      shape: Border(bottom: BorderSide(color: c.outlineVariant)),
+    ),
+    drawerTheme: DrawerThemeData(
+      backgroundColor: c.surface,
+      surfaceTintColor: Colors.transparent,
     ),
     listTileTheme: ListTileThemeData(
+      shape: RoundedRectangleBorder(borderRadius: field),
       selectedColor: c.primary,
       selectedTileColor: c.primaryContainer,
       iconColor: c.onSurfaceVariant,
@@ -284,7 +296,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
         padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
         elevation: 0,
         textStyle: press,
-        shape: capsule,
+        shape: press14,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -294,7 +306,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
         foregroundColor: c.primary,
         side: BorderSide(color: c.outline.withValues(alpha: 0.55)),
         textStyle: press.copyWith(fontSize: 15.5),
-        shape: capsule,
+        shape: press14,
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -303,7 +315,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
         minimumSize: const Size(56, 44),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         textStyle: press.copyWith(fontSize: 15.5),
-        shape: capsule,
+        shape: press14,
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
@@ -318,7 +330,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
       highlightElevation: 1,
       extendedTextStyle: press,
       extendedPadding: const EdgeInsets.symmetric(horizontal: 22),
-      shape: capsule,
+      shape: press14,
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
@@ -385,7 +397,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
     ),
     // مساحة اللمس (48) أعلى من الكبسولة، فتفصل بين صفوفها بلا runSpacing.
     chipTheme: ChipThemeData(
-      shape: capsule,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       side: BorderSide(color: c.outlineVariant),
       backgroundColor: c.surface,
       selectedColor: c.primary,
@@ -418,7 +430,7 @@ ThemeData buildTheme([Brightness brightness = Brightness.light]) {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
-        shape: const WidgetStatePropertyAll(capsule),
+        shape: WidgetStatePropertyAll(press14),
         side: WidgetStatePropertyAll(BorderSide(color: c.outlineVariant)),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 8, vertical: 12),

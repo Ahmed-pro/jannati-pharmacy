@@ -1,13 +1,7 @@
 خطوط التطبيق، كلها برخصة SIL Open Font License 1.1 (نصها في آخر الملف):
 
-Tajawal (ملفات PDF)
+Tajawal (الشاشات وملفات PDF)
 Copyright 2018 Boutros International. (http://www.boutrosfonts.com)
-
-IBM Plex Sans Arabic (PlexArabic-*.ttf)
-Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
-
-Noto Kufi Arabic
-Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
 
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
