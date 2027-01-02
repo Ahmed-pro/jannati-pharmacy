@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
+import '../../auth/auth_service.dart';
 import '../../core/clock.dart';
 import '../../data/db/database.dart';
 import '../../data/repo/cart.dart';
 import '../../data/repo/medicines_repo.dart';
 import '../sections.dart';
 import '../theme.dart';
+import '../widgets/brand.dart';
 import '../widgets/design.dart';
 import 'activation_screen.dart';
 import 'cashbox/cashbox_screen.dart';
@@ -46,6 +48,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// سلة البيع تبقى محفوظة أثناء التنقل بين الأقسام.
   final _cart = Cart();
+
+  final _drawer = GlobalKey<DrawerControllerState>();
+  bool _drawerOpen = false;
 
   @override
   void initState() {
@@ -122,169 +127,164 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (session == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    // البيع يأخذ الشاشة كاملة، ووقت الكتابة لا يبقى إلا ما يُكتب.
-    final bar =
+    // تنبيه التفعيل أسفل الأقسام، عدا البيع ووقت الكتابة.
+    final license = AppScope.of(context).license;
+    final banner =
+        license != null &&
         _section != Section.sales &&
         MediaQuery.viewInsetsOf(context).bottom == 0;
-    final license = AppScope.of(context).license;
     return PopScope(
       canPop: _section == Section.dashboard,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _home();
+        if (didPop) return;
+        _drawerOpen ? _drawer.currentState!.close() : _home();
       },
-      child: ColoredBox(
-        color: context.colors.surface,
-        child: Column(
-          children: [
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeBottom: bar,
-                child: ShellScope(
-                  onBack:
-                      _section == Section.sales ||
-                          !tabSections.contains(_section)
-                      ? _home
-                      : null,
-                  child: TodayScope(today: _today, child: _body()),
+      // بلا Scaffold هنا: رسائل الحفظ تظهر فوق أزرار شاشة القسم لا عليها.
+      child: Stack(
+        children: [
+          ColoredBox(
+            color: context.appColors.shelf,
+            child: Column(
+              children: [
+                Expanded(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeBottom: banner,
+                    child: ShellScope(
+                      onMenu: () {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        _drawer.currentState!.open();
+                      },
+                      child: TodayScope(today: _today, child: _body()),
+                    ),
+                  ),
                 ),
-              ),
+                if (banner)
+                  SafeArea(
+                    top: false,
+                    child: LicenseBanner(
+                      service: license,
+                      demo: AppScope.of(context).isDemo,
+                    ),
+                  ),
+              ],
             ),
-            if (bar) ...[
-              if (license != null)
-                LicenseBanner(
-                  service: license,
-                  demo: AppScope.of(context).isDemo,
-                ),
-              _TabBar(
-                sections: [
-                  for (final s in tabSections)
-                    if (sectionAllowed(s, session)) s,
-                ],
-                current: _section,
-                onOpen: _open,
-              ),
-            ],
-          ],
-        ),
+          ),
+          DrawerController(
+            key: _drawer,
+            alignment: DrawerAlignment.start,
+            drawerCallback: (open) => _drawerOpen = open,
+            child: _SectionsDrawer(
+              user: widget.user,
+              sections: [
+                for (final s in Section.values)
+                  if (sectionAllowed(s, session)) s,
+              ],
+              current: _section,
+              onOpen: _open,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// الشريط السفلي: الأقسام اليومية بجانب الإبهام، والبيع كبسولة خضراء بينها.
-class _TabBar extends StatelessWidget {
-  const _TabBar({
+/// قائمة كل الأقسام: رأس بتدرج الهوية فيه الشعار والمستخدم، وتحته الأقسام.
+class _SectionsDrawer extends StatelessWidget {
+  const _SectionsDrawer({
+    required this.user,
     required this.sections,
     required this.current,
     required this.onOpen,
   });
+  final AppUser user;
   final List<Section> sections;
   final Section current;
   final void Function(Section) onOpen;
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final x = context.appColors;
-    // قسم مفتوح من الرئيسية يبقى ضمنها.
-    final at = sections.contains(current) ? current : Section.dashboard;
-    return Material(
-      color: c.surface,
-      shape: Border(top: BorderSide(color: c.outlineVariant)),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Drawer(
       child: SafeArea(
-        top: false,
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.15,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              children: [
-                for (final s in sections)
-                  Expanded(
-                    flex: s == Section.sales ? 12 : 10,
-                    child: Semantics(
-                      button: true,
-                      selected: s == at,
-                      child: s == Section.sales
-                          ? Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 9,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          children: [
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsetsDirectional.fromSTEB(18, 16, 8, 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                  colors: [x.heroStart, x.heroEnd],
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const BrandLogo.word(width: 92, onDark: true),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.displayName.isEmpty
+                                  ? user.email
+                                  : user.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.texts.titleMedium?.copyWith(
+                                color: Colors.white,
                               ),
-                              child: Material(
-                                color: x.success,
-                                shape: const StadiumBorder(),
-                                clipBehavior: Clip.antiAlias,
-                                child: InkWell(
-                                  onTap: () => onOpen(s),
-                                  child: SizedBox(
-                                    height: 50,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          s.icon,
-                                          size: 21,
-                                          color: x.onSuccess,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          s.label,
-                                          style: context.texts.labelLarge
-                                              ?.copyWith(color: x.onSuccess),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            )
-                          : InkResponse(
-                              onTap: () => onOpen(s),
-                              radius: 44,
-                              child: _tab(context, s, s == at),
                             ),
-                    ),
+                            Text(
+                              user.roleLabel,
+                              style: context.texts.bodySmall?.copyWith(
+                                color: Colors.white.withValues(alpha: 0.85),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: dark ? 'الوضع الفاتح' : 'الوضع الليلي',
+                        color: Colors.white,
+                        icon: Icon(
+                          dark
+                              ? Icons.light_mode_outlined
+                              : Icons.dark_mode_outlined,
+                        ),
+                        onPressed: () => ThemeController.instance.set(
+                          dark ? ThemeMode.light : ThemeMode.dark,
+                        ),
+                      ),
+                    ],
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
+            for (final s in sections)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: ListTile(
+                  leading: Icon(s.icon),
+                  title: Text(s.label),
+                  selected: s == current,
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    onOpen(s);
+                  },
+                ),
+              ),
+          ],
         ),
-      ),
-    );
-  }
-
-  Widget _tab(BuildContext context, Section s, bool on) {
-    final c = context.colors;
-    final color = on ? c.primary : c.onSurfaceVariant;
-    return SizedBox(
-      height: 68,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            width: 54,
-            height: 30,
-            decoration: ShapeDecoration(
-              color: on ? c.primaryContainer : Colors.transparent,
-              shape: const StadiumBorder(),
-            ),
-            child: Icon(s.icon, size: 23, color: color),
-          ),
-          const SizedBox(height: 3),
-          Text(
-            s.label,
-            maxLines: 1,
-            style: context.texts.labelMedium?.copyWith(
-              fontSize: 12.5,
-              height: 1.3,
-              fontWeight: on ? FontWeight.w700 : FontWeight.w500,
-              color: color,
-            ),
-          ),
-        ],
       ),
     );
   }

@@ -55,7 +55,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('إنشاء الحساب والدخول'));
     await settle(tester, 60);
-    expect(find.text('أحمد، مالك'), findsOneWidget);
+    expect(find.text('أهلًا أحمد'), findsOneWidget);
     final n = await tester.runAsync(
       () async => (await db.select(db.medicines).get()).length,
     );

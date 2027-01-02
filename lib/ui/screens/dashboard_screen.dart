@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app_services.dart';
-import '../../auth/auth_service.dart';
 import '../../core/money.dart';
 import '../../core/permissions.dart';
 import '../../data/db/database.dart';
@@ -14,7 +13,6 @@ import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/common.dart';
 import '../widgets/live.dart';
-import '../widgets/method_picker.dart';
 import '../widgets/sync_alerts.dart';
 import '../widgets/sync_badge.dart';
 import 'guide_screen.dart';
@@ -28,7 +26,7 @@ typedef OpenSection = void Function(
   PosStart start,
 });
 
-/// الرئيسية: البيع أولًا، ثم اليوم، ثم ما يحتاج انتباهًا، ثم بقية الأقسام.
+/// الرئيسية: بطاقة اليوم والبيع، ثم الصندوق والديون، ثم ما يحتاج انتباهًا، ثم بقية الأقسام.
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key, required this.user, required this.onOpen});
 
@@ -40,67 +38,42 @@ class DashboardScreen extends StatelessWidget {
     final ctx = SessionScope.of(context);
     final sections = [
       for (final s in Section.values)
-        if (!tabSections.contains(s) && sectionAllowed(s, ctx)) s,
+        if (s != Section.dashboard && sectionAllowed(s, ctx)) s,
     ];
     final sell = can(ctx, Permission.sell);
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 54,
-        title: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.2,
-          child: Row(
-            children: [
-              const BrandLogo.word(width: 76),
-              Container(
-                width: 1,
-                height: 20,
-                margin: const EdgeInsets.symmetric(horizontal: 12),
-                color: context.colors.outlineVariant,
-              ),
-              Expanded(
-                child: Text(
-                  '${user.displayName.isEmpty ? user.email : user.displayName}، '
-                  '${user.roleLabel}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.texts.bodySmall,
-                ),
-              ),
-            ],
-          ),
-        ),
+        leading: SectionsButton(onPressed: ShellScope.maybeOf(context)!.onMenu),
+        titleSpacing: 4,
+        title: const BrandLogo.word(width: 84),
         actions: const [SyncBadge(), SizedBox(width: 8)],
-        bottom: sell
-            ? SearchCapsule(
-                strong: true,
-                hint: 'ابحث عن دواء لبيعه',
-                onTap: () => onOpen(Section.sales, start: PosStart.search),
-                scanLabel: 'بيع بمسح الباركود',
-                onScan: () => onOpen(Section.sales, start: PosStart.scan),
-              )
-            : null,
       ),
       body: ListView(
         padding: pagePadding(context, top: 4),
         children: [
-          _Today(onInvoices: () => _push(context, const SalesHistoryScreen())),
-          _Attention(onOpen: onOpen),
-          if (can(ctx, Permission.viewCashbox)) _Money(onOpen: onOpen),
-          Shelf(
-            title: 'الأقسام',
-            divided: false,
-            children: [
-              _SectionGrid([
-                for (final s in sections) (s.label, s.icon, () => onOpen(s)),
-                if (sell)
-                  (
-                    'فواتير البيع',
-                    Icons.receipt_long_outlined,
-                    () => _push(context, const SalesHistoryScreen()),
-                  ),
-              ]),
-            ],
+          _Hero(
+            name: user.displayName.isEmpty ? user.email : user.displayName,
+            onInvoices: () => _push(context, const SalesHistoryScreen()),
+            onSell: sell ? () => onOpen(Section.sales) : null,
+            onScan: () => onOpen(Section.sales, start: PosStart.scan),
           ),
+          if (can(ctx, Permission.viewCashbox)) _Money(onOpen: onOpen),
+          _Attention(onOpen: onOpen),
+          const Padding(
+            padding: EdgeInsetsDirectional.fromSTEB(4, 20, 0, 8),
+            child: ShelfTitle('الأقسام'),
+          ),
+          _SectionGrid([
+            for (final s in sections)
+              (s.label, s.icon, _tone(s), () => onOpen(s)),
+            if (sell)
+              (
+                'فواتير البيع',
+                Icons.receipt_long_outlined,
+                Tint.good,
+                () => _push(context, const SalesHistoryScreen()),
+              ),
+          ]),
           Shelf(
             children: [
               ListTile(
@@ -123,79 +96,186 @@ class DashboardScreen extends StatelessWidget {
 void _push(BuildContext context, Widget screen) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
 
-/// مبيعات اليوم مقسومة حسب طريقة الدفع.
-class _Today extends StatelessWidget {
-  const _Today({required this.onInvoices});
+/// لون أيقونة القسم من ألوان الهوية: أخضر لما يُقبض، وبرتقالي لما يُدفع أو
+/// يُطلب، وأزرق للباقي.
+Tint _tone(Section s) => switch (s) {
+  Section.sales || Section.cashbox => Tint.good,
+  Section.customers || Section.expenses => Tint.warn,
+  _ => Tint.info,
+};
+
+/// بطاقة اليوم بتدرج الهوية: المبيعات، وزر البيع، والبيع بالباركود.
+class _Hero extends StatelessWidget {
+  const _Hero({
+    required this.name,
+    required this.onInvoices,
+    required this.onSell,
+    required this.onScan,
+  });
+  final String name;
   final VoidCallback onInvoices;
+
+  /// null لمن لا يبيع.
+  final VoidCallback? onSell;
+  final VoidCallback onScan;
 
   @override
   Widget build(BuildContext context) {
     final today = TodayScope.of(context);
     final (from, to) = dayRangeMs(DateTime.parse(today));
     final sales = AppScope.of(context).sales;
+    final x = context.appColors;
     final t = context.texts;
-    return Live<PeriodSales>(
-      on: today,
-      watch: () => sales.watchSummary(from, to),
-      builder: (context, v) {
-        final s = v ?? const PeriodSales();
-        final parts = methodParts(context, s.byMethod);
-        return Shelf(
-          margin: const EdgeInsets.only(top: 12),
-          divided: false,
-          children: [
-            InkWell(
-              onTap: onInvoices,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text('مبيعات اليوم', style: t.titleSmall),
-                        ),
-                        Text(weekdayText(today), style: t.bodySmall),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.baseline,
-                      textBaseline: TextBaseline.alphabetic,
-                      children: [
-                        Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: AlignmentDirectional.centerStart,
-                            child: Text(
-                              v == null ? '—' : s.total.format(),
-                              style: t.displaySmall,
-                            ),
+    final soft = Colors.white.withValues(alpha: 0.85);
+    Widget circle(double size, double alpha) => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withValues(alpha: alpha),
+      ),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: x.heroStart.withValues(alpha: 0.22),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Material(
+        clipBehavior: Clip.antiAlias,
+        borderRadius: BorderRadius.circular(24),
+        color: x.heroStart,
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: AlignmentDirectional.topStart,
+              end: AlignmentDirectional.bottomEnd,
+              colors: [x.heroStart, x.heroEnd],
+            ),
+          ),
+          child: Stack(
+            children: [
+              PositionedDirectional(
+                end: -30,
+                top: -30,
+                child: circle(140, 0.08),
+              ),
+              PositionedDirectional(
+                end: 40,
+                bottom: -50,
+                child: circle(110, 0.06),
+              ),
+              InkWell(
+                onTap: onInvoices,
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Live<PeriodSales>(
+                    on: today,
+                    watch: () => sales.watchSummary(from, to),
+                    builder: (context, v) {
+                      final count = v?.count ?? 0;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            'أهلًا $name',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.titleLarge?.copyWith(color: Colors.white),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          s.count == 0
-                              ? 'لا فواتير بعد'
-                              : invoicesText(s.count),
-                          style: t.bodyLarge,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    CapsuleMeter(parts: parts),
-                    if (parts.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      MeterLegend(parts),
-                    ],
-                  ],
+                          Text(
+                            weekdayText(today),
+                            style: t.bodyMedium?.copyWith(color: soft),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'مبيعات اليوم',
+                            style: t.bodyMedium?.copyWith(color: soft),
+                          ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text(
+                                    bidi(v == null ? '—' : v.total.format()),
+                                    style: t.displaySmall?.copyWith(
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  count == 0
+                                      ? 'لا فواتير بعد'
+                                      : invoicesText(count),
+                                  style: t.labelMedium?.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (onSell != null) ...[
+                            const SizedBox(height: 18),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: brandNavy,
+                                    ),
+                                    onPressed: onSell,
+                                    icon: const Icon(Icons.point_of_sale),
+                                    label: const Text('بيع جديد'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                IconButton(
+                                  tooltip: 'بيع بمسح الباركود',
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.18,
+                                    ),
+                                    foregroundColor: Colors.white,
+                                    fixedSize: const Size(56, 54),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  onPressed: onScan,
+                                  icon: const Icon(Icons.qr_code_scanner),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -285,29 +365,43 @@ class _Money extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    Widget cell(String label, String value, Section to) => Expanded(
+    Widget cell(
+      String label,
+      String value,
+      Section to,
+      IconData icon,
+      Color color,
+    ) => Card(
+      margin: EdgeInsets.zero,
       child: InkWell(
         onTap: () => onOpen(to),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.all(14),
+          child: Row(
             children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.texts.bodyMedium?.copyWith(
-                  color: context.appColors.muted,
-                ),
-              ),
-              const SizedBox(height: 2),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  bidi(value),
-                  style: context.texts.titleMedium?.copyWith(fontSize: 21),
+              IconBubble(icon, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.texts.bodySmall,
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        bidi(value),
+                        style: context.texts.titleMedium?.copyWith(
+                          fontSize: 19,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -315,86 +409,99 @@ class _Money extends StatelessWidget {
         ),
       ),
     );
-    return Shelf(
-      divided: false,
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            children: [
-              Live<Money>(
-                watch: s.cashbox.watchCashBalance,
-                builder: (_, v) => cell(
-                  'النقد في الصندوق',
-                  v?.format() ?? '—',
-                  Section.cashbox,
-                ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Live<Money>(
+              watch: s.cashbox.watchCashBalance,
+              builder: (_, v) => cell(
+                'نقد الصندوق',
+                v?.format() ?? '—',
+                Section.cashbox,
+                Icons.account_balance_wallet_outlined,
+                context.appColors.success,
               ),
-              const VerticalDivider(indent: 12, endIndent: 12),
-              Live<(Money, int)>(
-                watch: s.customers.watchTotalDebts,
-                builder: (_, v) => cell(
-                  'ديون على الزبائن',
-                  v?.$1.format() ?? '—',
-                  Section.customers,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 10),
+          Expanded(
+            child: Live<(Money, int)>(
+              watch: s.customers.watchTotalDebts,
+              builder: (_, v) => cell(
+                'ديون الزبائن',
+                v?.$1.format() ?? '—',
+                Section.customers,
+                Icons.people_alt_outlined,
+                context.appColors.warning,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// الأقسام في عمودين: أيقونة واسم، بلا زينة.
+/// الأقسام بطاقات: أيقونة ملونة واسم تحتها.
 class _SectionGrid extends StatelessWidget {
   const _SectionGrid(this.items);
-  final List<(String, IconData, VoidCallback)> items;
+  final List<(String, IconData, Tint, VoidCallback)> items;
 
   @override
   Widget build(BuildContext context) {
-    final cols = MediaQuery.sizeOf(context).width > 600 ? 3 : 2;
-    final line = BorderSide(color: context.colors.outlineVariant);
-    Widget cell((String, IconData, VoidCallback) x) => InkWell(
-      onTap: x.$3,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-        child: Row(
-          children: [
-            Icon(x.$2, color: context.colors.primary, size: 23),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                x.$1,
-                style: context.texts.bodyLarge?.copyWith(fontSize: 15.5),
+    final big = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final cols = MediaQuery.sizeOf(context).width > 600
+        ? 4
+        : big
+        ? 2
+        : 3;
+    Widget cell((String, IconData, Tint, VoidCallback) x) => Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        onTap: x.$4,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(6, 16, 6, 12),
+          child: Column(
+            children: [
+              IconBubble(
+                x.$2,
+                color: tintColors(context, x.$3).solid,
+                size: 50,
               ),
-            ),
-          ],
+              const SizedBox(height: 9),
+              Text(
+                x.$1,
+                textAlign: TextAlign.center,
+                style: context.texts.labelLarge?.copyWith(
+                  fontSize: 15,
+                  height: 1.25,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
     return Column(
       children: [
         for (var i = 0; i < items.length; i += cols)
-          IntrinsicHeight(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: i == 0 ? null : Border(top: line),
-              ),
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+            child: IntrinsicHeight(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (k, x) in items.skip(i).take(cols).indexed)
+                  for (var k = i; k < i + cols; k++) ...[
+                    if (k > i) const SizedBox(width: 10),
                     Expanded(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: k == 0
-                              ? null
-                              : BorderDirectional(start: line),
-                        ),
-                        child: cell(x),
-                      ),
+                      child: k < items.length
+                          ? cell(items[k])
+                          : const SizedBox.shrink(),
                     ),
+                  ],
                 ],
               ),
             ),

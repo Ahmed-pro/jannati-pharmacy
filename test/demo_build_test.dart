@@ -111,7 +111,7 @@ void main() {
     await settle(tester, 2);
   }
 
-  final home = find.text('مستخدم تجريبي، مالك');
+  final home = find.text('أهلًا مستخدم تجريبي');
 
   testWidgets('لا تُفتح إلا بكود، وتُقفل كاملة بانتهاء مدته', (tester) async {
     await open(tester);

@@ -61,7 +61,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'تسجيل الدخول'));
     await settle(tester);
 
-    expect(find.text('أحمد، مالك'), findsOneWidget);
+    expect(find.text('أهلًا أحمد'), findsOneWidget);
     expect(find.text('لا فواتير بعد'), findsOneWidget);
     // غير مربوط: لا ذكر للرفع ولا للمزامنة.
     expect(find.textContaining('بانتظار الرفع'), findsNothing);
@@ -101,11 +101,21 @@ void main() {
     await start(tester);
     for (final name in ['الأدوية', 'البيع', 'الإعدادات']) {
       await openSection(tester, name);
-      expect(find.text('أحمد، مالك'), findsNothing, reason: name);
+      expect(find.text('أهلًا أحمد'), findsNothing, reason: name);
       await tester.binding.handlePopRoute();
       await settle(tester);
-      expect(find.text('أحمد، مالك'), findsOneWidget, reason: name);
+      expect(find.text('أهلًا أحمد'), findsOneWidget, reason: name);
     }
+
+    // الرجوع والقائمة مفتوحة يغلقها فقط، ولا يترك القسم.
+    await openSection(tester, 'الأدوية');
+    await tester.tap(find.byTooltip('كل الأقسام'));
+    await settle(tester);
+    expect(find.byType(Drawer), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.byType(Drawer), findsNothing);
+    expect(find.text('أهلًا أحمد'), findsNothing);
     await closeApp(tester);
   });
 

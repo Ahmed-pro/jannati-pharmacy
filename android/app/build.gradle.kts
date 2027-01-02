@@ -46,6 +46,10 @@ android {
         versionName = flutter.versionName
     }
 
+    // التجريبية تُحمّل من رابط: مكتباتها مضغوطة داخل الملف فيصغر التحميل،
+    // وتُفك عند التثبيت.
+    if (isDemo) packaging { jniLibs { useLegacyPackaging = true } }
+
     signingConfigs {
         if (keyProps.containsKey("storeFile")) {
             create("release") {

@@ -9,7 +9,7 @@ const brandName = 'تطبيق جنتي';
 const defaultPharmacyName = isDemoBuild ? 'صيدليتي' : 'صيدلية جنتي';
 
 /// رقم النسخة الظاهر تحت اسم المبرمج، كما في pubspec.yaml (يطابقه اختبار).
-const appVersion = '2.2.1';
+const appVersion = '2.3.0';
 
 /// الشعار كاملًا بألوانه، على التقارير المطبوعة.
 const brandLogoAsset = 'assets/brand/janaty_logo.png';
@@ -18,17 +18,23 @@ const brandLogoAsset = 'assets/brand/janaty_logo.png';
 /// tool/brand_assets.py.
 class BrandLogo extends StatelessWidget {
   /// الكلمة وحدها، لرأس الرئيسية.
-  const BrandLogo.word({super.key, required this.width}) : _file = 'word';
+  const BrandLogo.word({super.key, required this.width, this.onDark = false})
+    : _file = 'word';
 
   /// الشعار كاملًا مع JANATY، لصفحات ما قبل الدخول.
-  const BrandLogo.full({super.key, required this.width}) : _file = 'logo';
+  const BrandLogo.full({super.key, required this.width})
+    : _file = 'logo',
+      onDark = false;
 
   final double width;
   final String _file;
 
+  /// فوق سطح غامق ولو كان الوضع فاتحًا.
+  final bool onDark;
+
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = onDark || Theme.of(context).brightness == Brightness.dark;
     return Image.asset(
       'assets/brand/janaty_$_file${dark ? '_dark' : ''}.png',
       width: width,

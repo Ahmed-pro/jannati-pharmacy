@@ -1,10 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -13,9 +9,7 @@ import 'app.dart';
 import 'app_services.dart';
 import 'auth/auth_service.dart';
 import 'auth/local_auth_gateway.dart';
-import 'cloud/cloud_link.dart';
-import 'cloud/firebase_cloud_backend.dart';
-import 'cloud/firebase_config.dart';
+import 'cloud/firebase_setup.dart';
 import 'core/demo_build.dart';
 import 'core/sfx.dart';
 import 'data/backup/backup_service.dart';
@@ -25,10 +19,6 @@ import 'data/demo/demo_account.dart';
 import 'license/license.dart';
 import 'license/license_service.dart';
 import 'license/network_time.dart';
-import 'license/revocation.dart';
-import 'sync/firestore_remote_store.dart';
-import 'sync/sync_engine.dart';
-import 'sync/sync_runner.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
@@ -180,16 +170,14 @@ Future<AppServices> _buildServices({
   unawaited(license.syncClock());
   await auth.restoreSession();
 
-  final cloud = isDemoBuild ? null : await _buildCloud(db, gateway, auth);
+  final cloud = isDemoBuild ? null : await buildCloud(db, gateway, auth);
   if (cloud != null) {
-    license.attachRevocation(
-      FirestoreRevocationSource(FirebaseFirestore.instance),
-    );
+    license.attachRevocation(buildRevocation());
     unawaited(license.checkRevocation());
   }
   final runner = cloud == null || !cloud.isLinked
       ? null
-      : (_buildRunner(db, cloud)..start());
+      : (buildRunner(db, cloud)..start());
 
   return AppServices(
     db: db,
@@ -204,44 +192,3 @@ Future<AppServices> _buildServices({
     isDemo: isDemoBuild,
   );
 }
-
-/// null إن بُني التطبيق دون بيانات Firebase، أو تعذر تشغيله على هذا الجهاز:
-/// التطبيق يعمل كاملًا على الجهاز نفسه.
-Future<CloudLink?> _buildCloud(
-  AppDatabase db,
-  LocalAuthGateway gateway,
-  AuthService auth,
-) async {
-  final options = firebaseOptions;
-  if (options == null) return null;
-  try {
-    if (Firebase.apps.isEmpty) await Firebase.initializeApp(options: options);
-    final firestore = FirebaseFirestore.instance;
-    // لا نعتمد على كاش Firestore؛ القاعدة المحلية (SQLite) هي المرجع.
-    firestore.settings = const Settings(persistenceEnabled: false);
-    final link = CloudLink(
-      db: db,
-      backend: FirebaseCloudBackend(FirebaseAuth.instance, firestore),
-      gateway: gateway,
-      auth: auth,
-    );
-    await link.init();
-    return link;
-  } catch (e) {
-    debugPrint('Firebase: $e');
-    return null;
-  }
-}
-
-SyncRunner _buildRunner(AppDatabase db, CloudLink cloud) => SyncRunner(
-  SyncEngine(
-    db,
-    FirestoreRemoteStore(
-      FirebaseFirestore.instance,
-      pharmacyId: () => cloud.activeId,
-    ),
-  )..beforePull = cloud.syncAccounts,
-  connectivityChanges: Connectivity().onConnectivityChanged.map(
-    (r) => r.any((x) => x != ConnectivityResult.none),
-  ),
-);
